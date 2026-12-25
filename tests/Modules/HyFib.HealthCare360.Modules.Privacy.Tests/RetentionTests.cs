@@ -19,6 +19,18 @@ public sealed class RetentionTests
         RetentionSchedule.Get(RetentionSchedule.InpatientRecords).SettingKey.ShouldBe(RecordRetention.InpatientYearsSetting);
     }
 
+    [Theory]
+    [InlineData(null, 5)]
+    [InlineData(8, 8)]
+    [InlineData(1, 3)]
+    public void Camp_records_are_kept_5_years_and_then_reviewed_never_deleted(int? stored, int effective)
+    {
+        var camps = RetentionSchedule.Get(RetentionSchedule.CampRecords);
+        camps.SettingKey.ShouldBe(RecordRetention.CampYearsSetting);
+        camps.Action.ShouldBe(RetentionAction.Review);
+        camps.Effective(stored).ShouldBe(effective);
+    }
+
     [Fact]
     public void Only_operational_records_are_deleted_automatically() =>
         RetentionSchedule.Rules.Where(r => r.Action == RetentionAction.Delete).Select(r => r.Key).ShouldBe(

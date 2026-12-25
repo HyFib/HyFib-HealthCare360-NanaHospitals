@@ -156,6 +156,13 @@ describe('system health', SCREEN_TESTS, () => {
     expect(screen.queryByRole('button', { name: /^Remove/ })).not.toBeInTheDocument();
   });
 
+  it('names the version, the build and the commit the server runs', async () => {
+    server = fakeServer(SYSTEM_HEALTH_ANSWERS);
+    openScreen('/admin/system');
+
+    expect(await screen.findByText('1.0.0 (build 83), commit 6e62124', {}, SLOW)).toBeInTheDocument();
+  });
+
   it('without a rollover, says nothing of a next or previous CA', async () => {
     server = fakeServer(SYSTEM_HEALTH_ANSWERS);
     openScreen('/admin/system');

@@ -30,6 +30,7 @@ import { useNavigate } from '@tanstack/react-router';
 import { flushSync } from 'react-dom';
 import { api } from '@/lib/api';
 import { wipeOfflineCopy } from '@/lib/offline/wipe';
+import { useSystemInfo, versionText } from '@/lib/systemInfo';
 import { notSwitchingFacilityHere, switchingFacilityHere } from './facilitySwitch';
 
 const useStyles = makeStyles({
@@ -52,6 +53,13 @@ const THEMES: { value: ThemeMode; label: string }[] = [
   { value: 'dark', label: 'Dark' },
   { value: 'high-contrast', label: 'High contrast' },
 ];
+
+/** The version and build the server runs, for whoever support asks. Asked for only once the menu is open. */
+function RunningVersion() {
+  const styles = useStyles();
+  const info = useSystemInfo();
+  return info.data ? <Caption1 className={styles.muted}>{`HC360 version ${versionText(info.data)}`}</Caption1> : null;
+}
 
 export function UserMenu({ onLock }: { onLock: () => void }) {
   const styles = useStyles();
@@ -118,6 +126,7 @@ export function UserMenu({ onLock }: { onLock: () => void }) {
           <Text weight="semibold">{user.displayName}</Text>
           <Caption1 className={styles.muted}>{user.roles.map(humanize).join(', ') || user.userName}</Caption1>
           {user.facilityName && <Caption1 className={styles.muted}>{user.facilityName}</Caption1>}
+          <RunningVersion />
         </div>
         <MenuDivider />
         <MenuList

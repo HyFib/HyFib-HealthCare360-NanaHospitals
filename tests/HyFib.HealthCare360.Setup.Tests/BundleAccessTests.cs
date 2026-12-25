@@ -252,7 +252,7 @@ public sealed class BundleAccessTests
         using var output = new StringWriter();
         using var error = new StringWriter();
 
-        SetupProgram.Run([SetupProgram.NoPause], output, error, new StringReader(""), folder.Path, "powershell.exe", _ => null).ShouldBe(1);
+        SetupProgram.Run([SetupProgram.NoPause], output, error, new StringReader(""), folder.Path, new SetupHost("powershell.exe", _ => null)).ShouldBe(1);
 
         error.ToString().ShouldContain("version.dll");
         Directory.Exists(HospitalBundle.Read(folder.Path).ServerFolder).ShouldBeFalse();

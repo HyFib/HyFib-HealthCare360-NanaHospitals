@@ -70,15 +70,16 @@ export interface TemporaryPasswordResponse {
   userId: string;
   temporaryPassword: string;
   expiresAt: string;
-  /** The request for the user's roles and facilities, when they wait for a second administrator. */
+  /** The request for the user's roles and facilities, when they wait for an administrator who may approve grants. */
   approvalId?: string | null;
   practitionerLinkApprovalId?: string | null;
 }
 
 /**
  * A new account on the hospital's live server. Nobody is shown its temporary password: it goes to the account's own
- * mobile number and e-mail address, at once (`sent`), or once a second administrator approves its roles (`approvalId`),
- * who sees them in full; nobody can sign in to the account before.
+ * mobile number and e-mail address, at once (`sent`) when an administrator who may approve grants made it; made by someone
+ * else, once such an administrator approves its roles (`approvalId`), who sees them in full, and nobody can sign in to
+ * the account before.
  */
 export interface NewAccountResponse {
   userId: string;
@@ -94,7 +95,10 @@ export interface NewAccountResponse {
 /** What adding a user answers: a training server shows the temporary password, the live server shows nobody. */
 export type UserCreatedResponse = TemporaryPasswordResponse | NewAccountResponse;
 
-/** Access asked for a user, waiting for a second administrator who may approve grants. */
+/**
+ * Access asked for a user, waiting for an administrator who may approve grants: they approve the request, or save the
+ * user, which gives it.
+ */
 export interface PendingUserGrant {
   approvalId: string;
   roleIds: string[];
@@ -106,7 +110,10 @@ export interface PendingUserGrant {
   requestedAt: string;
 }
 
-/** Permissions asked for a role, waiting for a second administrator who may approve grants. */
+/**
+ * Permissions asked for a role, waiting for an administrator who may approve grants: they approve the request, or save the
+ * role, which gives them.
+ */
 export interface PendingRoleGrant {
   approvalId: string;
   permissions: string[];
@@ -114,7 +121,7 @@ export interface PendingRoleGrant {
   requestedAt: string;
 }
 
-/** The approval request a save that adds access makes (202): the access waits for a second administrator. */
+/** The approval request a save makes when what it adds waits for a second administrator (202). */
 export interface AskedForApproval {
   id: string;
   /** The approval kind, such as `masters.practitioner_identity` or `masters.practitioner_fee`. */
@@ -135,7 +142,7 @@ export interface SaveUserRequest {
   email: string | null;
   phone: string | null;
   roleIds: string[];
-  /** Every facility, those added later included: a widening, which waits for a second administrator. */
+  /** Every facility, those added later included: a widening, given like any other access. */
   allFacilities: boolean;
   /** The facilities, when not all; an empty list gives none. */
   facilityIds: string[];
@@ -143,7 +150,7 @@ export interface SaveUserRequest {
   practitionerId: string | null;
   isActive?: boolean;
   version?: number;
-  /** Why the user needs the roles added, for the administrator who approves them. */
+  /** Why the user needs the roles added: kept in the audit trail, and read by whoever approves them when they wait. */
   reason?: string | null;
 }
 
@@ -164,7 +171,7 @@ export interface RoleListItem {
   version: number;
 }
 
-/** Turning a role back on, waiting for a second administrator who may approve grants. */
+/** Turning a role back on, waiting for an administrator who may approve grants. */
 export interface PendingRoleActivation {
   approvalId: string;
   requestedBy: string;
@@ -178,17 +185,17 @@ export interface RoleDetail {
   isSystem: boolean;
   permissions: string[];
   version: number;
-  /** Permissions asked for the role, waiting for a second administrator. */
+  /** Permissions asked for the role, waiting for an administrator who may approve grants. */
   pendingGrant?: PendingRoleGrant | null;
   /** Whether the role is in use. */
   isActive: boolean;
-  /** Turning the role back on, waiting for a second administrator. */
+  /** Turning the role back on, waiting for an administrator who may approve grants. */
   pendingActivation?: PendingRoleActivation | null;
 }
 
 /**
- * Turns a role off, at once, or asks for it to be turned back on: 204 when done, 202 with the approval request when it
- * waits for a second administrator (`askedForApproval` of the answer). `version` is the one the role was shown at.
+ * Turns a role off, or back on: 204 when done, 202 with the approval request when turning it on waits for an administrator
+ * who may approve grants (`askedForApproval` of the answer). `version` is the one the role was shown at.
  */
 export function setRoleActive(roleId: string, active: boolean, version: number, reason: string | null) {
   return api.put<AskedForApproval | undefined>(`/api/v1/admin/roles/${roleId}/active`, { active, version, reason });
@@ -200,10 +207,13 @@ function people(count: number): string {
 }
 
 /**
- * The question asked before a role is turned off: who loses what, who is left with nothing, what still applies, and that
- * turning it back on needs a second administrator.
+ * The question asked before a role is turned off: who loses what, who is left with nothing, what still applies, and, for
+ * someone who does not give access alone (`givesAlone`), that turning it back on needs an administrator who may.
  */
-export function turnOffRoleQuestion(role: Pick<RoleListItem, 'name' | 'userCount' | 'soleRoleHolders'>): {
+export function turnOffRoleQuestion(
+  role: Pick<RoleListItem, 'name' | 'userCount' | 'soleRoleHolders'>,
+  givesAlone: boolean,
+): {
   title: string;
   body: string;
   confirmLabel: string;
@@ -226,13 +236,21 @@ export function turnOffRoleQuestion(role: Pick<RoleListItem, 'name' | 'userCount
     title: `Turn off the role ${role.name}?`,
     body:
       `${holders}${alone} The role stays theirs, and what it requires of them, such as two-step verification, still applies. ` +
-      'Turning it back on waits for another administrator who may approve grants.',
+      (givesAlone
+        ? 'You can turn it back on from this list.'
+        : 'Turning it back on waits for another administrator who may approve grants.'),
     confirmLabel: 'Turn off',
   };
 }
 
-/** The question asked before a role is turned back on, which gives its holders back what it gives. */
-export function turnOnRoleQuestion(role: Pick<RoleListItem, 'name' | 'userCount'>): {
+/**
+ * The question asked before a role is turned back on, which gives its holders back what it gives: at once by someone who
+ * gives access alone (`givesAlone`), otherwise once an administrator who may approve grants agrees.
+ */
+export function turnOnRoleQuestion(
+  role: Pick<RoleListItem, 'name' | 'userCount'>,
+  givesAlone: boolean,
+): {
   title: string;
   body: string;
   confirmLabel: string;
@@ -240,9 +258,9 @@ export function turnOnRoleQuestion(role: Pick<RoleListItem, 'name' | 'userCount'
   return {
     title: `Turn the role ${role.name} back on?`,
     body:
-      `${role.userCount === 0 ? 'Nobody holds it now.' : `${people(role.userCount)} ${role.userCount === 1 ? 'holds' : 'hold'} it and will get back what it gives.`} ` +
-      'Another administrator who may approve grants decides it; until then it stays off.',
-    confirmLabel: 'Ask to turn on',
+      `${role.userCount === 0 ? 'Nobody holds it now.' : `${people(role.userCount)} ${role.userCount === 1 ? 'holds' : 'hold'} it and will get back what it gives${givesAlone ? ' at once' : ''}.`}` +
+      (givesAlone ? '' : ' Another administrator who may approve grants decides it; until then it stays off.'),
+    confirmLabel: givesAlone ? 'Turn on' : 'Ask to turn on',
   };
 }
 
@@ -446,6 +464,10 @@ export interface ServerInfo {
   machineName: string;
   osDescription: string;
   version: string;
+  /** Tells two builds of one version apart; null for a build made without a number. */
+  build?: number | null;
+  /** The commit the build was made from, for support. */
+  commit?: string | null;
   environment: string;
   /**
    * `all` on a single Server Node; with several, `api` for an API node, and `worker` or `all` for one that may run the

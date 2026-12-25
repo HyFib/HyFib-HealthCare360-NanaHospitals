@@ -54,6 +54,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { createFileRoute, useNavigate } from '@tanstack/react-router';
 import { useState } from 'react';
 import { usePermission } from '@/lib/permissions';
+import { CAMP_RECORDS_PERMISSIONS as CAMP_RECORDS } from '@/modules/camp-records/permissions';
 import { inventoryQueries } from '@/modules/inventory/api';
 import { formatQty, parseNumber } from '@/modules/inventory/format';
 import { Detail, DetailGrid, ExpiryText } from '@/modules/inventory/StockBits';
@@ -231,7 +232,8 @@ function CampsPage() {
 function CampDrawer({ campId, onClose }: { campId: string; onClose: () => void }) {
   const styles = useStyles();
   const canRun = usePermission(P.camps);
-  const canSeeVisitors = usePermission(P.campVisitors);
+  const canSeeVisitors = usePermission(CAMP_RECORDS.manage);
+  const canEnterVisitors = usePermission(CAMP_RECORDS.enter);
   const navigate = useNavigate();
   const camp = useQuery(campQueries.detail(campId));
   const [dialog, setDialog] = useState<'edit' | 'issue' | 'close' | 'cancel' | null>(null);
@@ -274,12 +276,17 @@ function CampDrawer({ campId, onClose }: { campId: string; onClose: () => void }
             {c.cancelReason && <Caption1>Cancelled: {c.cancelReason}</Caption1>}
             {c.notes && <Caption1>{c.notes}</Caption1>}
             <div className={styles.links}>
-              {canSeeVisitors && c.status !== 'Cancelled' && (
+              {(canSeeVisitors || canEnterVisitors) && c.status !== 'Cancelled' && (
                 <Button
                   appearance="transparent"
                   size="small"
                   icon={<PeopleRegular />}
-                  onClick={() => void navigate({ to: '/pharmacy/camp-visitors', search: { camp: c.id } })}
+                  onClick={() =>
+                    void navigate({
+                      to: canSeeVisitors ? '/camp-records' : '/camp-records/enter',
+                      search: { camp: c.id },
+                    })
+                  }
                 >
                   Camp visitors
                 </Button>

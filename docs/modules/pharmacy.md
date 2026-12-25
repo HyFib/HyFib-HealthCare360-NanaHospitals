@@ -43,7 +43,8 @@ proves them on stock received with chosen batches and expiry dates.
 | `pharmacy.refills` | Authorise refills; approve/reject refill requests | Pharmacist, HospitalAdmin |
 | `pharmacy.gst.configure` | Set the pharmacy's own GST registration (`/gst-registration`) | HospitalAdmin |
 | `pharmacy.camps` | Record medical camps, issue medicines to them free of cost (no bill) and take back what comes back unused (`/camps`) | Pharmacist, HospitalAdmin |
-| `pharmacy.camps.visitors` | Record the people seen at medical camps, and see them: name, age, phone number and vital signs (`/camps/{campId}/visitors`) | Doctor, Nurse |
+| `camps.records.enter` | Record the people seen at medical camps, without opening those already saved (`/api/v1/camp-records`) | Every staff role |
+| `camps.records.manage` | See, search and correct the people recorded at medical camps | HospitalAdmin |
 
 **Counter staff** below means any of `pharmacy.queue.read`, `pharmacy.dispense`, `pharmacy.sales`, `pharmacy.ip.issue`.
 Detail views that show a patient (`/queue/{id}`, `/sales/{id}`, `/ward-indents/{id}`, `/ip-issues/{id}`) go through
@@ -662,43 +663,62 @@ until it is made.
 
 The reports **Camp medicines given free** (`camp-medicines-issued`: per camp, medicine and batch) and **Medical camp
 summary** (`camp-summary`: per camp) are in Analytics (*Pharmacy: stock*), by the camp's day, with the usual export and
-print.
+print. They open for whoever runs the camps (`pharmacy.camps`), MIS and accounts, not for the front office, which reads the
+pharmacy's other reports. The *Stock transaction* report, which the front office does read, says only that medicines went to
+a medical camp or came back from one, without the camp's name or place.
 
-### Camp visitors — `/camps/{campId}/visitors` (the people seen at a camp)
-Everyone seen at a medical camp, with name, age, phone number and vital signs (`CampVisitor`, table
-`pharmacy.camp_visitors`).
+### Camp records — `/api/v1/camp-records` (the people seen at a camp)
+Everyone seen at a medical camp, with name, age, phone numbers and vital signs (`CampVisitor`, table
+`pharmacy.camp_visitors`). A menu module of its own, *Camp records* under Patient services, apart from the camp's medicines.
+It follows the pharmacy feature's switch, as the camps do.
 
 * **A light record, not a registered patient.** A camp sees many people quickly and few of them come to the hospital, so a
   visitor takes no UHID and appears in no patient list, chart, bill or merge (blood donors are kept apart the same way).
   The name, age and phone number (E.164) are kept as registration keeps them, so one who comes is registered from them. No
   link to a registration is made yet.
 * **What is asked.** Name, age in years (months too for a child under three) and phone number, or that the person has
-  none. The vital signs are the chart's: temperature (°F or °C), pulse, respiratory rate, blood pressure, SpO₂, height and
-  weight (BMI is worked out) and blood glucose with when it was taken. Their limits are `RecordVitalsRequestValidator`'s,
-  run on the same request, and the flags `VitalSignsAssessor`'s, for the age on the camp's day. Each is optional, so a
-  person can be recorded at the first table and measured at the next; the screen counts who has none yet. Pain score, GCS
-  and the early warning scores belong to a bed or an emergency and are not asked.
-* **Who.** `pharmacy.camps.visitors` (Doctor and Nurse by default, as for recording vital signs). `pharmacy.camps`, which
-  the pharmacist and the hospital administrator hold, shows only how many were recorded; the visitor endpoints show no
-  medicines or costs. An administrator can give either permission to another role.
-* **On record.** Every change is in the data audit, and every read of the list or a person is `pharmacy.camp_visitors.viewed`
-  (PHI access, with the ids shown). The list masks the phone number. Nothing is deleted: one entered by mistake is marked
-  entered in error with a reason, keeps its number and is not counted. There is no automatic clean-up of these records.
+  none. An alternate number is optional and must be another number. The vital signs are the chart's: temperature (°F or °C),
+  pulse, respiratory rate, blood pressure, SpO₂, height and weight (BMI is worked out) and blood glucose with when it was
+  taken. Their limits are `RecordVitalsRequestValidator`'s, run on the same request, and the flags `VitalSignsAssessor`'s,
+  for the age on the camp's day. Each is optional, and the screens count who has none. Pain score, GCS and the early warning
+  scores belong to a bed or an emergency and are not asked.
+* **Aadhaar.** Optional: nobody is refused for not giving it. As for a registered patient, only the last four digits and a
+  keyed blind index (`FixedBlindIndex`) are kept, never the number, so it finds a person but cannot be read back. Both are
+  left out of the audit trail, and no error, log line or report repeats the number. A correction that leaves it out keeps
+  what is on record; `removeAadhaar` takes it off. HC360 does not record the person's consent to giving it: the hospital
+  settles the wording and keeps the record.
+* **Who.** Every staff role records people, by default; the hospital administrator alone sees them. `camps.records.enter`
+  is answered with a number and the vital-sign flags, never with a saved person, and shows the open camps with their number,
+  day, name and place, to choose one. `camps.records.manage` lists, searches, opens and corrects the people, and sees every
+  camp with its doctor and how many are recorded. With the entering alone, whoever recorded a person can correct that one
+  while the camp is open, from what they typed (`CampVisitorService.CorrectAsync`); anyone else's is refused with 403
+  `camp_visitor.not_yours`. Vital signs taken after that are added by an administrator. `pharmacy.camps` shows only how many
+  were recorded. A role the hospital made itself is given the entering by an administrator, like any permission.
+* **Tracing a person.** One list over every camp. A search matches either phone number in full, the name, the full Aadhaar
+  number, and within one camp the No. The screen keeps what is typed out of the page's address.
+* **How long.** 5 years from the camp's day (`records.camps` in the retention schedule, at least 3; see
+  [privacy.md](privacy.md)). Each record shows the day it is kept until. Past it, records are counted on the Retention screen
+  and listed with `pastPeriod`, for the hospital to decide: nothing is deleted automatically.
+* **On record.** Every change is in the data audit, and every read of the list or a person is `camps.records.viewed` (PHI
+  access, with the ids shown and never what was searched for). The list masks the phone numbers. Nothing is deleted: one
+  entered by mistake is marked entered in error with a reason, keeps its number and is not counted.
 * **People seen.** `peopleSeen` is the count staff wrote, or the people recorded when they are more (`MedicalCamp.CountSeen`),
   on the camp screen and in the *Medical camp summary*. A camp kept with only a count keeps it. Closing takes no count
   below the people recorded; a higher one is allowed, for people seen but not recorded.
 * **Several at once.** A new person is numbered under the camp's row lock, which closing and cancelling take too, so two
   staff never get the same number and nobody is added behind a close.
 
+*Either* is `camps.records.enter` or `camps.records.manage`.
+
 | Method | Path | Permission | Request → response |
 |---|---|---|---|
-| GET | `/api/v1/pharmacy/camps/for-visitors?page` | `pharmacy.camps.visitors` | → paged `CampForVisitors` (number, name, day, place, doctor, state, people recorded, without vital signs), newest camp day first; cancelled camps left out |
-| GET | `/api/v1/pharmacy/camps/{campId}/for-visitors` | `pharmacy.camps.visitors` | → `CampForVisitors` |
-| GET | `/api/v1/pharmacy/camps/{campId}/visitors?page&search&withoutVitals` | `pharmacy.camps.visitors` | → paged `CampVisitorListItem` with the flags, latest first; `search` matches the name, the whole phone number or the No. |
-| GET | `/api/v1/pharmacy/camps/{campId}/visitors/{id}` | `pharmacy.camps.visitors` | → `CampVisitorDetail`, with the phone number in full |
-| POST | `/api/v1/pharmacy/camps/{campId}/visitors` | `pharmacy.camps.visitors` | `SaveCampVisitorRequest` → 201 `CampVisitorSaved` (id, serialNumber, flags); 409 `camp_visitor.repeated` for the same name and phone number at the camp, until `confirmedNotRepeated`; 422 `camp.closed` |
-| PUT | `/api/v1/pharmacy/camps/{campId}/visitors/{id}` | `pharmacy.camps.visitors` | `SaveCampVisitorRequest` with `version` (required) → `CampVisitorSaved`; allowed after the camp is closed, since it changes no count; 422 `camp_visitor.voided` |
-| POST | `/api/v1/pharmacy/camps/{campId}/visitors/{id}/entered-in-error` | `pharmacy.camps.visitors` | `CampVisitorErrorRequest` (reason, version) → 204; 422 `camp.closed`, `camp_visitor.voided` |
+| GET | `/api/v1/camp-records/camps?page` | either | → paged `CampForVisitors` (number, name, day, place, doctor, state, people recorded, without vital signs), newest camp day first; cancelled camps left out. With `camps.records.enter` alone: the open camps, with doctor and counts null |
+| GET | `/api/v1/camp-records/camps/{campId}` | either | → `CampForVisitors` |
+| POST | `/api/v1/camp-records/camps/{campId}/visitors` | `camps.records.enter` | `SaveCampVisitorRequest` → 201 `CampVisitorSaved` (id, serialNumber, flags, version); 409 `camp_visitor.repeated` for the same name on one of the same phone numbers, or the same Aadhaar number, at the camp, until `confirmedNotRepeated`; 422 `camp.closed` |
+| GET | `/api/v1/camp-records/visitors?page&search&camp&withoutVitals&pastPeriod` | `camps.records.manage` | → paged `CampVisitorListItem` with the camp, the flags and `keepUntil`, latest camp first |
+| GET | `/api/v1/camp-records/visitors/{id}` | `camps.records.manage` | → `CampVisitorDetail`, with the phone numbers in full |
+| PUT | `/api/v1/camp-records/visitors/{id}` | either | `SaveCampVisitorRequest` with `version` (required) → `CampVisitorSaved`; with `camps.records.enter` alone only one's own and only while the camp is open (403 `camp_visitor.not_yours`); an administrator's is allowed after the camp is closed, since it changes no count; 422 `camp_visitor.voided` |
+| POST | `/api/v1/camp-records/visitors/{id}/entered-in-error` | `camps.records.manage` | `CampVisitorErrorRequest` (reason, version) → 204; 422 `camp.closed`, `camp_visitor.voided` |
 
 The medicines given at a camp are not tied to a person: the pharmacy issues a kit to the camp and takes back what is
 left, so what each person was given is not known to it.

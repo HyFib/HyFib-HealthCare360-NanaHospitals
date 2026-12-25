@@ -111,7 +111,8 @@ records the evidence.
 **People**
 - [ ] The go-live decision-maker (B8, J8).
 - [ ] The hospital IT officer, and the IT head as the second contact (B5, B8).
-- [ ] Two hospital administrators who approve grants and settings (B8, G5).
+- [ ] Two hospital administrators: each gives users and roles access alone, and approves the other's settings and account
+  changes (B8, G5).
 - [ ] Two holders of the backup recovery key (G4).
 - [ ] The pharmacist-in-charge and the stores in-charge for wave 1 (B8, J1, K4).
 - [ ] The hospital's security officer, for the ASVS sign-off (B8, J7).
@@ -471,7 +472,7 @@ approval.
   hospital safe. The second holder keeps a copy outside the building and types it in under *I hold this key*. Both put
   the quarterly check in their calendars.
 - [ ] **G5. Create the accounts** (section 4, step 6; release report, section 5): the hospital administrators first, at
-  least two who may approve grants; then only wave 1's people, the pharmacy and stores staff, each with their own mobile
+  least two, so that each can approve what the other may not do alone; then only wave 1's people, the pharmacy and stores staff, each with their own mobile
   number and only the roles of their job.
 - [ ] **G6. Set the alerts, the clock and the contacts** (section 4, steps 5 and 7, and *Alerts that reach someone*):
   - Administration › Settings: the SMS gateway's key; `alerts.oncallPhone`, `alerts.escalationPhone` and

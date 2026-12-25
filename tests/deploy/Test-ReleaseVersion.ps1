@@ -70,6 +70,10 @@ try {
     $output = & $shell -NoProfile -ExecutionPolicy Bypass -File $checker 2>&1 | ForEach-Object { "$_" } | Out-String
     Assert ($LASTEXITCODE -eq 0) "passes without a tag (exit code $LASTEXITCODE)"
     if ($LASTEXITCODE -ne 0) { Write-Host $output }
+    # A release build's number is build metadata (HC360BuildNumber), so the version it is signed and compared as stays.
+    [xml] $own = Get-Content -LiteralPath (Join-Path $PSScriptRoot '..\..\Directory.Build.props') -Raw
+    $numbered = @($own.SelectNodes('//InformationalVersion') | Where-Object { $_.GetAttribute('Condition') })
+    Assert ($numbered.Count -eq 1 -and $numbered[0].InnerText -ceq '$(Version)+build.$(HC360BuildNumber)' -and $numbered[0].GetAttribute('Condition') -ceq "'`$(HC360BuildNumber)' != ''") 'its build number goes after a plus, only when the build has one'
 }
 finally {
     $ErrorActionPreference = 'Stop'

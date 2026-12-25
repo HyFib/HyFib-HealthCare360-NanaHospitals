@@ -95,6 +95,21 @@ public sealed class MedicalCampMedicineTests(HospitalServer server)
         var summary = (await RunAsync(pharmacist, "camp-summary", campDay)).Single(r => r["camp"] == camp.Number);
         (summary["status"], summary["people"], summary["issues"], summary["medicines"], D(summary["given"])).ShouldBe(("Closed", "85", "1", "1", "6"));
         D(summary["mrp"]).ShouldBe("180");
+
+        // The front office reads the pharmacy's reports, but learns nothing of the camp from them.
+        var frontOffice = await server.SignInAsync(Users.FrontOffice);
+        foreach (var report in new[] { "camp-medicines-issued", "camp-summary" })
+        {
+            using var refused = await frontOffice.SendRawAsync(HttpMethod.Post, $"/api/v1/analytics/reports/{report}/run", new { Parameters = new Dictionary<string, string?>() });
+            refused.StatusCode.ShouldBe(HttpStatusCode.Forbidden, report);
+        }
+
+        using var camps = await frontOffice.SendRawAsync(HttpMethod.Get, "/api/v1/pharmacy/camps");
+        camps.StatusCode.ShouldBe(HttpStatusCode.Forbidden);
+        var moved = await RunAsync(frontOffice, "stock-transaction", server.Today, item);
+        moved.Select(r => r["remarks"]).ShouldContain("Free of cost to a medical camp");
+        moved.Select(r => r["remarks"]).ShouldContain("Back unused from a medical camp");
+        moved.ShouldAllBe(r => r.Values.All(v => v == null || (!v.Contains(camp.Number) && !v.Contains(detail.Name) && !v.Contains(detail.Place))));
     }
 
     [Fact]

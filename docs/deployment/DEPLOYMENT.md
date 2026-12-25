@@ -67,19 +67,27 @@ run's summary gives the zip's SHA-256 and every file's SHA-256, for HyFib to sen
   the same when it is run by hand). It checks the server zip against
   `SHA256SUMS.txt`, extracts it inside the bundle's folder, or, extracted there before, checks that the copy still holds
   just what the zip does (beside the guided installer's record and workstation kit), and starts the guided installer:
-  for the live server from a signed release, for a test server from an unsigned build. Run from PowerShell as Administrator,
+  for the live server from a signed release, for a test server from an unsigned build, or, where HC360 runs already, to
+  update it (section 7). Run from PowerShell as Administrator,
   it passes its arguments on to the guided installer (`-Plan`, `-ConcurrentUsers 60`). It is not code-signed: when the
   zip was not unblocked, Windows says it protected the PC, and *More info*, *Run anyway* goes on. `START-HERE.txt`
   also has the commands to do the same by hand.
 - The guided installer (`deploy\Invoke-HC360Deployment.ps1`) then checks both checksum files, and installs PostgreSQL
   from the bundle.
 
-A tag's bundle, `HC360-Hospital-<version>-win-x64`, is the signed release. Any other run's bundle is an unsigned build,
+Every build has a number, the *Release* workflow's run, which counts up: the higher one is the later build. It tells two
+builds of one version apart, so read it with the version: `1.0.0 (build 83)`. It is in the bundle's name
+(`HC360-Hospital-<version>-build<number>-win-x64`), `bundle.json` and `START-HERE.txt`, and HC360 shows staff which build
+the server runs on the sign-in page and in the account menu, and administrators, with the commit, in Administration ›
+System health.
+
+A tag's bundle, without `unsigned` in its name, is the signed release. Any other run's bundle is an unsigned build,
 named `…-unsigned-<commit>`: a pull request's, or one started by hand with *Run workflow*. It is for a test server and a
 trial workstation only. The guided installer refuses to install a live server from it, and HC360 Desktop installed from
 it never updates itself (section 5). The *Install test* workflow installs a bundle on a new Windows machine
 (`tests/deploy/Test-BundleInstall.ps1`): PostgreSQL from the bundle, the guided installer for a test server, HC360
-Desktop, and the test server's removal.
+Desktop, the update to the next build from its zip and the way back from one that does not run, and the test server's
+removal.
 
 **The release signing environment.** Only a tag's push signs HC360 Desktop, in a job of its own (`sign` in
 `.github/workflows/release.yml`) that runs in the `release-signing` environment. The key, `HC360_RELEASE_SIGNING_KEY`,
@@ -656,12 +664,12 @@ On the server open `https://localhost:7360/`. The browser warns once, because th
    password to give out a new one. A reset sends it to the person's own mobile number and e-mail address, and you are
    told only where it went; for an account with neither, the reset waits for another administrator who may approve
    grants, who is shown it once and gives it in person. Another user's mobile number or e-mail address, two-step
-   verification resets and linking an account to a doctor wait for such an administrator too.
-   Access is given by two people: create the hospital administrators first, while the Super Administrator is the only
-   one who may approve grants, so their roles are given at once (and audited so). From then on, the roles and
-   facilities you give, and the permissions you add to a role, wait for another administrator who may approve grants
-   (Approvals, or the link on the user's page); taking access away is immediate. Keep at least two such people
-   active: System health warns when fewer remain.
+   verification resets and linking an existing account to a doctor wait for such an administrator too.
+   The Super Administrator and hospital administrators give access alone: the users they add, the roles and facilities
+   they give and the permissions they add to a role apply when they save, and are audited so (`access.granted_alone`);
+   have someone else read those entries regularly. Access they give themselves, and the account changes above, wait for
+   another administrator who may approve grants (Approvals, or the link on the user's page). Keep at least two such
+   people active: System health warns when fewer remain.
 7. **Administration › Settings**: set the SMS/WhatsApp/payment gateway keys (stored encrypted) and
    `alerts.oncallPhone` (IT's mobile, which gets an SMS for each critical warning in System health and when a server of
    several that stopped reporting reports again, and if the server's network cable is pulled or its switch goes off
@@ -1502,8 +1510,8 @@ name on the certificate.
    outside*, with `analytics.executive.remote`, and with `analytics.mis.read` for the KPIs and `analytics.finance.read`
    for revenue and collections. Someone who has those two already, as a hospital administrator does, needs the first
    alone.
-2. Give it to each person in Administration › Users. As with any access, a second administrator approves it (section 4,
-   step 6).
+2. Give it to each person in Administration › Users. As with any access, a hospital administrator gives it alone
+   (section 4, step 6).
 3. **Each person signs in once more at the hospital**, in the staff app: HC360 asks them to set up an authenticator app
    if they have none, and to replace a temporary password. Neither can be done from outside.
 
@@ -1565,6 +1573,41 @@ dashboard, to the e-mail address of whoever looks after the server.
 
 ## 7. Upgrades
 
+### Updating with one click
+
+On a server of its own, the live one or a test server, `HC360-Setup.exe` does the whole upgrade:
+
+1. Tell users: HC360 is unavailable for a few minutes, usually 5 to 10. Choose a quiet hour: HC360 Desktop on the
+   server's computer closes for whoever has it open there, terminal users included.
+2. Sign in to Windows on the server as its administrator, and save the bundle's zip in *Downloads*. Leave it zipped.
+3. Start *Update HealthCare360* from the Start menu. The first time it is not there yet: save `HC360-Setup.exe` in
+   *Downloads* too (the Release run keeps it by itself, as `HC360-Setup-build<number>`) and double-click it. It is not
+   code-signed, so Windows may say it protected the PC: *More info*, *Run anyway*. Let it make changes.
+4. Paste the SHA-256 HyFib sent another way for that zip, and press Enter. Nothing else is asked.
+
+It copies the zip into a new folder of `C:\HC360-Release`, which only administrators may change, and goes on only when
+that copy has the SHA-256 given. Then the bundle's guided installer (`Invoke-HC360Deployment.ps1 -Mode Update`) reads which build
+runs, checks the release files, keeps the program files that run in `Server.previous` beside the server's, runs the
+installer below as an upgrade, and waits up to 30 minutes until HC360 answers and says it is the new build. It then updates HC360 Desktop
+where that is installed on the server's computer, and puts *Update HealthCare360* in the Start menu. The settings and the
+data stay, and the new version backs the database up before it changes it, as below. The record is in the package's
+`deployment-record\update-state.json`.
+
+*Check:* the sign-in page shows the new build, as `version 1.0.0 (build 84)`. Ask staff to close HC360 and open it again.
+
+It stops with nothing changed for an older build than the one that runs, too little free space, a warm standby
+(section 9) and one server of several (section 10): upgrade those by hand. The live server, one without demonstration data
+in its settings, takes only a signed release.
+
+When the new build does not run, it puts the build before back and starts it, and says so. When that one does not run
+either, because the new build had changed the database, it puts the new one back in and says that **HC360 is not
+running**: use the downtime kit, call HyFib, and go on as "Going back" below says.
+
+Already extracted as START-HERE.txt's step 1 says, a bundle updates the server the same way: double-click `HC360-Setup-<version>-win-x64.exe`
+in it, and answer its one question. `--zip <path>` names a zip that is elsewhere.
+
+### Upgrading by hand
+
 1. Tell users: HC360 is unavailable for a few minutes.
 2. Extract the new server package.
 3. Run `.\Install-HC360Server.ps1` again, **without** `-CreateDatabase`. A server whose settings have no second copy of
@@ -1617,10 +1660,14 @@ The ABDM gateway's callbacks, the records other providers push and consent manag
 address too (section 1, "Network checklist"). A hospital that forwarded the staff app's port (7360) to the internet for
 them registers the portal's public address instead (with NHA as the HIP's callback URL, as `dataPushUrl` in
 `abdm.gateway`, and with each consent manager), then stops forwarding 7360.
-A user with no facility chosen worked in every facility; now every facility is a choice of its own (SECURITY.md, "Access
-is given by two people"), and an empty list is none. The upgrade gives **All facilities** to each user whose list was
+A user with no facility chosen worked in every facility; now every facility is a choice of its own (SECURITY.md, "An
+administrator gives access alone, except to themselves"), and an empty list is none. The upgrade gives **All facilities** to each user whose list was
 empty, so nobody loses access. Afterwards check them in Administration › Users and choose the facilities each works in:
-taking all facilities back to some applies at once, while giving all facilities waits for a second administrator.
+taking all facilities back to some, and giving all facilities, both apply when an administrator saves them.
+Hospital administrators now give users and roles access without a second person, and manage roles: the upgrade gives the
+HospitalAdmin role `admin.roles.manage`, once, so a hospital that takes it back keeps it so. Requests for access that
+waited before the upgrade are not given by themselves: open the user or role and save, which gives what waited and closes
+the request, or approve it, or let it lapse after seven days.
 A cold-chain excursion now holds the store's cold-chain stock until each batch is decided (docs/modules/supplychain.md,
 *Cold chain*). The upgrade holds the stock of every excursion still open on a unit in use as it is installed, as if the
 excursion had just started: each cold-chain batch with stock in the unit's store waits for its decision (usable, with a

@@ -6,7 +6,15 @@ namespace HyFib.HealthCare360.Modules.Pharmacy.Features.Camps;
 
 /// <param name="AgeMonths">Months beyond the years, for a small child.</param>
 /// <param name="NoPhone">The person has no phone; otherwise the number is required.</param>
-/// <param name="ConfirmedNotRepeated">Someone of the same name and phone number is already recorded at the camp, and this is another person.</param>
+/// <param name="AlternatePhone">Another number to reach or find the person by, such as a relative's.</param>
+/// <param name="AadhaarNumber">
+/// Optional. Only the last four digits and a code to find the person by are kept, never the number. Left out of a correction,
+/// what is on record stays.
+/// </param>
+/// <param name="RemoveAadhaar">A correction takes the Aadhaar number off the record.</param>
+/// <param name="ConfirmedNotRepeated">
+/// Someone of the same name and phone number, or the same Aadhaar number, is already recorded at the camp, and this is another person.
+/// </param>
 public sealed record SaveCampVisitorRequest(
     string Name,
     int? AgeYears,
@@ -24,12 +32,18 @@ public sealed record SaveCampVisitorRequest(
     decimal? WeightKg,
     decimal? BloodGlucose,
     GlucoseTiming GlucoseTiming,
+    string? AlternatePhone = null,
+    string? AadhaarNumber = null,
+    bool RemoveAadhaar = false,
     bool ConfirmedNotRepeated = false,
     uint? Version = null)
 {
     internal CampVisitorDetails ToDetails() => new(
-        Name, AgeYears ?? 0, AgeMonths, NoPhone ? null : SharedKernel.Phone.Normalize(Phone), Temperature, TemperatureUnit, Pulse, RespiratoryRate,
-        SystolicBp, DiastolicBp, SpO2, HeightCm, WeightKg, BloodGlucose, GlucoseTiming);
+        Name, AgeYears ?? 0, AgeMonths, NoPhone ? null : SharedKernel.Phone.Normalize(Phone), SharedKernel.Phone.Normalize(AlternatePhone), Temperature,
+        TemperatureUnit, Pulse, RespiratoryRate, SystolicBp, DiastolicBp, SpO2, HeightCm, WeightKg, BloodGlucose, GlucoseTiming);
+
+    /// <summary>The Aadhaar number's 12 digits; null when none was given.</summary>
+    internal string? AadhaarDigits() => string.IsNullOrWhiteSpace(AadhaarNumber) ? null : SharedKernel.AadhaarNumber.Normalize(AadhaarNumber);
 
     /// <summary>The vital signs as the chart would be sent them, for its limits; null when none was taken.</summary>
     internal RecordVitalsRequest? ToVitals() =>
@@ -53,18 +67,26 @@ public sealed record CampForVisitors(
     string Place,
     string? DoctorName,
     MedicalCampStatus Status,
-    int PeopleRecorded,
-    int WithoutVitals);
+    int? PeopleRecorded,
+    int? WithoutVitals);
 
-/// <param name="Phone">Masked; opening the person shows it in full.</param>
+/// <param name="Phone">Masked, like the alternate number; opening the person shows both in full.</param>
+/// <param name="AadhaarLast4">The last four digits, all that is kept of the Aadhaar number.</param>
+/// <param name="KeepUntil">The day the record is kept until: the camp's day and the hospital's period for camp records.</param>
 /// <param name="Flags">The vital signs outside the usual range for the age.</param>
 public sealed record CampVisitorListItem(
     Guid Id,
+    Guid CampId,
+    string CampNumber,
+    string CampName,
+    DateOnly CampDate,
     int SerialNumber,
     string Name,
     int AgeYears,
     int? AgeMonths,
     string? Phone,
+    string? AlternatePhone,
+    string? AadhaarLast4,
     bool HasVitals,
     decimal? TemperatureCelsius,
     int? Pulse,
@@ -79,15 +101,24 @@ public sealed record CampVisitorListItem(
     GlucoseTiming GlucoseTiming,
     IReadOnlyList<VitalFlag> Flags,
     DateTimeOffset RecordedAt,
-    string? RecordedBy);
+    string? RecordedBy,
+    DateOnly KeepUntil);
 
+/// <param name="CampStatus">Someone at a closed camp can be corrected, but not taken off its count.</param>
 public sealed record CampVisitorDetail(
     Guid Id,
+    Guid CampId,
+    string CampNumber,
+    string CampName,
+    DateOnly CampDate,
+    MedicalCampStatus CampStatus,
     int SerialNumber,
     string Name,
     int AgeYears,
     int? AgeMonths,
     string? Phone,
+    string? AlternatePhone,
+    string? AadhaarLast4,
     decimal? Temperature,
     TemperatureUnit TemperatureUnit,
     int? Pulse,
@@ -103,10 +134,15 @@ public sealed record CampVisitorDetail(
     IReadOnlyList<VitalFlag> Flags,
     bool IsEnteredInError,
     string? EnteredInErrorReason,
+    DateOnly KeepUntil,
     uint Version);
 
-/// <summary>A person recorded, with what needs a look at once.</summary>
-public sealed record CampVisitorSaved(Guid Id, int SerialNumber, IReadOnlyList<VitalFlag> Flags);
+/// <summary>
+/// A person recorded, with what needs a look at once, and nothing else of what was saved: whoever entered it may not open
+/// it again.
+/// </summary>
+/// <param name="Version">To correct a slip in what was just saved.</param>
+public sealed record CampVisitorSaved(Guid Id, int SerialNumber, IReadOnlyList<VitalFlag> Flags, uint Version);
 
 public sealed class SaveCampVisitorRequestValidator : AbstractValidator<SaveCampVisitorRequest>
 {
@@ -116,6 +152,12 @@ public sealed class SaveCampVisitorRequestValidator : AbstractValidator<SaveCamp
         RuleFor(x => x.AgeYears).NotNull().WithMessage("Enter the age.").InclusiveBetween(0, 130);
         RuleFor(x => x.AgeMonths).InclusiveBetween(0, 11);
         RuleFor(x => x.Phone).NotEmpty().WithMessage("Enter the phone number, or tick No phone.").PhoneNumber().When(x => !x.NoPhone);
+        RuleFor(x => x.AlternatePhone).PhoneNumber().When(x => !string.IsNullOrWhiteSpace(x.AlternatePhone));
+        RuleFor(x => x.AlternatePhone)
+            .Must((x, alternate) => SharedKernel.Phone.Normalize(alternate) is not { } other || other != SharedKernel.Phone.Normalize(x.Phone))
+            .When(x => !x.NoPhone).WithMessage("Enter a different number from the phone number, or leave it blank.");
+        RuleFor(x => x.AadhaarNumber).Must(n => SharedKernel.AadhaarNumber.IsAadhaar(SharedKernel.AadhaarNumber.Normalize(n)))
+            .When(x => !string.IsNullOrWhiteSpace(x.AadhaarNumber)).WithMessage("Enter a valid 12-digit Aadhaar number, or leave it blank.");
         RuleFor(x => x.TemperatureUnit).IsInEnum();
         RuleFor(x => x.GlucoseTiming).IsInEnum();
 

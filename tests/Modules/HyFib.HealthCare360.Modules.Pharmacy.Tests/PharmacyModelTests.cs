@@ -2,6 +2,7 @@ using HyFib.HealthCare360.Modules.Patients;
 using HyFib.HealthCare360.Modules.SupplyChain;
 using HyFib.HealthCare360.Platform.Modules;
 using HyFib.HealthCare360.Platform.Persistence;
+using HyFib.HealthCare360.Platform.Security;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore.Metadata;
@@ -73,11 +74,12 @@ public sealed class PharmacyModelTests
     {
         var permissions = new PharmacyModule().Permissions.ToList();
 
-        permissions.Count.ShouldBe(16);
-        permissions.Select(p => p.Name).Distinct().Count().ShouldBe(16);
+        permissions.Count.ShouldBe(17);
+        permissions.Select(p => p.Name).Distinct().Count().ShouldBe(17);
         permissions.Where(p => p.DefaultRoles!.Contains("Nurse")).Select(p => p.Name)
-            .ShouldBe([PharmacyPermissions.IpIndent, PharmacyPermissions.NdpsCount, PharmacyPermissions.AdrReport, PharmacyPermissions.CampVisitors]);
-        permissions.Where(p => p.Name is not (PharmacyPermissions.GstConfigure or PharmacyPermissions.CampVisitors or PharmacyPermissions.IpReturnRefundApprove))
+            .ShouldBe([PharmacyPermissions.IpIndent, PharmacyPermissions.NdpsCount, PharmacyPermissions.AdrReport, PharmacyPermissions.CampRecordsEnter]);
+        permissions.Where(p => p.Name is not (PharmacyPermissions.GstConfigure or PharmacyPermissions.CampRecordsManage
+                or PharmacyPermissions.IpReturnRefundApprove))
             .ShouldAllBe(p => p.DefaultRoles!.Contains("Pharmacist"));
 
         // The pharmacy's GSTIN is the hospital's tax setup, set by its administration, not at the counter.
@@ -86,11 +88,13 @@ public sealed class PharmacyModelTests
         // The cash a pharmacist hands back for returned IP medicine is approved by the administrator alone, never at the counter.
         permissions.Single(p => p.Name == PharmacyPermissions.IpReturnRefundApprove).DefaultRoles.ShouldBe(["HospitalAdmin"]);
 
-        // Who came to a camp, with their vital signs: those who record vital signs on the chart, not the counter or the administration.
-        permissions.Single(p => p.Name == PharmacyPermissions.CampVisitors).DefaultRoles.ShouldBe(["Doctor", "Nurse"]);
+        // Who came to a camp is entered by any staff member, never by a patient, and seen by the administration alone.
+        permissions.Single(p => p.Name == PharmacyPermissions.CampRecordsEnter).DefaultRoles.ShouldBe(PlatformPermissions.AllStaff);
+        PlatformPermissions.AllStaff.ShouldNotContain("Patient");
+        permissions.Single(p => p.Name == PharmacyPermissions.CampRecordsManage).DefaultRoles.ShouldBe(["HospitalAdmin"]);
 
         // The shift count is made by those who hold the narcotics, and reactions are reported by those who see them, not by the administration.
         permissions.Where(p => !p.DefaultRoles!.Contains("HospitalAdmin")).Select(p => p.Name)
-            .ShouldBe([PharmacyPermissions.NdpsCount, PharmacyPermissions.AdrReport, PharmacyPermissions.CampVisitors]);
+            .ShouldBe([PharmacyPermissions.NdpsCount, PharmacyPermissions.AdrReport]);
     }
 }

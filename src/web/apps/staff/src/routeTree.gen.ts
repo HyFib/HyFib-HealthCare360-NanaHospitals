@@ -61,6 +61,8 @@ import { Route as AppBloodBankIndexRouteImport } from './routes/_app/blood-bank/
 import { Route as AppBloodBankReactionsRouteImport } from './routes/_app/blood-bank/reactions'
 import { Route as AppBloodBankUnitsRouteImport } from './routes/_app/blood-bank/units'
 import { Route as AppBmwIndexRouteImport } from './routes/_app/bmw/index'
+import { Route as AppCampRecordsIndexRouteImport } from './routes/_app/camp-records/index'
+import { Route as AppCampRecordsEnterRouteImport } from './routes/_app/camp-records/enter'
 import { Route as AppCanteenIndexRouteImport } from './routes/_app/canteen/index'
 import { Route as AppCanteenCreditRouteImport } from './routes/_app/canteen/credit'
 import { Route as AppCanteenMenuRouteImport } from './routes/_app/canteen/menu'
@@ -170,7 +172,6 @@ import { Route as AppPatientsDowntimeRouteImport } from './routes/_app/patients/
 import { Route as AppPatientsRegisterRouteImport } from './routes/_app/patients/register'
 import { Route as AppPharmacyIndexRouteImport } from './routes/_app/pharmacy/index'
 import { Route as AppPharmacyAdrRouteImport } from './routes/_app/pharmacy/adr'
-import { Route as AppPharmacyCampVisitorsRouteImport } from './routes/_app/pharmacy/camp-visitors'
 import { Route as AppPharmacyCampsRouteImport } from './routes/_app/pharmacy/camps'
 import { Route as AppPharmacyGstRegistrationRouteImport } from './routes/_app/pharmacy/gst-registration'
 import { Route as AppPharmacyIpIssuesRouteImport } from './routes/_app/pharmacy/ip-issues'
@@ -640,6 +641,16 @@ const AppBloodBankUnitsRoute = AppBloodBankUnitsRouteImport.update({
 const AppBmwIndexRoute = AppBmwIndexRouteImport.update({
   id: '/bmw/',
   path: '/bmw/',
+  getParentRoute: () => AppRoute,
+} as any)
+const AppCampRecordsIndexRoute = AppCampRecordsIndexRouteImport.update({
+  id: '/camp-records/',
+  path: '/camp-records/',
+  getParentRoute: () => AppRoute,
+} as any)
+const AppCampRecordsEnterRoute = AppCampRecordsEnterRouteImport.update({
+  id: '/camp-records/enter',
+  path: '/camp-records/enter',
   getParentRoute: () => AppRoute,
 } as any)
 const AppCanteenIndexRoute = AppCanteenIndexRouteImport.update({
@@ -1189,11 +1200,6 @@ const AppPharmacyIndexRoute = AppPharmacyIndexRouteImport.update({
 const AppPharmacyAdrRoute = AppPharmacyAdrRouteImport.update({
   id: '/pharmacy/adr',
   path: '/pharmacy/adr',
-  getParentRoute: () => AppRoute,
-} as any)
-const AppPharmacyCampVisitorsRoute = AppPharmacyCampVisitorsRouteImport.update({
-  id: '/pharmacy/camp-visitors',
-  path: '/pharmacy/camp-visitors',
   getParentRoute: () => AppRoute,
 } as any)
 const AppPharmacyCampsRoute = AppPharmacyCampsRouteImport.update({
@@ -2340,6 +2346,7 @@ export interface FileRoutesByFullPath {
   '/billing/tariffs': typeof AppBillingTariffsRoute
   '/blood-bank/reactions': typeof AppBloodBankReactionsRoute
   '/blood-bank/units': typeof AppBloodBankUnitsRoute
+  '/camp-records/enter': typeof AppCampRecordsEnterRoute
   '/canteen/credit': typeof AppCanteenCreditRoute
   '/canteen/menu': typeof AppCanteenMenuRoute
   '/canteen/report': typeof AppCanteenReportRoute
@@ -2423,7 +2430,6 @@ export interface FileRoutesByFullPath {
   '/patients/downtime': typeof AppPatientsDowntimeRoute
   '/patients/register': typeof AppPatientsRegisterRoute
   '/pharmacy/adr': typeof AppPharmacyAdrRoute
-  '/pharmacy/camp-visitors': typeof AppPharmacyCampVisitorsRoute
   '/pharmacy/camps': typeof AppPharmacyCampsRoute
   '/pharmacy/gst-registration': typeof AppPharmacyGstRegistrationRoute
   '/pharmacy/ip-issues': typeof AppPharmacyIpIssuesRoute
@@ -2477,6 +2483,7 @@ export interface FileRoutesByFullPath {
   '/billing/': typeof AppBillingIndexRoute
   '/blood-bank/': typeof AppBloodBankIndexRoute
   '/bmw/': typeof AppBmwIndexRoute
+  '/camp-records/': typeof AppCampRecordsIndexRoute
   '/canteen/': typeof AppCanteenIndexRoute
   '/cardiology/': typeof AppCardiologyIndexRoute
   '/crm/': typeof AppCrmIndexRoute
@@ -2709,6 +2716,7 @@ export interface FileRoutesByTo {
   '/billing/tariffs': typeof AppBillingTariffsRoute
   '/blood-bank/reactions': typeof AppBloodBankReactionsRoute
   '/blood-bank/units': typeof AppBloodBankUnitsRoute
+  '/camp-records/enter': typeof AppCampRecordsEnterRoute
   '/canteen/credit': typeof AppCanteenCreditRoute
   '/canteen/menu': typeof AppCanteenMenuRoute
   '/canteen/report': typeof AppCanteenReportRoute
@@ -2792,7 +2800,6 @@ export interface FileRoutesByTo {
   '/patients/downtime': typeof AppPatientsDowntimeRoute
   '/patients/register': typeof AppPatientsRegisterRoute
   '/pharmacy/adr': typeof AppPharmacyAdrRoute
-  '/pharmacy/camp-visitors': typeof AppPharmacyCampVisitorsRoute
   '/pharmacy/camps': typeof AppPharmacyCampsRoute
   '/pharmacy/gst-registration': typeof AppPharmacyGstRegistrationRoute
   '/pharmacy/ip-issues': typeof AppPharmacyIpIssuesRoute
@@ -2846,6 +2853,7 @@ export interface FileRoutesByTo {
   '/billing': typeof AppBillingIndexRoute
   '/blood-bank': typeof AppBloodBankIndexRoute
   '/bmw': typeof AppBmwIndexRoute
+  '/camp-records': typeof AppCampRecordsIndexRoute
   '/canteen': typeof AppCanteenIndexRoute
   '/cardiology': typeof AppCardiologyIndexRoute
   '/crm': typeof AppCrmIndexRoute
@@ -3080,6 +3088,7 @@ export interface FileRoutesById {
   '/_app/billing/tariffs': typeof AppBillingTariffsRoute
   '/_app/blood-bank/reactions': typeof AppBloodBankReactionsRoute
   '/_app/blood-bank/units': typeof AppBloodBankUnitsRoute
+  '/_app/camp-records/enter': typeof AppCampRecordsEnterRoute
   '/_app/canteen/credit': typeof AppCanteenCreditRoute
   '/_app/canteen/menu': typeof AppCanteenMenuRoute
   '/_app/canteen/report': typeof AppCanteenReportRoute
@@ -3163,7 +3172,6 @@ export interface FileRoutesById {
   '/_app/patients/downtime': typeof AppPatientsDowntimeRoute
   '/_app/patients/register': typeof AppPatientsRegisterRoute
   '/_app/pharmacy/adr': typeof AppPharmacyAdrRoute
-  '/_app/pharmacy/camp-visitors': typeof AppPharmacyCampVisitorsRoute
   '/_app/pharmacy/camps': typeof AppPharmacyCampsRoute
   '/_app/pharmacy/gst-registration': typeof AppPharmacyGstRegistrationRoute
   '/_app/pharmacy/ip-issues': typeof AppPharmacyIpIssuesRoute
@@ -3217,6 +3225,7 @@ export interface FileRoutesById {
   '/_app/billing/': typeof AppBillingIndexRoute
   '/_app/blood-bank/': typeof AppBloodBankIndexRoute
   '/_app/bmw/': typeof AppBmwIndexRoute
+  '/_app/camp-records/': typeof AppCampRecordsIndexRoute
   '/_app/canteen/': typeof AppCanteenIndexRoute
   '/_app/cardiology/': typeof AppCardiologyIndexRoute
   '/_app/crm/': typeof AppCrmIndexRoute
@@ -3451,6 +3460,7 @@ export interface FileRouteTypes {
     | '/billing/tariffs'
     | '/blood-bank/reactions'
     | '/blood-bank/units'
+    | '/camp-records/enter'
     | '/canteen/credit'
     | '/canteen/menu'
     | '/canteen/report'
@@ -3534,7 +3544,6 @@ export interface FileRouteTypes {
     | '/patients/downtime'
     | '/patients/register'
     | '/pharmacy/adr'
-    | '/pharmacy/camp-visitors'
     | '/pharmacy/camps'
     | '/pharmacy/gst-registration'
     | '/pharmacy/ip-issues'
@@ -3588,6 +3597,7 @@ export interface FileRouteTypes {
     | '/billing/'
     | '/blood-bank/'
     | '/bmw/'
+    | '/camp-records/'
     | '/canteen/'
     | '/cardiology/'
     | '/crm/'
@@ -3820,6 +3830,7 @@ export interface FileRouteTypes {
     | '/billing/tariffs'
     | '/blood-bank/reactions'
     | '/blood-bank/units'
+    | '/camp-records/enter'
     | '/canteen/credit'
     | '/canteen/menu'
     | '/canteen/report'
@@ -3903,7 +3914,6 @@ export interface FileRouteTypes {
     | '/patients/downtime'
     | '/patients/register'
     | '/pharmacy/adr'
-    | '/pharmacy/camp-visitors'
     | '/pharmacy/camps'
     | '/pharmacy/gst-registration'
     | '/pharmacy/ip-issues'
@@ -3957,6 +3967,7 @@ export interface FileRouteTypes {
     | '/billing'
     | '/blood-bank'
     | '/bmw'
+    | '/camp-records'
     | '/canteen'
     | '/cardiology'
     | '/crm'
@@ -4190,6 +4201,7 @@ export interface FileRouteTypes {
     | '/_app/billing/tariffs'
     | '/_app/blood-bank/reactions'
     | '/_app/blood-bank/units'
+    | '/_app/camp-records/enter'
     | '/_app/canteen/credit'
     | '/_app/canteen/menu'
     | '/_app/canteen/report'
@@ -4273,7 +4285,6 @@ export interface FileRouteTypes {
     | '/_app/patients/downtime'
     | '/_app/patients/register'
     | '/_app/pharmacy/adr'
-    | '/_app/pharmacy/camp-visitors'
     | '/_app/pharmacy/camps'
     | '/_app/pharmacy/gst-registration'
     | '/_app/pharmacy/ip-issues'
@@ -4327,6 +4338,7 @@ export interface FileRouteTypes {
     | '/_app/billing/'
     | '/_app/blood-bank/'
     | '/_app/bmw/'
+    | '/_app/camp-records/'
     | '/_app/canteen/'
     | '/_app/cardiology/'
     | '/_app/crm/'
@@ -4886,6 +4898,20 @@ declare module '@tanstack/react-router' {
       path: '/bmw'
       fullPath: '/bmw/'
       preLoaderRoute: typeof AppBmwIndexRouteImport
+      parentRoute: typeof AppRoute
+    }
+    '/_app/camp-records/': {
+      id: '/_app/camp-records/'
+      path: '/camp-records'
+      fullPath: '/camp-records/'
+      preLoaderRoute: typeof AppCampRecordsIndexRouteImport
+      parentRoute: typeof AppRoute
+    }
+    '/_app/camp-records/enter': {
+      id: '/_app/camp-records/enter'
+      path: '/camp-records/enter'
+      fullPath: '/camp-records/enter'
+      preLoaderRoute: typeof AppCampRecordsEnterRouteImport
       parentRoute: typeof AppRoute
     }
     '/_app/canteen/': {
@@ -5649,13 +5675,6 @@ declare module '@tanstack/react-router' {
       path: '/pharmacy/adr'
       fullPath: '/pharmacy/adr'
       preLoaderRoute: typeof AppPharmacyAdrRouteImport
-      parentRoute: typeof AppRoute
-    }
-    '/_app/pharmacy/camp-visitors': {
-      id: '/_app/pharmacy/camp-visitors'
-      path: '/pharmacy/camp-visitors'
-      fullPath: '/pharmacy/camp-visitors'
-      preLoaderRoute: typeof AppPharmacyCampVisitorsRouteImport
       parentRoute: typeof AppRoute
     }
     '/_app/pharmacy/camps': {
@@ -7145,6 +7164,7 @@ interface AppRouteChildren {
   AppBillingTariffsRoute: typeof AppBillingTariffsRoute
   AppBloodBankReactionsRoute: typeof AppBloodBankReactionsRoute
   AppBloodBankUnitsRoute: typeof AppBloodBankUnitsRoute
+  AppCampRecordsEnterRoute: typeof AppCampRecordsEnterRoute
   AppCanteenCreditRoute: typeof AppCanteenCreditRoute
   AppCanteenMenuRoute: typeof AppCanteenMenuRoute
   AppCanteenReportRoute: typeof AppCanteenReportRoute
@@ -7228,7 +7248,6 @@ interface AppRouteChildren {
   AppPatientsDowntimeRoute: typeof AppPatientsDowntimeRoute
   AppPatientsRegisterRoute: typeof AppPatientsRegisterRoute
   AppPharmacyAdrRoute: typeof AppPharmacyAdrRoute
-  AppPharmacyCampVisitorsRoute: typeof AppPharmacyCampVisitorsRoute
   AppPharmacyCampsRoute: typeof AppPharmacyCampsRoute
   AppPharmacyGstRegistrationRoute: typeof AppPharmacyGstRegistrationRoute
   AppPharmacyIpIssuesRoute: typeof AppPharmacyIpIssuesRoute
@@ -7282,6 +7301,7 @@ interface AppRouteChildren {
   AppBillingIndexRoute: typeof AppBillingIndexRoute
   AppBloodBankIndexRoute: typeof AppBloodBankIndexRoute
   AppBmwIndexRoute: typeof AppBmwIndexRoute
+  AppCampRecordsIndexRoute: typeof AppCampRecordsIndexRoute
   AppCanteenIndexRoute: typeof AppCanteenIndexRoute
   AppCardiologyIndexRoute: typeof AppCardiologyIndexRoute
   AppCrmIndexRoute: typeof AppCrmIndexRoute
@@ -7513,6 +7533,7 @@ const AppRouteChildren: AppRouteChildren = {
   AppBillingTariffsRoute: AppBillingTariffsRoute,
   AppBloodBankReactionsRoute: AppBloodBankReactionsRoute,
   AppBloodBankUnitsRoute: AppBloodBankUnitsRoute,
+  AppCampRecordsEnterRoute: AppCampRecordsEnterRoute,
   AppCanteenCreditRoute: AppCanteenCreditRoute,
   AppCanteenMenuRoute: AppCanteenMenuRoute,
   AppCanteenReportRoute: AppCanteenReportRoute,
@@ -7596,7 +7617,6 @@ const AppRouteChildren: AppRouteChildren = {
   AppPatientsDowntimeRoute: AppPatientsDowntimeRoute,
   AppPatientsRegisterRoute: AppPatientsRegisterRoute,
   AppPharmacyAdrRoute: AppPharmacyAdrRoute,
-  AppPharmacyCampVisitorsRoute: AppPharmacyCampVisitorsRoute,
   AppPharmacyCampsRoute: AppPharmacyCampsRoute,
   AppPharmacyGstRegistrationRoute: AppPharmacyGstRegistrationRoute,
   AppPharmacyIpIssuesRoute: AppPharmacyIpIssuesRoute,
@@ -7650,6 +7670,7 @@ const AppRouteChildren: AppRouteChildren = {
   AppBillingIndexRoute: AppBillingIndexRoute,
   AppBloodBankIndexRoute: AppBloodBankIndexRoute,
   AppBmwIndexRoute: AppBmwIndexRoute,
+  AppCampRecordsIndexRoute: AppCampRecordsIndexRoute,
   AppCanteenIndexRoute: AppCanteenIndexRoute,
   AppCardiologyIndexRoute: AppCardiologyIndexRoute,
   AppCrmIndexRoute: AppCrmIndexRoute,

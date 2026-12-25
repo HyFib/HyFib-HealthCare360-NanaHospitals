@@ -85,7 +85,7 @@ internal sealed class CampMedicinesIssuedReport : ReportDefinition
         "Camps held in the period (by the camp's day), every issue to them from the chosen store or every store. Issued = what left the store for the camp; came back = what was taken back unused into the batch; given = issued less came back. " +
         "Value at cost = given × the batch's cost before GST; value at MRP = given × the batch's MRP, what the patients would have paid. GST on cost = value at cost × the item's GST rate on the day it was issued: the input tax paid on what was given away, " +
         "which the accountant may have to reverse (CGST Act s.17(5)(h), goods given free). Under = the pharmacy's own GSTIN when it was in force that day, else the hospital's. No bill, sale or invoice is made for a camp.",
-        Audience.Stock,
+        Audience.Camps,
         [P.Period(), P.Facility(), P.Store(), P.Item("Medicine")],
         [
             C.Date("campDate", "Camp day"),
@@ -166,7 +166,7 @@ internal sealed class CampSummaryReport : ReportDefinition
         "Camps held in the period (by the camp's day), whatever their state: open, closed or cancelled. Medicines = the different medicines given; quantity given = issued less taken back unused, in base units (tablets, ml); " +
         "value at cost, at MRP and GST on cost as in the report Camp medicines given free. Cost per person = value at cost ÷ people seen, for a camp with a count: the number staff entered, or the people recorded by name when those are more. " +
         "With a store chosen, only what went from that store is counted.",
-        Audience.Stock,
+        Audience.Camps,
         [P.Period(), P.Facility(), P.Store()],
         [
             C.Date("campDate", "Camp day"),

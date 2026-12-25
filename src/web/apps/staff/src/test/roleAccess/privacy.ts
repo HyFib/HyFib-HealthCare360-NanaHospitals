@@ -334,6 +334,7 @@ const RETENTION_RULES: RetentionRuleDto[] = [
     basis: 'MCI regulations 1.3.1: at least 3 years',
     editable: false,
   }),
+  rule('records.camps', 'Camp records', 'Review', 'Years', 5, { minimumValue: 3, maximumValue: 99 }),
   rule('records.mlc', 'Medico-legal records', 'Keep', 'Years', null, {
     defaultValue: null,
     editable: false,
@@ -411,6 +412,7 @@ const RETENTION_RUNS: RetentionRunDto[] = [
 const RETENTION_REVIEW: RetentionReview = {
   outpatientChartsDue: 412,
   inpatientChartsDue: 37,
+  campRecordsDue: 218,
   erasureHolds: [
     {
       requestId: id('d003'),

@@ -19,7 +19,7 @@ public sealed class SetupProgramTests
             using var error = new StringWriter();
             using var input = new StringReader("");
 
-            var code = SetupProgram.Run(["-Plan", SetupProgram.NoPause], output, error, input, folder.Path, FakePowerShell(tools.FullName), _ => null);
+            var code = SetupProgram.Run(["-Plan", SetupProgram.NoPause], output, error, input, folder.Path, new SetupHost(FakePowerShell(tools.FullName), _ => null));
 
             code.ShouldBe(7, error.ToString());
             output.ToString().ShouldContain("AN UNSIGNED BUILD");
@@ -50,7 +50,7 @@ public sealed class SetupProgramTests
             using var error = new StringWriter();
             using var input = new StringReader("");
 
-            SetupProgram.Run([SetupProgram.NoPause], output, error, input, folder.Path, FakePowerShell(tools.FullName), _ => null).ShouldBe(1);
+            SetupProgram.Run([SetupProgram.NoPause], output, error, input, folder.Path, new SetupHost(FakePowerShell(tools.FullName), _ => null)).ShouldBe(1);
 
             error.ToString().ShouldContain("does not match");
             File.Exists(Path.Combine(tools.FullName, "arguments.txt")).ShouldBeFalse();
@@ -72,7 +72,7 @@ public sealed class SetupProgramTests
             using var error = new StringWriter();
             using var input = new StringReader("\n");
 
-            SetupProgram.Run([], output, error, input, empty.FullName, "powershell.exe", _ => null).ShouldBe(1);
+            SetupProgram.Run([], output, error, input, empty.FullName, new SetupHost("powershell.exe", _ => null)).ShouldBe(1);
 
             error.ToString().ShouldContain("START-HERE.txt says in step 1");
             output.ToString().ShouldContain("Press Enter to close this window.");
@@ -97,12 +97,37 @@ public sealed class SetupProgramTests
             using var error = new StringWriter();
             using var input = new StringReader("");
 
-            SetupProgram.Run([SetupProgram.NoPause], output, error, input, folder.Path, FakePowerShell(tools.FullName), _ => "Users may change it.")
+            SetupProgram.Run([SetupProgram.NoPause], output, error, input, folder.Path, new SetupHost(FakePowerShell(tools.FullName), _ => "Users may change it."))
                 .ShouldBe(1);
 
             error.ToString().ShouldContain("Users may change it.");
             File.Exists(Path.Combine(tools.FullName, "arguments.txt")).ShouldBeFalse();
             Directory.Exists(HospitalBundle.Read(folder.Path).ServerFolder).ShouldBeFalse();
+        }
+        finally
+        {
+            tools.Delete(recursive: true);
+        }
+    }
+
+    [Fact]
+    public void Where_HC360_is_installed_the_guided_installer_updates_it()
+    {
+        using var folder = new BundleFolder(build: 83);
+        folder.AddServerPackage();
+        var tools = Directory.CreateTempSubdirectory("hc360-setup-shell-");
+        try
+        {
+            using var output = new StringWriter();
+            using var error = new StringWriter();
+            using var input = new StringReader("");
+
+            var host = new SetupHost(FakePowerShell(tools.FullName), _ => null) { Installed = () => true };
+            SetupProgram.Run(["-Confirmed", SetupProgram.NoPause], output, error, input, folder.Path, host).ShouldBe(7, error.ToString());
+
+            output.ToString().ShouldContain("HyFib HealthCare360 1.0.0 (build 83): server update");
+            output.ToString().ShouldContain("it updates a test server, never the hospital's live server");
+            File.ReadAllText(Path.Combine(tools.FullName, "arguments.txt")).ShouldContain("Invoke-HC360Deployment.ps1 -Mode Update -Confirmed");
         }
         finally
         {

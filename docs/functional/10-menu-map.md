@@ -1,11 +1,11 @@
 # Menu map — every screen in the menu and who sees it
 
-Generated from `training/curriculum/role-menus.json`, which is built from the modules' menu manifests and the role catalogue (`docs/security/roles.json`). It lists all 263 menu links in 44 modules, in menu order, with the roles that see each link by default.
+Generated from `training/curriculum/role-menus.json`, which is built from the modules' menu manifests and the role catalogue (`docs/security/roles.json`). It lists all 264 menu links in 45 modules, in menu order, with the roles that see each link by default.
 
 How the menu decides what a user sees:
 
 - A link appears only if the user holds its permission; otherwise it is **hidden, not greyed out**. A module with no visible links disappears from the menu.
-- **Super admin** sees every link. **Hospital admin** sees 226 of the 263; both are left out of the role column below to keep it readable.
+- **Super admin** sees every link. **Hospital admin** sees 228 of the 264; both are left out of the role column below to keep it readable.
 - Roles are defaults. An administrator can grant extra permissions to a user or change a role under **Administration › Roles and permissions**, so a user may see more or less than shown here.
 - Two links also depend on a feature switch under **Hospital setup › Features**: **ABHA scan and share** (ABDM health records — off until the hospital turns it on) and **Video consultations** (on by default; its home-screen shortcut and tile follow the same switch).
 - Screens without a menu link (a record's own page, such as an admission or a surgery) open from their list screen; they are covered in the part shown in the **Guide** column.
@@ -59,6 +59,13 @@ How the menu decides what a user sees:
 | Book check-up | `/health-checkups/book` | Front office | [01](01-op-front-desk.md) |
 | Packages | `/health-checkups/packages` | Front office | [01](01-op-front-desk.md) |
 | Corporate batches | `/health-checkups/corporate` | Front office | [01](01-op-front-desk.md) |
+
+### Camp records
+
+| Menu link | Route | Roles that see it by default | Guide |
+|---|---|---|---|
+| Record camp visitors | `/camp-records/enter` | All staff roles | [07](07-pharmacy-stores-and-finance.md) |
+| Find camp visitors | `/camp-records` | — (admins only) | [07](07-pharmacy-stores-and-finance.md) |
 
 ## Clinical
 
@@ -216,7 +223,6 @@ How the menu decides what a user sees:
 | Adverse drug reactions | `/pharmacy/adr` | Doctor, Nurse, Pharmacist, Quality manager | [07](07-pharmacy-stores-and-finance.md) |
 | Narcotic accounts (NDPS) | `/pharmacy/ndps` | Nurse, Pharmacist | [07](07-pharmacy-stores-and-finance.md) |
 | Medical camps | `/pharmacy/camps` | Pharmacist | [07](07-pharmacy-stores-and-finance.md) |
-| Camp visitors | `/pharmacy/camp-visitors` | Doctor, Nurse | [07](07-pharmacy-stores-and-finance.md) |
 | Refill requests | `/pharmacy/refills` | Pharmacist | [07](07-pharmacy-stores-and-finance.md) |
 | GST registration | `/pharmacy/gst-registration` | Hospital admin only | [07](07-pharmacy-stores-and-finance.md) |
 
@@ -280,7 +286,7 @@ How the menu decides what a user sees:
 
 | Menu link | Route | Roles that see it by default | Guide |
 |---|---|---|---|
-| Insurance desk | `/insurance` | Billing, Insurance desk, Accountant | [07](07-pharmacy-stores-and-finance.md) |
+| Insurance desk | Insurance verification, pre-authorisation and claims | Tasks (1), Patients (2), Front office (4), Camp records (1), In-patients (4), Billing (11), Insurance (6), Quality and safety (3), Human resources (3), Approvals (1) |
 | Pre-authorisations | `/insurance/preauths` | Billing, Insurance desk, Accountant | [07](07-pharmacy-stores-and-finance.md) |
 | Claims | `/insurance/claims` | Insurance desk, Accountant | [07](07-pharmacy-stores-and-finance.md) |
 | Patient policies | `/insurance/policies` | Front office, Billing, Cashier, Insurance desk, Accountant | [07](07-pharmacy-stores-and-finance.md) |
@@ -339,7 +345,7 @@ How the menu decides what a user sees:
 
 | Menu link | Route | Roles that see it by default | Guide |
 |---|---|---|---|
-| Billing | `/canteen` | Canteen manager | [08](08-support-and-quality.md) |
+| Billing | OP/IP billing and charge management | Tasks (1), Patients (3), Front office (4), Camp records (1), In-patients (4), Billing (16), Insurance (4), Dietary (3), Quality and safety (3), Human resources (3), Approvals (1) |
 | Bills | `/canteen/sales` | Canteen manager, Accountant | [08](08-support-and-quality.md) |
 | Menu | `/canteen/menu` | Canteen manager | [08](08-support-and-quality.md) |
 | Room orders | `/canteen/room-orders` | Canteen manager | [08](08-support-and-quality.md) |
@@ -524,33 +530,33 @@ The menu modules each default role opens, with the number of links it sees in ea
 | Role | Responsibility | Modules in the menu (links) |
 |---|---|---|
 | Super admin | Full access to everything, including security settings | Everything |
-| Hospital admin | Hospital administration, masters, users and reports | Tasks (2), Patients (4), Appointments (5), Front office (8), Health check-ups (4), Emergency (2), Doctor's desk (4), Medical records (8), Operation theatre (4), Dialysis (4), Physiotherapy (2), Laboratory (1), Radiology (2), Blood bank (4), In-patients (8), Pharmacy (13), Stores and inventory (12), Purchase (6), Billing (21), Insurance (6), Doctor fees (5), Virtual care (1), CSSD (10), Dietary (4), Canteen (6), Bio-medical waste (1), Equipment and assets (5), Mortuary (1), Ambulance (1), Housekeeping (1), Linen and laundry (1), Patient relations (6), Patient feedback (4), Quality and safety (11), Human resources (16), Analytics (7), Approvals (1), Hospital setup (8), Privacy (7), Administration (10) |
-| Doctor | Consultants and residents: EMR, orders, e-prescriptions | Tasks (1), Patients (2), Appointments (5), Front office (3), Health check-ups (1), Emergency (2), Doctor's desk (5), Medical records (4), Operation theatre (4), Antimicrobial stewardship (1), Dialysis (4), Physiotherapy (2), Laboratory (6), Radiology (2), Cardiology (1), Blood bank (5), In-patients (7), Pharmacy (2), Virtual care (5), Dietary (3), Housekeeping (1), Quality and safety (4), Human resources (3), Approvals (1) |
-| Nurse | Nursing care, vitals, ward operations | Tasks (1), Patients (3), Appointments (5), Front office (5), Health check-ups (1), Emergency (1), Doctor's desk (1), Medical records (3), Operation theatre (3), Antimicrobial stewardship (1), Dialysis (4), Physiotherapy (2), Laboratory (7), Radiology (2), Cardiology (1), Blood bank (5), In-patients (8), Pharmacy (5), Stores and inventory (5), Virtual care (5), CSSD (9), Dietary (4), Bio-medical waste (1), Equipment and assets (5), Mortuary (1), Ambulance (1), Housekeeping (1), Linen and laundry (1), Quality and safety (4), Human resources (3), Approvals (1) |
-| Front office | Registration, visits, queue and enquiries | Tasks (1), Patients (3), Appointments (5), Front office (8), Health check-ups (4), Emergency (1), In-patients (5), Billing (9), Insurance (2), Virtual care (1), Ambulance (1), Patient relations (2), Quality and safety (3), Human resources (3), Analytics (4), Approvals (1), Privacy (1) |
-| Billing | OP/IP billing and charge management | Tasks (1), Patients (3), Front office (4), In-patients (4), Billing (16), Insurance (4), Dietary (3), Quality and safety (3), Human resources (3), Approvals (1) |
-| Cashier | Payments, receipts and day-end closing | Tasks (1), Patients (2), Front office (3), In-patients (4), Billing (14), Insurance (2), Quality and safety (3), Human resources (3), Approvals (1) |
-| Insurance desk | Insurance verification, pre-authorisation and claims | Tasks (1), Patients (2), Front office (4), In-patients (4), Billing (11), Insurance (6), Quality and safety (3), Human resources (3), Approvals (1) |
-| Pharmacist | OP/IP pharmacy dispensing and pharmacy stock | Tasks (1), Patients (1), Front office (3), Doctor's desk (1), Antimicrobial stewardship (1), In-patients (4), Pharmacy (13), Stores and inventory (12), Billing (1), Quality and safety (3), Human resources (3), Analytics (4), Approvals (1) |
-| Lab technician | Sample collection, processing and result entry | Tasks (1), Patients (1), Front office (3), Laboratory (12), Bio-medical waste (1), Quality and safety (3), Human resources (3) |
-| Pathologist | Laboratory result verification and sign-off | Tasks (1), Patients (1), Front office (3), Antimicrobial stewardship (1), Laboratory (12), Quality and safety (3), Human resources (3), Approvals (1) |
-| Radiographer | Imaging acquisition and modality worklist | Tasks (1), Patients (1), Front office (3), Laboratory (1), Radiology (2), Quality and safety (3), Human resources (3) |
-| Radiologist | Imaging reporting and sign-off | Tasks (1), Patients (1), Front office (3), Laboratory (1), Radiology (5), Quality and safety (3), Human resources (3) |
-| Cardiology technician | ECG/Echo/TMT acquisition | Tasks (1), Patients (1), Front office (3), Laboratory (1), Cardiology (1), Quality and safety (3), Human resources (3) |
-| Cardiologist | Cardiology reporting and sign-off (give cardiologists the Doctor role as well) | Tasks (1), Patients (1), Front office (3), Laboratory (1), Cardiology (2), Quality and safety (3), Human resources (3) |
-| Store keeper | Stores, stock issues and receipts | Tasks (1), Stores and inventory (12), Purchase (6), Equipment and assets (5), Linen and laundry (1), Quality and safety (3), Human resources (3), Approvals (1) |
-| Purchase officer | Purchase requisitions, orders and vendors | Tasks (1), Stores and inventory (12), Purchase (6), Equipment and assets (5), Quality and safety (3), Human resources (3), Approvals (1) |
-| MRD officer | Medical records, coding and record requests | Tasks (1), Patients (3), Front office (3), Health check-ups (1), Emergency (1), Doctor's desk (2), Medical records (10), Termination of pregnancy (2), In-patients (4), Quality and safety (3), Human resources (3), Analytics (4), Approvals (1), Privacy (2) |
-| OT coordinator | Operation theatre scheduling and records | Tasks (1), Patients (1), Front office (3), Operation theatre (5), CSSD (9), Bio-medical waste (1), Quality and safety (3), Human resources (3), Approvals (1) |
-| Dialysis technician | Dialysis sessions and machines | Tasks (1), Patients (1), Front office (3), Dialysis (4), Quality and safety (3), Human resources (3) |
-| Physiotherapist | Physiotherapy assessment and sessions | Tasks (1), Patients (1), Front office (3), Physiotherapy (2), Quality and safety (3), Human resources (3) |
-| Blood bank officer | Blood donors, inventory and issue | Tasks (1), Patients (1), Front office (3), Blood bank (7), Quality and safety (3), Human resources (3) |
-| Dietitian | Diet orders and meal planning | Tasks (1), Patients (1), Front office (3), In-patients (4), Dietary (4), Quality and safety (3), Human resources (3) |
-| Canteen manager | Canteen menu and sales | Tasks (1), Dietary (4), Canteen (6), Quality and safety (3), Human resources (3), Approvals (1) |
-| CSSD technician | Sterilisation cycles and instrument sets | Tasks (1), CSSD (10), Bio-medical waste (1), Quality and safety (3), Human resources (3) |
-| Biomedical engineer | Assets, maintenance and calibration | Tasks (1), Purchase (1), Equipment and assets (5), Quality and safety (3), Human resources (3) |
-| HR manager | Employees, attendance, leave and payroll | Tasks (1), Canteen (1), Quality and safety (3), Human resources (16), Approvals (1) |
-| CRM executive | Leads, follow-ups, campaigns and feedback | Tasks (1), Patients (1), Appointments (5), Front office (4), Patient relations (6), Patient feedback (4), Quality and safety (3), Human resources (3), Approvals (1), Administration (2) |
-| Quality manager | Incidents, risk register and quality indicators | Tasks (1), Patients (1), Front office (3), Medical records (1), Antimicrobial stewardship (1), Pharmacy (1), CSSD (9), Bio-medical waste (1), Housekeeping (1), Patient feedback (4), Quality and safety (11), Human resources (3), Analytics (4), Approvals (1), Privacy (4), Administration (1) |
-| Accountant | Accounts hand-off, doctor fees and Tally | Tasks (1), Patients (1), Front office (3), Purchase (2), Billing (19), Insurance (6), Doctor fees (5), Canteen (2), Quality and safety (3), Human resources (3), Analytics (4), Approvals (1) |
-| MIS analyst | MIS reports and BI dashboards | Tasks (1), Quality and safety (3), Human resources (3), Analytics (6) |
+| Hospital admin | Hospital administration, masters, users and reports | Tasks (2), Patients (4), Appointments (5), Front office (8), Health check-ups (4), Camp records (2), Emergency (2), Doctor's desk (4), Medical records (8), Operation theatre (4), Dialysis (4), Physiotherapy (2), Laboratory (1), Radiology (2), Blood bank (4), In-patients (8), Pharmacy (13), Stores and inventory (12), Purchase (6), Billing (21), Insurance (6), Doctor fees (5), Virtual care (1), CSSD (10), Dietary (4), Canteen (6), Bio-medical waste (1), Equipment and assets (5), Mortuary (1), Ambulance (1), Housekeeping (1), Linen and laundry (1), Patient relations (6), Patient feedback (4), Quality and safety (11), Human resources (16), Analytics (7), Approvals (1), Hospital setup (8), Privacy (7), Administration (10) |
+| Doctor | Consultants and residents: EMR, orders, e-prescriptions | Tasks (1), Patients (2), Appointments (5), Front office (3), Health check-ups (1), Camp records (1), Emergency (2), Doctor's desk (5), Medical records (4), Operation theatre (4), Antimicrobial stewardship (1), Dialysis (4), Physiotherapy (2), Laboratory (6), Radiology (2), Cardiology (1), Blood bank (5), In-patients (7), Pharmacy (1), Virtual care (5), Dietary (3), Housekeeping (1), Quality and safety (4), Human resources (3), Approvals (1) |
+| Nurse | Nursing care, vitals, ward operations | Tasks (1), Patients (3), Appointments (5), Front office (5), Health check-ups (1), Camp records (1), Emergency (1), Doctor's desk (1), Medical records (3), Operation theatre (3), Antimicrobial stewardship (1), Dialysis (4), Physiotherapy (2), Laboratory (7), Radiology (2), Cardiology (1), Blood bank (5), In-patients (8), Pharmacy (4), Stores and inventory (5), Virtual care (5), CSSD (9), Dietary (4), Bio-medical waste (1), Equipment and assets (5), Mortuary (1), Ambulance (1), Housekeeping (1), Linen and laundry (1), Quality and safety (4), Human resources (3), Approvals (1) |
+| Front office | Registration, visits, queue and enquiries | Tasks (1), Patients (3), Appointments (5), Front office (8), Health check-ups (4), Camp records (1), Emergency (1), In-patients (5), Billing (9), Insurance (2), Virtual care (1), Ambulance (1), Patient relations (2), Quality and safety (3), Human resources (3), Analytics (4), Approvals (1), Privacy (1) |
+| Billing | OP/IP billing and charge management | Tasks (1), Patients (3), Front office (4), Camp records (1), In-patients (4), Billing (16), Insurance (4), Dietary (3), Quality and safety (3), Human resources (3), Approvals (1) |
+| Cashier | Payments, receipts and day-end closing | Tasks (1), Patients (2), Front office (3), Camp records (1), In-patients (4), Billing (14), Insurance (2), Quality and safety (3), Human resources (3), Approvals (1) |
+| Insurance desk | Insurance verification, pre-authorisation and claims | Tasks (1), Patients (2), Front office (4), Camp records (1), In-patients (4), Billing (11), Insurance (6), Quality and safety (3), Human resources (3), Approvals (1) |
+| Pharmacist | OP/IP pharmacy dispensing and pharmacy stock | Tasks (1), Patients (1), Front office (3), Camp records (1), Doctor's desk (1), Antimicrobial stewardship (1), In-patients (4), Pharmacy (13), Stores and inventory (12), Billing (1), Quality and safety (3), Human resources (3), Analytics (4), Approvals (1) |
+| Lab technician | Sample collection, processing and result entry | Tasks (1), Patients (1), Front office (3), Camp records (1), Laboratory (12), Bio-medical waste (1), Quality and safety (3), Human resources (3) |
+| Pathologist | Laboratory result verification and sign-off | Tasks (1), Patients (1), Front office (3), Camp records (1), Antimicrobial stewardship (1), Laboratory (12), Quality and safety (3), Human resources (3), Approvals (1) |
+| Radiographer | Imaging acquisition and modality worklist | Tasks (1), Patients (1), Front office (3), Camp records (1), Laboratory (1), Radiology (2), Quality and safety (3), Human resources (3) |
+| Radiologist | Imaging reporting and sign-off | Tasks (1), Patients (1), Front office (3), Camp records (1), Laboratory (1), Radiology (5), Quality and safety (3), Human resources (3) |
+| Cardiology technician | ECG/Echo/TMT acquisition | Tasks (1), Patients (1), Front office (3), Camp records (1), Laboratory (1), Cardiology (1), Quality and safety (3), Human resources (3) |
+| Cardiologist | Cardiology reporting and sign-off (give cardiologists the Doctor role as well) | Tasks (1), Patients (1), Front office (3), Camp records (1), Laboratory (1), Cardiology (2), Quality and safety (3), Human resources (3) |
+| Store keeper | Stores, stock issues and receipts | Tasks (1), Camp records (1), Stores and inventory (12), Purchase (6), Equipment and assets (5), Linen and laundry (1), Quality and safety (3), Human resources (3), Approvals (1) |
+| Purchase officer | Purchase requisitions, orders and vendors | Tasks (1), Camp records (1), Stores and inventory (12), Purchase (6), Equipment and assets (5), Quality and safety (3), Human resources (3), Approvals (1) |
+| MRD officer | Medical records, coding and record requests | Tasks (1), Patients (3), Front office (3), Health check-ups (1), Camp records (1), Emergency (1), Doctor's desk (2), Medical records (10), Termination of pregnancy (2), In-patients (4), Quality and safety (3), Human resources (3), Analytics (4), Approvals (1), Privacy (2) |
+| OT coordinator | Operation theatre scheduling and records | Tasks (1), Patients (1), Front office (3), Camp records (1), Operation theatre (5), CSSD (9), Bio-medical waste (1), Quality and safety (3), Human resources (3), Approvals (1) |
+| Dialysis technician | Dialysis sessions and machines | Tasks (1), Patients (1), Front office (3), Camp records (1), Dialysis (4), Quality and safety (3), Human resources (3) |
+| Physiotherapist | Physiotherapy assessment and sessions | Tasks (1), Patients (1), Front office (3), Camp records (1), Physiotherapy (2), Quality and safety (3), Human resources (3) |
+| Blood bank officer | Blood donors, inventory and issue | Tasks (1), Patients (1), Front office (3), Camp records (1), Blood bank (7), Quality and safety (3), Human resources (3) |
+| Dietitian | Diet orders and meal planning | Tasks (1), Patients (1), Front office (3), Camp records (1), In-patients (4), Dietary (4), Quality and safety (3), Human resources (3) |
+| Canteen manager | Canteen menu and sales | Tasks (1), Camp records (1), Dietary (4), Canteen (6), Quality and safety (3), Human resources (3), Approvals (1) |
+| CSSD technician | Sterilisation cycles and instrument sets | Tasks (1), Camp records (1), CSSD (10), Bio-medical waste (1), Quality and safety (3), Human resources (3) |
+| Biomedical engineer | Assets, maintenance and calibration | Tasks (1), Camp records (1), Purchase (1), Equipment and assets (5), Quality and safety (3), Human resources (3) |
+| HR manager | Employees, attendance, leave and payroll | Tasks (1), Camp records (1), Canteen (1), Quality and safety (3), Human resources (16), Approvals (1) |
+| CRM executive | Leads, follow-ups, campaigns and feedback | Tasks (1), Patients (1), Appointments (5), Front office (4), Camp records (1), Patient relations (6), Patient feedback (4), Quality and safety (3), Human resources (3), Approvals (1), Administration (2) |
+| Quality manager | Incidents, risk register and quality indicators | Tasks (1), Patients (1), Front office (3), Camp records (1), Medical records (1), Antimicrobial stewardship (1), Pharmacy (1), CSSD (9), Bio-medical waste (1), Housekeeping (1), Patient feedback (4), Quality and safety (11), Human resources (3), Analytics (4), Approvals (1), Privacy (4), Administration (1) |
+| Accountant | Accounts hand-off, doctor fees and Tally | Tasks (1), Patients (1), Front office (3), Camp records (1), Purchase (2), Billing (19), Insurance (6), Doctor fees (5), Canteen (2), Quality and safety (3), Human resources (3), Analytics (4), Approvals (1) |
+| MIS analyst | MIS reports and BI dashboards | Tasks (1), Camp records (1), Quality and safety (3), Human resources (3), Analytics (6) |

@@ -15,6 +15,7 @@
       "billing.shifts",
       "billing.tally.configure",
       "billing.tally.export",
+      "camps.records.enter",
       "canteen.cancellations.approve",
       "canteen.reports.read",
       "doctorfees.payouts.manage",
@@ -47,6 +48,7 @@
       "billing.refunds.request",
       "billing.shifts",
       "billing.tariffs.manage",
+      "camps.records.enter",
       "dietary.orders.read",
       "files.read",
       "files.write",
@@ -70,6 +72,7 @@
       "assets.maintenance",
       "assets.manage",
       "assets.read",
+      "camps.records.enter",
       "files.read",
       "files.write",
       "hr.self",
@@ -89,6 +92,7 @@
       "bloodbank.read",
       "bloodbank.requests.create",
       "bloodbank.units.issue",
+      "camps.records.enter",
       "clinical.flags.read",
       "files.read",
       "files.write",
@@ -103,6 +107,7 @@
       "visits.read"
     ],
     "CanteenManager": [
+      "camps.records.enter",
       "canteen.cancellations.approve",
       "canteen.credit.manage",
       "canteen.menu.manage",
@@ -123,6 +128,7 @@
       "tasks.work"
     ],
     "Cardiologist": [
+      "camps.records.enter",
       "cardiology.reports.verify",
       "cardiology.studies.read",
       "clinical.flags.read",
@@ -139,6 +145,7 @@
       "visits.read"
     ],
     "CardiologyTechnician": [
+      "camps.records.enter",
       "cardiology.studies.manage",
       "cardiology.studies.read",
       "clinical.flags.read",
@@ -162,6 +169,7 @@
       "billing.payments.collect",
       "billing.refunds.request",
       "billing.shifts",
+      "camps.records.enter",
       "files.read",
       "files.write",
       "hr.self",
@@ -180,6 +188,7 @@
     ],
     "CrmExecutive": [
       "admin.notifications.manage",
+      "camps.records.enter",
       "crm.campaigns.manage",
       "crm.campaigns.send",
       "crm.followups.manage",
@@ -208,6 +217,7 @@
     ],
     "CssdTechnician": [
       "bmw.record",
+      "camps.records.enter",
       "cssd.masters.manage",
       "cssd.process",
       "cssd.read",
@@ -225,6 +235,7 @@
       "tasks.work"
     ],
     "DialysisTechnician": [
+      "camps.records.enter",
       "clinical.flags.read",
       "dialysis.machines.manage",
       "dialysis.patients.manage",
@@ -243,6 +254,7 @@
       "visits.read"
     ],
     "Dietitian": [
+      "camps.records.enter",
       "clinical.flags.read",
       "dietary.masters.manage",
       "dietary.meals.manage",
@@ -270,6 +282,7 @@
       "bloodbank.read",
       "bloodbank.requests.create",
       "bloodbank.transfuse",
+      "camps.records.enter",
       "cardiology.studies.read",
       "clinical.alerts.manage",
       "clinical.allergies.manage",
@@ -333,7 +346,6 @@
       "patients.sensitive.mental_health",
       "patients.sensitive.sexual_violence",
       "pharmacy.adr.report",
-      "pharmacy.camps.visitors",
       "physio.read",
       "physio.referrals.manage",
       "quality.hai.devices",
@@ -365,6 +377,7 @@
       "billing.op.create",
       "billing.payments.collect",
       "billing.shifts",
+      "camps.records.enter",
       "clinical.er.board",
       "crm.leads.manage",
       "files.read",
@@ -411,6 +424,7 @@
       "admin.notifications.manage",
       "admin.numbering.manage",
       "admin.print.manage",
+      "admin.roles.manage",
       "admin.settings.manage",
       "admin.system.read",
       "admin.users.manage",
@@ -457,6 +471,8 @@
       "bloodbank.read",
       "bmw.manage",
       "bmw.record",
+      "camps.records.enter",
+      "camps.records.manage",
       "canteen.cancellations.approve",
       "canteen.credit.manage",
       "canteen.menu.manage",
@@ -630,6 +646,7 @@
       "visits.read"
     ],
     "HrManager": [
+      "camps.records.enter",
       "canteen.credit.manage",
       "files.read",
       "files.write",
@@ -653,6 +670,7 @@
     "InsuranceDesk": [
       "billing.charges.read",
       "billing.ip.manage",
+      "camps.records.enter",
       "files.read",
       "files.write",
       "hr.self",
@@ -676,6 +694,7 @@
     ],
     "LabTechnician": [
       "bmw.record",
+      "camps.records.enter",
       "clinical.flags.read",
       "files.read",
       "files.write",
@@ -700,6 +719,7 @@
       "analytics.dashboards.manage",
       "analytics.mis.read",
       "analytics.schedules.manage",
+      "camps.records.enter",
       "files.read",
       "files.write",
       "hr.self",
@@ -714,6 +734,7 @@
     "MrdOfficer": [
       "abdm.export",
       "analytics.clinical.read",
+      "camps.records.enter",
       "clinical.emr.read",
       "clinical.flags.read",
       "files.read",
@@ -764,6 +785,7 @@
       "bloodbank.requests.create",
       "bloodbank.transfuse",
       "bmw.record",
+      "camps.records.enter",
       "cardiology.studies.read",
       "clinical.alerts.manage",
       "clinical.allergies.manage",
@@ -822,7 +844,6 @@
       "patients.sensitive.mental_health",
       "patients.sensitive.sexual_violence",
       "pharmacy.adr.report",
-      "pharmacy.camps.visitors",
       "pharmacy.ip.indent",
       "pharmacy.ndps.count",
       "physio.read",
@@ -846,6 +867,7 @@
     ],
     "OtCoordinator": [
       "bmw.record",
+      "camps.records.enter",
       "clinical.flags.read",
       "cssd.read",
       "cssd.recalls",
@@ -870,6 +892,7 @@
       "visits.read"
     ],
     "Pathologist": [
+      "camps.records.enter",
       "clinical.ams.approve",
       "clinical.ams.read",
       "clinical.flags.read",
@@ -899,6 +922,7 @@
       "analytics.pharmacy.patients.read",
       "analytics.pharmacy.read",
       "billing.einvoice",
+      "camps.records.enter",
       "clinical.ams.read",
       "clinical.drug_safety.approve",
       "clinical.flags.read",
@@ -939,6 +963,7 @@
       "visits.read"
     ],
     "Physiotherapist": [
+      "camps.records.enter",
       "clinical.flags.read",
       "files.read",
       "files.write",
@@ -957,6 +982,7 @@
     ],
     "PurchaseOfficer": [
       "assets.read",
+      "camps.records.enter",
       "files.read",
       "files.write",
       "hr.self",
@@ -977,6 +1003,7 @@
       "analytics.clinical.read",
       "bmw.manage",
       "bmw.record",
+      "camps.records.enter",
       "clinical.ams.read",
       "cssd.read",
       "cssd.recalls",
@@ -1015,6 +1042,7 @@
       "visits.read"
     ],
     "Radiographer": [
+      "camps.records.enter",
       "clinical.flags.read",
       "files.read",
       "files.write",
@@ -1033,6 +1061,7 @@
       "visits.read"
     ],
     "Radiologist": [
+      "camps.records.enter",
       "clinical.flags.read",
       "files.read",
       "files.write",
@@ -1056,6 +1085,7 @@
     ],
     "StoreKeeper": [
       "assets.read",
+      "camps.records.enter",
       "files.read",
       "files.write",
       "hr.self",
@@ -1294,6 +1324,10 @@
     "/api/v1/bmw/handovers bmw.manage",
     "/api/v1/bmw/register bmw.manage",
     "/api/v1/bmw/register/export bmw.manage",
+    "/api/v1/camp-records/camps camps.records.enter|camps.records.manage",
+    "/api/v1/camp-records/camps/{campId:guid} camps.records.enter|camps.records.manage",
+    "/api/v1/camp-records/visitors camps.records.manage",
+    "/api/v1/camp-records/visitors/{id:guid} camps.records.manage",
     "/api/v1/canteen/menu canteen.sales.create|canteen.menu.manage",
     "/api/v1/canteen/reports/daily canteen.reports.read",
     "/api/v1/canteen/room-orders canteen.roomorders.manage",
@@ -1749,10 +1783,6 @@
     "/api/v1/pharmacy/adr/{id:guid} pharmacy.adr.report|pharmacy.adr.manage",
     "/api/v1/pharmacy/adr/{id:guid}/document pharmacy.adr.report|pharmacy.adr.manage",
     "/api/v1/pharmacy/camps pharmacy.camps",
-    "/api/v1/pharmacy/camps/for-visitors pharmacy.camps.visitors",
-    "/api/v1/pharmacy/camps/{campId:guid}/for-visitors pharmacy.camps.visitors",
-    "/api/v1/pharmacy/camps/{campId:guid}/visitors pharmacy.camps.visitors",
-    "/api/v1/pharmacy/camps/{campId:guid}/visitors/{id:guid} pharmacy.camps.visitors",
     "/api/v1/pharmacy/camps/{id:guid} pharmacy.camps",
     "/api/v1/pharmacy/dashboard pharmacy.queue.read|pharmacy.sales|pharmacy.ip.issue",
     "/api/v1/pharmacy/gst-registration pharmacy.queue.read|pharmacy.dispense|pharmacy.sales|pharmacy.ip.issue|pharmacy.gst.configure",
@@ -2238,6 +2268,8 @@
     "POST /api/v1/bmw/bags bmw.record",
     "POST /api/v1/bmw/bags/{id:guid}/void bmw.record|bmw.manage",
     "POST /api/v1/bmw/handovers bmw.manage",
+    "POST /api/v1/camp-records/camps/{campId:guid}/visitors camps.records.enter",
+    "POST /api/v1/camp-records/visitors/{id:guid}/entered-in-error camps.records.manage",
     "POST /api/v1/canteen/menu canteen.menu.manage",
     "POST /api/v1/canteen/menu/{id:guid}/stock canteen.menu.manage",
     "POST /api/v1/canteen/room-orders/{id:guid}/accept canteen.roomorders.manage",
@@ -2699,8 +2731,6 @@
     "POST /api/v1/pharmacy/adr pharmacy.adr.report",
     "POST /api/v1/pharmacy/adr/{id:guid}/submit pharmacy.adr.manage",
     "POST /api/v1/pharmacy/camps pharmacy.camps",
-    "POST /api/v1/pharmacy/camps/{campId:guid}/visitors pharmacy.camps.visitors",
-    "POST /api/v1/pharmacy/camps/{campId:guid}/visitors/{id:guid}/entered-in-error pharmacy.camps.visitors",
     "POST /api/v1/pharmacy/camps/{id:guid}/cancel pharmacy.camps",
     "POST /api/v1/pharmacy/camps/{id:guid}/close pharmacy.camps",
     "POST /api/v1/pharmacy/camps/{id:guid}/issues pharmacy.camps",
@@ -2970,6 +3000,7 @@
     "PUT /api/v1/blood-bank/donations/{id:guid}/lab-results bloodbank.inventory.manage",
     "PUT /api/v1/blood-bank/donors/{id:guid} bloodbank.donors.manage",
     "PUT /api/v1/blood-bank/reactions/{id:guid}/classification bloodbank.reactions.investigate",
+    "PUT /api/v1/camp-records/visitors/{id:guid} camps.records.enter|camps.records.manage",
     "PUT /api/v1/canteen/menu/{id:guid} canteen.menu.manage",
     "PUT /api/v1/cardiology/studies/{id:guid}/report cardiology.studies.manage|cardiology.reports.verify",
     "PUT /api/v1/clinical/discharge-summaries/by-admission/{admissionId:guid} clinical.discharge_summary.write",
@@ -3068,7 +3099,6 @@
     "PUT /api/v1/patients/{id:guid} patients.register,patients.contact.read",
     "PUT /api/v1/patients/{id:guid}/sensitive-categories patients.sensitive.manage",
     "PUT /api/v1/pharmacy/adr/{id:guid} pharmacy.adr.report|pharmacy.adr.manage",
-    "PUT /api/v1/pharmacy/camps/{campId:guid}/visitors/{id:guid} pharmacy.camps.visitors",
     "PUT /api/v1/pharmacy/camps/{id:guid} pharmacy.camps",
     "PUT /api/v1/pharmacy/gst-registration pharmacy.gst.configure",
     "PUT /api/v1/physio/referrals/{id:guid}/plan physio.treatment.manage",

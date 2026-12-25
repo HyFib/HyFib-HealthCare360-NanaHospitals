@@ -219,27 +219,42 @@ Payout: **Awaiting approval** → **Approved, to pay** → **Paid**. Accrual: **
 - **New camp** — name, camp day, place, organiser or sponsor, doctor in charge, the pharmacy store the medicines come from, people seen (can wait until it is closed), notes.
 - **Issue medicines** — add medicines and quantities; the batch expiring first goes first, and nothing is billed. Schedule H1, X and narcotic medicines are not issued to camps. When the store has less than asked, the rest goes and the screen says what was short.
 - **Take back unused** — what came home unused goes back into the batch it left, with a reason. A damaged pack is taken back and then written off with a stock adjustment.
-- **Camp visitors** — for doctors and nurses: opens the people recorded at the camp (below). Others see only how many.
+- **Camp visitors** — opens the people recorded at the camp, for an administrator (below). Others see only how many.
 - **Close camp** — with the number of people seen, never fewer than those recorded by name; left empty, it is their number. What is still out counts as given, and nothing more is issued or taken back.
 - **Cancel camp** — for a camp that did not take place, once everything issued to it has been taken back and nobody is recorded at it.
 - **Camp medicines report** and **Camp summary report** — open the reports for the camp's day, with export and print.
 
 **Rules and checks.** No invoice, sale or charge is made, and nothing goes to the GST returns or Tally. The reports show the GST paid on what was given (for the accountant). The stock ledger shows each issue and return under the camp issue's number.
 
-### 9a. Camp visitors
-**Where:** Pharmacy & stores › Pharmacy › Camp visitors · **Route:** `/pharmacy/camp-visitors` · **Used by:** Doctor, Nurse (`pharmacy.camps.visitors`)
+### 9a. Record camp visitors
+**Where:** Patient services › Camp records › Record camp visitors · **Route:** `/camp-records/enter` · **Used by:** All staff roles (`camps.records.enter`)
 
-**Purpose.** Keep everyone seen at a medical camp: name, age, phone number and vital signs.
+**Purpose.** Keep everyone seen at a medical camp: name, age, phone numbers and vital signs.
 
-**What it shows.** The camp (the latest open one is chosen; pick another from the list), how many are recorded and how many have no vital signs yet; the form for the next person; and the people recorded, latest first, with out-of-range values marked as on the chart.
+**What it shows.** The camp (the latest open one is chosen; pick another from the list) with its day, name and place, and the form for the next person. It never lists who was recorded. Administrators also see how many are recorded, how many have no vital signs, and closed camps.
 
 **What you can do.**
-- **Save and next person** — or press Enter. Name, age and phone number are needed; tick **No phone** for a person who has none. Enter whichever vital signs were taken; the rest can be added later. The form empties for the next person.
-- **Edit** — click a person to correct their details or add vital signs, also after the camp is closed.
-- **Entered in error** — takes a person entered twice or by mistake off the camp, with a reason.
-- **Without vital signs** — shows who is still to be measured.
+- **Save and next person** — or press Enter. Name, age and phone number are needed; tick **No phone** for a person who has none. **Alternate number** and **Aadhaar number** are optional. Vital signs taken later are added under **Find camp visitors** (below). The form empties for the next person.
+- **Correct this entry** — beside the message that the person was saved, to put right a slip in the last person you entered.
 
-**Rules and checks.** The same name and phone number twice at a camp is asked about first; a family can share a number. A value that calls for a doctor at once is shown in red as the person is saved. A camp visitor is not a registered patient and has no UHID. Every look at the list is recorded. Nobody is added once the camp is closed, so enter paper lists first.
+**Rules and checks.** The same name and phone number twice at a camp is asked about first; a family can share a number. The same Aadhaar number twice is asked about too. A value that calls for a doctor at once is shown in red as the person is saved. A camp visitor is not a registered patient and has no UHID. Nobody is added once the camp is closed, so enter paper lists first.
+
+Ask for the Aadhaar number only if the person agrees, and never turn anyone away for not giving it. HC360 keeps its last 4 digits and a code to find the person by, never the number.
+
+### 9b. Find camp visitors
+**Where:** Patient services › Camp records › Find camp visitors · **Route:** `/camp-records` · **Used by:** Hospital admin (`camps.records.manage`)
+
+**Purpose.** Trace a person seen at any camp, and correct their details.
+
+**What it shows.** Everyone recorded at every camp, latest first: name, age, phone numbers (partly hidden), the camp, out-of-range vital signs marked as on the chart, and the day the record is kept until.
+
+**What you can do.**
+- **Search** — by mobile number (the person's own or the alternate one), name or the full Aadhaar number.
+- **Camp**, **Without vital signs**, **Past the period kept** — narrow the list.
+- **Edit** — click a person to see the numbers in full, correct details or add vital signs, also after the camp is closed.
+- **Entered in error** — takes a person entered twice or by mistake off an open camp, with a reason.
+
+**Rules and checks.** Records are kept 5 years from the camp's day (Privacy › Retention, Camp records), then listed for the hospital to decide on; nothing is deleted by itself. Every look at the list or a person is recorded.
 
 ---
 

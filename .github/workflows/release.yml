@@ -20,6 +20,12 @@ on:
 permissions:
   contents: read
 
+# The build's number, which HC360 shows staff beside its version ("1.0.0 (build 83)"), so that two builds of one version
+# can be told apart (Directory.Build.props reads it as a property). This workflow's runs count up, whatever their branch,
+# and a re-run keeps its number: the higher one is the later build.
+env:
+  HC360BuildNumber: ${{ github.run_number }}
+
 # A pull request's build takes over an hour on Windows, and each push to it starts one: a newer push stops the older
 # build, which it supersedes. A tag's build, which publishes, is never stopped.
 concurrency:
@@ -386,6 +392,16 @@ jobs:
             "SHA-256 of $env:BUNDLE.zip: ``$sha256``. START-HERE.txt has the hospital check the zip against it before anything else: send it another way, with the values above.",
             ''
           ) | Add-Content -LiteralPath $env:GITHUB_STEP_SUMMARY -Encoding utf8
+
+      # HC360-Setup.exe by itself: a server that has HC360 already is updated with it and the bundle's zip, both in the
+      # administrator's Downloads, until "Update HealthCare360" is in its Start menu (docs/deployment/DEPLOYMENT.md, section 7).
+      - name: Keep HC360-Setup by itself, for a server's first update
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: HC360-Setup-build${{ env.HC360BuildNumber }}
+          path: artifacts-bundle/*/HC360-Setup-*.exe
+          if-no-files-found: error
+          retention-days: 14
 
   release:
     name: Attach the packages to the GitHub release

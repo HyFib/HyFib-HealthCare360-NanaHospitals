@@ -1011,6 +1011,13 @@
      ]
     },
     {
+     "label": "Medical camps",
+     "to": "/pharmacy/camps",
+     "permission": [
+      "pharmacy.camps"
+     ]
+    },
+    {
      "label": "Refill requests",
      "to": "/pharmacy/refills",
      "permission": [
@@ -2074,6 +2081,27 @@
      "permission": [
       "ambulance.dispatch",
       "ambulance.fleet"
+     ]
+    }
+   ]
+  },
+  {
+   "id": "camp-records",
+   "title": "Camp records",
+   "section": "patients",
+   "links": [
+    {
+     "label": "Record camp visitors",
+     "to": "/camp-records/enter",
+     "permission": [
+      "camps.records.enter"
+     ]
+    },
+    {
+     "label": "Find camp visitors",
+     "to": "/camp-records",
+     "permission": [
+      "camps.records.manage"
      ]
     }
    ]
@@ -3445,6 +3473,13 @@
        ]
       },
       {
+       "label": "Medical camps",
+       "to": "/pharmacy/camps",
+       "permission": [
+        "pharmacy.camps"
+       ]
+      },
+      {
        "label": "Refill requests",
        "to": "/pharmacy/refills",
        "permission": [
@@ -4513,6 +4548,27 @@
      ]
     },
     {
+     "module": "camp-records",
+     "title": "Camp records",
+     "section": "patients",
+     "links": [
+      {
+       "label": "Record camp visitors",
+       "to": "/camp-records/enter",
+       "permission": [
+        "camps.records.enter"
+       ]
+      },
+      {
+       "label": "Find camp visitors",
+       "to": "/camp-records",
+       "permission": [
+        "camps.records.manage"
+       ]
+      }
+     ]
+    },
+    {
      "module": "housekeeping",
      "title": "Housekeeping",
      "section": "support",
@@ -4874,7 +4930,7 @@
     },
     {
      "name": "admin.grants.approve",
-     "description": "Approve roles, facilities and permissions another administrator gives"
+     "description": "Give users and roles access without a second person, and approve what waits for one"
     },
     {
      "name": "admin.notifications.manage",
@@ -4887,6 +4943,10 @@
     {
      "name": "admin.print.manage",
      "description": "Set up print templates (letterhead, logo, closing notes)"
+    },
+    {
+     "name": "admin.roles.manage",
+     "description": "Create roles and assign permissions"
     },
     {
      "name": "admin.settings.manage",
@@ -5071,6 +5131,14 @@
     {
      "name": "bmw.record",
      "description": "Weigh and bar-code bags of bio-medical waste where it is generated"
+    },
+    {
+     "name": "camps.records.enter",
+     "description": "Record the people seen at medical camps (name, age, phone numbers, vital signs), without opening those already saved"
+    },
+    {
+     "name": "camps.records.manage",
+     "description": "See, search and correct the people recorded at medical camps, with their phone numbers and vital signs"
     },
     {
      "name": "canteen.cancellations.approve",
@@ -6647,6 +6715,13 @@
        ]
       },
       {
+       "label": "Medical camps",
+       "to": "/pharmacy/camps",
+       "permission": [
+        "pharmacy.camps"
+       ]
+      },
+      {
        "label": "Refill requests",
        "to": "/pharmacy/refills",
        "permission": [
@@ -7596,6 +7671,27 @@
      ]
     },
     {
+     "module": "camp-records",
+     "title": "Camp records",
+     "section": "patients",
+     "links": [
+      {
+       "label": "Record camp visitors",
+       "to": "/camp-records/enter",
+       "permission": [
+        "camps.records.enter"
+       ]
+      },
+      {
+       "label": "Find camp visitors",
+       "to": "/camp-records",
+       "permission": [
+        "camps.records.manage"
+       ]
+      }
+     ]
+    },
+    {
      "module": "housekeeping",
      "title": "Housekeeping",
      "section": "support",
@@ -7915,6 +8011,10 @@
      "description": "Check a unit of blood at the bedside, start and end its transfusion, and witness another's check"
     },
     {
+     "name": "camps.records.enter",
+     "description": "Record the people seen at medical camps (name, age, phone numbers, vital signs), without opening those already saved"
+    },
+    {
      "name": "cardiology.studies.read",
      "description": "View cardiology studies and released reports"
     },
@@ -8165,10 +8265,6 @@
     {
      "name": "pharmacy.adr.report",
      "description": "Report suspected adverse drug reactions (PvPI)"
-    },
-    {
-     "name": "pharmacy.camps.visitors",
-     "description": "Record the people seen at medical camps, and see them: name, age, phone number and vital signs"
     },
     {
      "name": "physio.read",
@@ -8964,6 +9060,20 @@
      ]
     },
     {
+     "module": "camp-records",
+     "title": "Camp records",
+     "section": "patients",
+     "links": [
+      {
+       "label": "Record camp visitors",
+       "to": "/camp-records/enter",
+       "permission": [
+        "camps.records.enter"
+       ]
+      }
+     ]
+    },
+    {
      "module": "housekeeping",
      "title": "Housekeeping",
      "section": "support",
@@ -9089,6 +9199,10 @@
     {
      "name": "bmw.record",
      "description": "Weigh and bar-code bags of bio-medical waste where it is generated"
+    },
+    {
+     "name": "camps.records.enter",
+     "description": "Record the people seen at medical camps (name, age, phone numbers, vital signs), without opening those already saved"
     },
     {
      "name": "cardiology.studies.read",
@@ -9321,10 +9435,6 @@
     {
      "name": "pharmacy.adr.report",
      "description": "Report suspected adverse drug reactions (PvPI)"
-    },
-    {
-     "name": "pharmacy.camps.visitors",
-     "description": "Record the people seen at medical camps, and see them: name, age, phone number and vital signs"
     },
     {
      "name": "pharmacy.ip.indent",
@@ -10376,6 +10486,20 @@
      ]
     },
     {
+     "module": "camp-records",
+     "title": "Camp records",
+     "section": "patients",
+     "links": [
+      {
+       "label": "Record camp visitors",
+       "to": "/camp-records/enter",
+       "permission": [
+        "camps.records.enter"
+       ]
+      }
+     ]
+    },
+    {
      "module": "housekeeping",
      "title": "Housekeeping",
      "section": "support",
@@ -10508,6 +10632,10 @@
     {
      "name": "billing.shifts",
      "description": "Open and close cashier shifts; day-end collection report"
+    },
+    {
+     "name": "camps.records.enter",
+     "description": "Record the people seen at medical camps (name, age, phone numbers, vital signs), without opening those already saved"
     },
     {
      "name": "clinical.er.board",
@@ -11268,6 +11396,20 @@
      ]
     },
     {
+     "module": "camp-records",
+     "title": "Camp records",
+     "section": "patients",
+     "links": [
+      {
+       "label": "Record camp visitors",
+       "to": "/camp-records/enter",
+       "permission": [
+        "camps.records.enter"
+       ]
+      }
+     ]
+    },
+    {
      "module": "privacy",
      "title": "Privacy",
      "section": "admin",
@@ -11331,6 +11473,10 @@
     {
      "name": "billing.tariffs.manage",
      "description": "Maintain tariff plans, prices and packages"
+    },
+    {
+     "name": "camps.records.enter",
+     "description": "Record the people seen at medical camps (name, age, phone numbers, vital signs), without opening those already saved"
     },
     {
      "name": "dietary.orders.read",
@@ -11880,6 +12026,20 @@
        ]
       }
      ]
+    },
+    {
+     "module": "camp-records",
+     "title": "Camp records",
+     "section": "patients",
+     "links": [
+      {
+       "label": "Record camp visitors",
+       "to": "/camp-records/enter",
+       "permission": [
+        "camps.records.enter"
+       ]
+      }
+     ]
     }
    ]
   },
@@ -11915,6 +12075,10 @@
     {
      "name": "billing.shifts",
      "description": "Open and close cashier shifts; day-end collection report"
+    },
+    {
+     "name": "camps.records.enter",
+     "description": "Record the people seen at medical camps (name, age, phone numbers, vital signs), without opening those already saved"
     },
     {
      "name": "files.read",
@@ -12372,6 +12536,20 @@
        ]
       }
      ]
+    },
+    {
+     "module": "camp-records",
+     "title": "Camp records",
+     "section": "patients",
+     "links": [
+      {
+       "label": "Record camp visitors",
+       "to": "/camp-records/enter",
+       "permission": [
+        "camps.records.enter"
+       ]
+      }
+     ]
     }
    ]
   },
@@ -12387,6 +12565,10 @@
     {
      "name": "billing.ip.manage",
      "description": "Manage IP accounts: packages, interim and final bills, settlement"
+    },
+    {
+     "name": "camps.records.enter",
+     "description": "Record the people seen at medical camps (name, age, phone numbers, vital signs), without opening those already saved"
     },
     {
      "name": "files.read",
@@ -12884,6 +13066,20 @@
        ]
       }
      ]
+    },
+    {
+     "module": "camp-records",
+     "title": "Camp records",
+     "section": "patients",
+     "links": [
+      {
+       "label": "Record camp visitors",
+       "to": "/camp-records/enter",
+       "permission": [
+        "camps.records.enter"
+       ]
+      }
+     ]
     }
    ]
   },
@@ -12903,6 +13099,10 @@
     {
      "name": "billing.einvoice",
      "description": "Keep the GST e-invoice register: the e-invoice JSON of B2B invoices, their IRNs (asked of the portal or recorded), IRN cancellations and e-way bills"
+    },
+    {
+     "name": "camps.records.enter",
+     "description": "Record the people seen at medical camps (name, age, phone numbers, vital signs), without opening those already saved"
     },
     {
      "name": "clinical.ams.read",
@@ -13402,6 +13602,13 @@
        ]
       },
       {
+       "label": "Medical camps",
+       "to": "/pharmacy/camps",
+       "permission": [
+        "pharmacy.camps"
+       ]
+      },
+      {
        "label": "Refill requests",
        "to": "/pharmacy/refills",
        "permission": [
@@ -13607,6 +13814,20 @@
        ]
       }
      ]
+    },
+    {
+     "module": "camp-records",
+     "title": "Camp records",
+     "section": "patients",
+     "links": [
+      {
+       "label": "Record camp visitors",
+       "to": "/camp-records/enter",
+       "permission": [
+        "camps.records.enter"
+       ]
+      }
+     ]
     }
    ]
   },
@@ -13618,6 +13839,10 @@
     {
      "name": "bmw.record",
      "description": "Weigh and bar-code bags of bio-medical waste where it is generated"
+    },
+    {
+     "name": "camps.records.enter",
+     "description": "Record the people seen at medical camps (name, age, phone numbers, vital signs), without opening those already saved"
     },
     {
      "name": "clinical.flags.read",
@@ -13927,6 +14152,20 @@
        ]
       }
      ]
+    },
+    {
+     "module": "camp-records",
+     "title": "Camp records",
+     "section": "patients",
+     "links": [
+      {
+       "label": "Record camp visitors",
+       "to": "/camp-records/enter",
+       "permission": [
+        "camps.records.enter"
+       ]
+      }
+     ]
     }
    ]
   },
@@ -13935,6 +14174,10 @@
    "responsibility": "Laboratory result verification and sign-off",
    "mfa": "optional",
    "permissions": [
+    {
+     "name": "camps.records.enter",
+     "description": "Record the people seen at medical camps (name, age, phone numbers, vital signs), without opening those already saved"
+    },
     {
      "name": "clinical.ams.approve",
      "description": "Approve or reject restricted antibiotics and review antibiotic courses"
@@ -14331,6 +14574,20 @@
        ]
       }
      ]
+    },
+    {
+     "module": "camp-records",
+     "title": "Camp records",
+     "section": "patients",
+     "links": [
+      {
+       "label": "Record camp visitors",
+       "to": "/camp-records/enter",
+       "permission": [
+        "camps.records.enter"
+       ]
+      }
+     ]
     }
    ]
   },
@@ -14339,6 +14596,10 @@
    "responsibility": "Imaging acquisition and modality worklist",
    "mfa": "optional",
    "permissions": [
+    {
+     "name": "camps.records.enter",
+     "description": "Record the people seen at medical camps (name, age, phone numbers, vital signs), without opening those already saved"
+    },
     {
      "name": "clinical.flags.read",
      "description": "See the patient's allergies and alerts (DNR, isolation, infection control…) on the patient banner"
@@ -14557,6 +14818,20 @@
        ]
       }
      ]
+    },
+    {
+     "module": "camp-records",
+     "title": "Camp records",
+     "section": "patients",
+     "links": [
+      {
+       "label": "Record camp visitors",
+       "to": "/camp-records/enter",
+       "permission": [
+        "camps.records.enter"
+       ]
+      }
+     ]
     }
    ]
   },
@@ -14565,6 +14840,10 @@
    "responsibility": "Imaging reporting and sign-off",
    "mfa": "optional",
    "permissions": [
+    {
+     "name": "camps.records.enter",
+     "description": "Record the people seen at medical camps (name, age, phone numbers, vital signs), without opening those already saved"
+    },
     {
      "name": "clinical.flags.read",
      "description": "See the patient's allergies and alerts (DNR, isolation, infection control…) on the patient banner"
@@ -14822,6 +15101,20 @@
        ]
       }
      ]
+    },
+    {
+     "module": "camp-records",
+     "title": "Camp records",
+     "section": "patients",
+     "links": [
+      {
+       "label": "Record camp visitors",
+       "to": "/camp-records/enter",
+       "permission": [
+        "camps.records.enter"
+       ]
+      }
+     ]
     }
    ]
   },
@@ -14830,6 +15123,10 @@
    "responsibility": "ECG/Echo/TMT acquisition",
    "mfa": "optional",
    "permissions": [
+    {
+     "name": "camps.records.enter",
+     "description": "Record the people seen at medical camps (name, age, phone numbers, vital signs), without opening those already saved"
+    },
     {
      "name": "cardiology.studies.manage",
      "description": "Perform ECG/Echo/TMT/Holter/ABPM studies and upload device output"
@@ -15032,6 +15329,20 @@
        ]
       }
      ]
+    },
+    {
+     "module": "camp-records",
+     "title": "Camp records",
+     "section": "patients",
+     "links": [
+      {
+       "label": "Record camp visitors",
+       "to": "/camp-records/enter",
+       "permission": [
+        "camps.records.enter"
+       ]
+      }
+     ]
     }
    ]
   },
@@ -15040,6 +15351,10 @@
    "responsibility": "Cardiology reporting and sign-off (give cardiologists the Doctor role as well)",
    "mfa": "optional",
    "permissions": [
+    {
+     "name": "camps.records.enter",
+     "description": "Record the people seen at medical camps (name, age, phone numbers, vital signs), without opening those already saved"
+    },
     {
      "name": "cardiology.reports.verify",
      "description": "Report and sign off cardiology studies"
@@ -15249,6 +15564,20 @@
        ]
       }
      ]
+    },
+    {
+     "module": "camp-records",
+     "title": "Camp records",
+     "section": "patients",
+     "links": [
+      {
+       "label": "Record camp visitors",
+       "to": "/camp-records/enter",
+       "permission": [
+        "camps.records.enter"
+       ]
+      }
+     ]
     }
    ]
   },
@@ -15260,6 +15589,10 @@
     {
      "name": "assets.read",
      "description": "View the asset register and report equipment breakdowns"
+    },
+    {
+     "name": "camps.records.enter",
+     "description": "Record the people seen at medical camps (name, age, phone numbers, vital signs), without opening those already saved"
     },
     {
      "name": "files.read",
@@ -15741,6 +16074,20 @@
      ]
     },
     {
+     "module": "camp-records",
+     "title": "Camp records",
+     "section": "patients",
+     "links": [
+      {
+       "label": "Record camp visitors",
+       "to": "/camp-records/enter",
+       "permission": [
+        "camps.records.enter"
+       ]
+      }
+     ]
+    },
+    {
      "module": "linen",
      "title": "Linen and laundry",
      "section": "support",
@@ -15765,6 +16112,10 @@
     {
      "name": "assets.read",
      "description": "View the asset register and report equipment breakdowns"
+    },
+    {
+     "name": "camps.records.enter",
+     "description": "Record the people seen at medical camps (name, age, phone numbers, vital signs), without opening those already saved"
     },
     {
      "name": "files.read",
@@ -16220,6 +16571,20 @@
        ]
       }
      ]
+    },
+    {
+     "module": "camp-records",
+     "title": "Camp records",
+     "section": "patients",
+     "links": [
+      {
+       "label": "Record camp visitors",
+       "to": "/camp-records/enter",
+       "permission": [
+        "camps.records.enter"
+       ]
+      }
+     ]
     }
    ]
   },
@@ -16235,6 +16600,10 @@
     {
      "name": "analytics.clinical.read",
      "description": "View clinical quality reports, including reports that list individual patients (audited)"
+    },
+    {
+     "name": "camps.records.enter",
+     "description": "Record the people seen at medical camps (name, age, phone numbers, vital signs), without opening those already saved"
     },
     {
      "name": "clinical.emr.read",
@@ -16823,6 +17192,20 @@
      ]
     },
     {
+     "module": "camp-records",
+     "title": "Camp records",
+     "section": "patients",
+     "links": [
+      {
+       "label": "Record camp visitors",
+       "to": "/camp-records/enter",
+       "permission": [
+        "camps.records.enter"
+       ]
+      }
+     ]
+    },
+    {
      "module": "mtp",
      "title": "Termination of pregnancy",
      "section": "clinical",
@@ -16875,6 +17258,10 @@
     {
      "name": "bmw.record",
      "description": "Weigh and bar-code bags of bio-medical waste where it is generated"
+    },
+    {
+     "name": "camps.records.enter",
+     "description": "Record the people seen at medical camps (name, age, phone numbers, vital signs), without opening those already saved"
     },
     {
      "name": "clinical.flags.read",
@@ -17292,6 +17679,20 @@
        ]
       }
      ]
+    },
+    {
+     "module": "camp-records",
+     "title": "Camp records",
+     "section": "patients",
+     "links": [
+      {
+       "label": "Record camp visitors",
+       "to": "/camp-records/enter",
+       "permission": [
+        "camps.records.enter"
+       ]
+      }
+     ]
     }
    ]
   },
@@ -17300,6 +17701,10 @@
    "responsibility": "Dialysis sessions and machines",
    "mfa": "optional",
    "permissions": [
+    {
+     "name": "camps.records.enter",
+     "description": "Record the people seen at medical camps (name, age, phone numbers, vital signs), without opening those already saved"
+    },
     {
      "name": "clinical.flags.read",
      "description": "See the patient's allergies and alerts (DNR, isolation, infection control…) on the patient banner"
@@ -17513,6 +17918,20 @@
        ]
       }
      ]
+    },
+    {
+     "module": "camp-records",
+     "title": "Camp records",
+     "section": "patients",
+     "links": [
+      {
+       "label": "Record camp visitors",
+       "to": "/camp-records/enter",
+       "permission": [
+        "camps.records.enter"
+       ]
+      }
+     ]
     }
    ]
   },
@@ -17521,6 +17940,10 @@
    "responsibility": "Physiotherapy assessment and sessions",
    "mfa": "optional",
    "permissions": [
+    {
+     "name": "camps.records.enter",
+     "description": "Record the people seen at medical camps (name, age, phone numbers, vital signs), without opening those already saved"
+    },
     {
      "name": "clinical.flags.read",
      "description": "See the patient's allergies and alerts (DNR, isolation, infection control…) on the patient banner"
@@ -17697,6 +18120,20 @@
      ]
     },
     {
+     "module": "camp-records",
+     "title": "Camp records",
+     "section": "patients",
+     "links": [
+      {
+       "label": "Record camp visitors",
+       "to": "/camp-records/enter",
+       "permission": [
+        "camps.records.enter"
+       ]
+      }
+     ]
+    },
+    {
      "module": "physio",
      "title": "Physiotherapy",
      "section": "clinical",
@@ -17755,6 +18192,10 @@
     {
      "name": "bloodbank.units.issue",
      "description": "Issue blood units and accept returns"
+    },
+    {
+     "name": "camps.records.enter",
+     "description": "Record the people seen at medical camps (name, age, phone numbers, vital signs), without opening those already saved"
     },
     {
      "name": "clinical.flags.read",
@@ -17920,6 +18361,20 @@
      ]
     },
     {
+     "module": "camp-records",
+     "title": "Camp records",
+     "section": "patients",
+     "links": [
+      {
+       "label": "Record camp visitors",
+       "to": "/camp-records/enter",
+       "permission": [
+        "camps.records.enter"
+       ]
+      }
+     ]
+    },
+    {
      "module": "blood-bank",
      "title": "Blood bank",
      "section": "diagnostics",
@@ -17982,6 +18437,10 @@
    "responsibility": "Diet orders and meal planning",
    "mfa": "optional",
    "permissions": [
+    {
+     "name": "camps.records.enter",
+     "description": "Record the people seen at medical camps (name, age, phone numbers, vital signs), without opening those already saved"
+    },
     {
      "name": "clinical.flags.read",
      "description": "See the patient's allergies and alerts (DNR, isolation, infection control…) on the patient banner"
@@ -18241,6 +18700,20 @@
        ]
       }
      ]
+    },
+    {
+     "module": "camp-records",
+     "title": "Camp records",
+     "section": "patients",
+     "links": [
+      {
+       "label": "Record camp visitors",
+       "to": "/camp-records/enter",
+       "permission": [
+        "camps.records.enter"
+       ]
+      }
+     ]
     }
    ]
   },
@@ -18249,6 +18722,10 @@
    "responsibility": "Canteen menu and sales",
    "mfa": "optional",
    "permissions": [
+    {
+     "name": "camps.records.enter",
+     "description": "Record the people seen at medical camps (name, age, phone numbers, vital signs), without opening those already saved"
+    },
     {
      "name": "canteen.cancellations.approve",
      "description": "Approve a canteen bill's cancellation another asked for, never one's own sale (the money goes back)"
@@ -18560,6 +19037,20 @@
        ]
       }
      ]
+    },
+    {
+     "module": "camp-records",
+     "title": "Camp records",
+     "section": "patients",
+     "links": [
+      {
+       "label": "Record camp visitors",
+       "to": "/camp-records/enter",
+       "permission": [
+        "camps.records.enter"
+       ]
+      }
+     ]
     }
    ]
   },
@@ -18571,6 +19062,10 @@
     {
      "name": "bmw.record",
      "description": "Weigh and bar-code bags of bio-medical waste where it is generated"
+    },
+    {
+     "name": "camps.records.enter",
+     "description": "Record the people seen at medical camps (name, age, phone numbers, vital signs), without opening those already saved"
     },
     {
      "name": "cssd.masters.manage",
@@ -18802,6 +19297,20 @@
        ]
       }
      ]
+    },
+    {
+     "module": "camp-records",
+     "title": "Camp records",
+     "section": "patients",
+     "links": [
+      {
+       "label": "Record camp visitors",
+       "to": "/camp-records/enter",
+       "permission": [
+        "camps.records.enter"
+       ]
+      }
+     ]
     }
    ]
   },
@@ -18821,6 +19330,10 @@
     {
      "name": "assets.read",
      "description": "View the asset register and report equipment breakdowns"
+    },
+    {
+     "name": "camps.records.enter",
+     "description": "Record the people seen at medical camps (name, age, phone numbers, vital signs), without opening those already saved"
     },
     {
      "name": "files.read",
@@ -19001,6 +19514,20 @@
        ]
       }
      ]
+    },
+    {
+     "module": "camp-records",
+     "title": "Camp records",
+     "section": "patients",
+     "links": [
+      {
+       "label": "Record camp visitors",
+       "to": "/camp-records/enter",
+       "permission": [
+        "camps.records.enter"
+       ]
+      }
+     ]
     }
    ]
   },
@@ -19009,6 +19536,10 @@
    "responsibility": "Employees, attendance, leave and payroll",
    "mfa": "required-by-role",
    "permissions": [
+    {
+     "name": "camps.records.enter",
+     "description": "Record the people seen at medical camps (name, age, phone numbers, vital signs), without opening those already saved"
+    },
     {
      "name": "canteen.credit.manage",
      "description": "Staff credit balances, statements, payroll export and settlement"
@@ -19358,6 +19889,20 @@
        ]
       }
      ]
+    },
+    {
+     "module": "camp-records",
+     "title": "Camp records",
+     "section": "patients",
+     "links": [
+      {
+       "label": "Record camp visitors",
+       "to": "/camp-records/enter",
+       "permission": [
+        "camps.records.enter"
+       ]
+      }
+     ]
     }
    ]
   },
@@ -19369,6 +19914,10 @@
     {
      "name": "admin.notifications.manage",
      "description": "Edit SMS/WhatsApp/e-mail templates"
+    },
+    {
+     "name": "camps.records.enter",
+     "description": "Record the people seen at medical camps (name, age, phone numbers, vital signs), without opening those already saved"
     },
     {
      "name": "crm.campaigns.manage",
@@ -19807,6 +20356,20 @@
      ]
     },
     {
+     "module": "camp-records",
+     "title": "Camp records",
+     "section": "patients",
+     "links": [
+      {
+       "label": "Record camp visitors",
+       "to": "/camp-records/enter",
+       "permission": [
+        "camps.records.enter"
+       ]
+      }
+     ]
+    },
+    {
      "module": "admin",
      "title": "Administration",
      "section": "admin",
@@ -19849,6 +20412,10 @@
     {
      "name": "bmw.record",
      "description": "Weigh and bar-code bags of bio-medical waste where it is generated"
+    },
+    {
+     "name": "camps.records.enter",
+     "description": "Record the people seen at medical camps (name, age, phone numbers, vital signs), without opening those already saved"
     },
     {
      "name": "clinical.ams.read",
@@ -20473,6 +21040,20 @@
      ]
     },
     {
+     "module": "camp-records",
+     "title": "Camp records",
+     "section": "patients",
+     "links": [
+      {
+       "label": "Record camp visitors",
+       "to": "/camp-records/enter",
+       "permission": [
+        "camps.records.enter"
+       ]
+      }
+     ]
+    },
+    {
      "module": "housekeeping",
      "title": "Housekeeping",
      "section": "support",
@@ -20600,6 +21181,10 @@
     {
      "name": "billing.tally.export",
      "description": "Post and export the Tally day book, mark it imported and reconcile it with Tally"
+    },
+    {
+     "name": "camps.records.enter",
+     "description": "Record the people seen at medical camps (name, age, phone numbers, vital signs), without opening those already saved"
     },
     {
      "name": "canteen.cancellations.approve",
@@ -21244,6 +21829,20 @@
        ]
       }
      ]
+    },
+    {
+     "module": "camp-records",
+     "title": "Camp records",
+     "section": "patients",
+     "links": [
+      {
+       "label": "Record camp visitors",
+       "to": "/camp-records/enter",
+       "permission": [
+        "camps.records.enter"
+       ]
+      }
+     ]
     }
    ]
   },
@@ -21263,6 +21862,10 @@
     {
      "name": "analytics.schedules.manage",
      "description": "Schedule reports to be e-mailed as Excel, CSV or PDF files, and BI extracts for tools such as Power BI"
+    },
+    {
+     "name": "camps.records.enter",
+     "description": "Record the people seen at medical camps (name, age, phone numbers, vital signs), without opening those already saved"
     },
     {
      "name": "files.read",
@@ -21437,6 +22040,20 @@
        "to": "/quality/audits",
        "permission": [
         "quality.incidents.report"
+       ]
+      }
+     ]
+    },
+    {
+     "module": "camp-records",
+     "title": "Camp records",
+     "section": "patients",
+     "links": [
+      {
+       "label": "Record camp visitors",
+       "to": "/camp-records/enter",
+       "permission": [
+        "camps.records.enter"
        ]
       }
      ]

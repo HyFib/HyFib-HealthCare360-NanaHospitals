@@ -333,6 +333,7 @@ export const retentionKeyLabel: Record<string, string> = {
   'records.outpatient': 'Out-patient medical records',
   'records.inpatient': 'In-patient medical records',
   'records.mlc': 'Medico-legal records',
+  'records.camps': 'Camp records',
   finance: 'Bills, payments and insurance claims',
   audit: 'Audit trail',
   backups: 'Database backups',

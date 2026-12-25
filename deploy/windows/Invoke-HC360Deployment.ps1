@@ -3,7 +3,7 @@
 <#
 .SYNOPSIS
     The guided installer: sets up the HC360 Server Node step by step, in the order of the go-live checklist, and keeps a
-    record of every step.
+    record of every step. With -Mode Update, puts a newer build on a server that runs HC360 already, in one go.
 
 .DESCRIPTION
     Runs, in order, the steps of docs/deployment/NANA-THENI-GO-LIVE-CHECKLIST.md that a script can do on the server, and
@@ -44,7 +44,21 @@
     demonstration data on and two-step verification off in the settings file and restarts HC360; then verify, and a
     handover with the load test's steps and the removal that follows them.
 
-    The record (-RecordDir) holds deployment-state.json, with each step's result, when, and who ran it, and in evidence\
+    For a server that runs HC360 already (-Mode Update), the live one or a test server, asked once and not before each step:
+      server         Reads which build runs, and whether it is the live server or a test server (demonstration data, in
+                     its settings). Stops, with nothing changed, on a warm standby, one server of several, an older build
+                     than the one that runs, or too little free space.
+      release        Checks the release files as above; a live server only from a signed release.
+      update         Keeps the program files that run now in Server.previous, beside them, runs Install-HC360Server.ps1 as an
+                     upgrade (DEPLOYMENT.md section 7: the settings and data stay, and the new version backs the database
+                     up before it changes it), and waits until HC360 answers and says it is the new build. When it
+                     does not, puts the program files of before back and starts them.
+      verify         The checks after an installation, above.
+      desktop        Updates HC360 Desktop where it is installed on this computer. It closes it for whoever has it open.
+      updater        Puts HC360-Setup in Program Files as "Update HealthCare360" in the Start menu, for the next update.
+      handover       Says which build runs now.
+
+    The record (-RecordDir) holds deployment-state.json (update-state.json for an update), with each step's result, when, and who ran it, and in evidence\
     the checksum results, the preflight reports, pg_test_fsync's figures, the checks and the CA fingerprint. It holds no
     password: the installers' screen output, which shows the first administrator password, is not written to it. It names
     this machine and its addresses, and holds no patient data: keep it with the site's records.
@@ -67,11 +81,19 @@
 .EXAMPLE
     # The load test's server, removed afterwards as LOAD-TESTS.md says, before the live installation
     .\Invoke-HC360Deployment.ps1 -Mode TestServer
+
+.EXAMPLE
+    # A newer build on a server that runs HC360 already, as HC360-Setup.exe does it
+    .\Invoke-HC360Deployment.ps1 -Mode Update
 #>
 [CmdletBinding()]
 param(
     # Live: the hospital's server. TestServer: a server for the load test, with demonstration data (LOAD-TESTS.md).
-    [ValidateSet('Live', 'TestServer')] [string] $Mode = 'Live',
+    # Update: a newer build on either, once HC360 is installed.
+    [ValidateSet('Live', 'TestServer', 'Update')] [string] $Mode = 'Live',
+    # For an update: go ahead without asking. HC360-Setup.exe gives it once the operator has given it the SHA-256 HyFib
+    # sent, and the bundle's zip matched it.
+    [switch] $Confirmed,
     # The name the workstations reach the server by: this computer's own name, which it keeps (it is not renamed). Given,
     # it must be this computer's name: a check that the installation runs on the computer meant.
     [string] $ComputerName = $env:COMPUTERNAME,
@@ -130,6 +152,19 @@ $ServerTasks = @('HC360 database watchdog', 'HC360 certificate probe')
 $EvidenceDir = Join-Path $RecordDir 'evidence'
 # How long the checks after the installation wait for HC360 to answer /health/ready.
 $ReadyMinutes = 10
+# How long an update waits: the new version backs the database up, then changes it, before it answers.
+$UpdateMinutes = 30
+# The program files an update replaced, beside the server's: what it puts back when the new ones do not run.
+$PreviousDir = Join-Path $env:ProgramFiles 'HyFib\HealthCare360\Server.previous'
+$ServerExe = 'HyFib.HealthCare360.Server.exe'
+$DesktopDir = Join-Path $env:ProgramFiles 'HyFib\HC360 Desktop'
+$UpdaterDir = Join-Path $env:ProgramFiles 'HyFib\HC360 Update'
+# The program files this package brings.
+$PackageServerDir = Join-Path $PSScriptRoot '..\server'
+# The port HC360 answers on: its settings' for an update.
+$script:HttpsPort = 7360
+# What an update found on this server (Get-UpdateFacts).
+$script:UpdateFacts = $null
 $script:PostgresPassword = $null
 $script:DeploymentState = $null
 $script:Operator = $null
@@ -184,6 +219,17 @@ function Get-SecondCopyProblem([bool] $SecondaryGiven, [string] $SecondaryBackup
 # function that runs it.
 function Get-DeploymentSteps([string] $Mode) {
     $steps = New-Object System.Collections.Generic.List[object]
+    if ($Mode -eq 'Update') {
+        # What comes after HC360 itself is updated (Extra) stops nothing when it does not pass: HC360 runs by then.
+        $steps.Add([pscustomobject]@{ Id = 'server'; Title = 'Read which build this server runs'; Checklist = '-'; Action = 'Invoke-UpdateServerStep'; Extra = $false })
+        $steps.Add([pscustomobject]@{ Id = 'release'; Title = 'Check the release files against SHA256SUMS.txt'; Checklist = 'A5, D1'; Action = 'Invoke-ReleaseStep'; Extra = $false })
+        $steps.Add([pscustomobject]@{ Id = 'update'; Title = 'Update HC360, and go back if the new build does not run'; Checklist = '-'; Action = 'Invoke-UpdateStep'; Extra = $false })
+        $steps.Add([pscustomobject]@{ Id = 'verify'; Title = 'Check the server after the update'; Checklist = 'F2'; Action = 'Invoke-VerifyStep'; Extra = $true })
+        $steps.Add([pscustomobject]@{ Id = 'desktop'; Title = 'Update HC360 Desktop on this computer'; Checklist = '-'; Action = 'Invoke-UpdateDesktopStep'; Extra = $true })
+        $steps.Add([pscustomobject]@{ Id = 'updater'; Title = 'Put the next update in the Start menu'; Checklist = '-'; Action = 'Invoke-UpdaterStep'; Extra = $true })
+        $steps.Add([pscustomobject]@{ Id = 'handover'; Title = 'Say which build runs'; Checklist = '-'; Action = 'Invoke-UpdateHandoverStep'; Extra = $true })
+        return $steps.ToArray()
+    }
     $steps.Add([pscustomobject]@{ Id = 'release'; Title = 'Check the release files against SHA256SUMS.txt'; Checklist = 'A5, D1'; Action = 'Invoke-ReleaseStep' })
     $steps.Add([pscustomobject]@{ Id = 'preflight'; Title = 'Read the machine with the preflight'; Checklist = 'C2, C6'; Action = 'Invoke-PreflightStep' })
     $steps.Add([pscustomobject]@{ Id = 'postgresql'; Title = 'Install PostgreSQL, and measure how fast the disk commits'; Checklist = 'D2 to D4'; Action = 'Invoke-PostgresStep' })
@@ -403,7 +449,7 @@ function Get-ComputerNameChangeProblem($State, [string] $Current) {
 # each problem says how to remove what is in the way. Empty when nothing does.
 function Get-InstallGuardProblems([string] $Mode, $Facts) {
     $problems = New-Object System.Collections.Generic.List[string]
-    $removal = 'If it was the load test''s server, remove it as LOAD-TESTS.md, "Removing the test server", says. If it is the hospital''s own installation, upgrade it with Install-HC360Server.ps1 instead (DEPLOYMENT.md section 7).'
+    $removal = 'If it was the load test''s server, remove it as LOAD-TESTS.md, "Removing the test server", says. If it is the hospital''s own installation, update it instead, with HC360-Setup.exe or -Mode Update (DEPLOYMENT.md section 7).'
     if ($Facts.ServiceExists) { $problems.Add("HC360 is installed here already (the HC360Server service). $removal") }
     if ($Facts.DataFolderExists) { $problems.Add("An earlier installation's data folder is here ($($Facts.DataFolder)), and its keys, certificates and settings would be kept. $removal") }
     if ($Facts.DatabaseExists -eq $true) { $problems.Add("PostgreSQL has an hc360 database already, which -CreateDatabase would keep. $removal") }
@@ -446,7 +492,7 @@ function Get-PostInstallProblems([string] $Mode, $Facts, [version] $MinimumRunti
     if ($installed -and $packaged -and $installed -ne $packaged) { $problems.Add("The program folder carries runtime $installed but this package carries $($packaged): the installation did not copy this release.") }
     if ($Mode -eq 'Live' -and $Facts.SeedDemoData) { $problems.Add('The machine environment variable HC360_HealthCare360__SeedDemoData is set: clear it, then restart the HC360Server service.') }
     if (-not $Facts.Ready) {
-        $problems.Add("HC360 did not answer https://localhost:7360/health/ready within $([math]::Round($Facts.ReadyWaitSeconds / 60)) minutes: its service runs, but it is not serving, or cannot reach its database. Read the newest file in $($Facts.LogFolder) and the Windows Application event log, put it right, then run this script again.")
+        $problems.Add("HC360 did not answer https://localhost:$(if ($Facts.PSObject.Properties.Name -contains 'HttpsPort') { $Facts.HttpsPort } else { 7360 })/health/ready within $([math]::Round($Facts.ReadyWaitSeconds / 60)) minutes: its service runs, but it is not serving, or cannot reach its database. Read the newest file in $($Facts.LogFolder) and the Windows Application event log, put it right, then run this script again.")
     }
     return $problems.ToArray()
 }
@@ -541,6 +587,120 @@ function New-WorkstationKitText([string] $ServerUrl, [string] $Fingerprint, [str
     return ($lines -join [Environment]::NewLine)
 }
 
+# Which build a program is, from its product version: "1.0.0+build.83.<commit>" from the Release workflow,
+# "1.0.0+<commit>" from a build made without a number, as HC360 reads its own (ProductBuild.cs). $null when it has none.
+function ConvertTo-ProductBuild([string] $ProductVersion) {
+    if ("$ProductVersion".Trim() -notmatch '^(?<version>\d+\.\d+\.\d+(?:\.\d+)?(?:-[0-9A-Za-z.-]+)?)(?:\+(?:build\.(?<build>\d{1,9})(?=\.|$)\.?)?(?<commit>[0-9a-f]{7,64})?)?$') { return $null }
+    $build = $null
+    if ($Matches['build']) { $build = [int] $Matches['build'] }
+    $commit = $null
+    if ($Matches['commit']) { $commit = $Matches['commit'] }
+    $text = $Matches['version']
+    if ($build) { $text += " (build $build)" }
+    return [pscustomobject]@{ Version = $Matches['version']; Build = $build; Commit = $commit; Text = $text }
+}
+
+# How the build in the package stands to the one installed: 'same', 'newer', 'older', or 'unknown' when neither says. The
+# Release workflow's numbers count up, whatever the version, so two numbers decide. A build with a number is later than
+# one without: HC360 had none before.
+function Compare-ProductBuild($Installed, $Package) {
+    if ($Installed.Build -and $Package.Build) {
+        if ($Installed.Build -eq $Package.Build) { return 'same' }
+        if ($Package.Build -gt $Installed.Build) { return 'newer' }
+        return 'older'
+    }
+    if ($Installed.Commit -and $Installed.Commit -eq $Package.Commit -and $Installed.Version -eq $Package.Version) { return 'same' }
+    $before = [version] ($Installed.Version -split '-')[0]
+    $after = [version] ($Package.Version -split '-')[0]
+    if ($after -gt $before) { return 'newer' }
+    if ($after -lt $before -or $Installed.Build) { return 'older' }
+    if ($Package.Build) { return 'newer' }
+    return 'unknown'
+}
+
+# A setting of HC360's settings file, by its path ("HealthCare360:Role"), written as sections or as one key; $null when
+# the file has none.
+function Get-HC360Setting($Settings, [string] $Path) {
+    $node = $Settings
+    $left = $Path
+    while ($null -ne $node) {
+        $property = @($node.PSObject.Properties | Where-Object { $_.Name -eq $left })
+        if ($property.Count -gt 0) { return $property[0].Value }
+        $name, $left = $left -split ':', 2
+        $property = @($node.PSObject.Properties | Where-Object { $_.Name -eq $name })
+        if (-not $left -or $property.Count -eq 0 -or $property[0].Value -isnot [System.Management.Automation.PSCustomObject]) { return $null }
+        $node = $property[0].Value
+    }
+    return $null
+}
+
+# Whether the HC360 installed here is a test server ('TestServer') or the hospital's live server ('Live'): a test server
+# has demonstration data switched on, by the machine variable, which comes first, or in its settings file.
+function Get-InstalledServerKind($Settings, [string] $Variable) {
+    $seed = "$(Get-HC360Setting $Settings 'HealthCare360:SeedDemoData')"
+    if ($Variable) { $seed = $Variable }
+    if ($seed.Trim() -eq 'true') { return 'TestServer' }
+    return 'Live'
+}
+
+# What stops an update before it changes anything, from what was read on this server (Get-UpdateFacts). Empty when nothing
+# does.
+function Get-UpdateProblems($Facts) {
+    $problems = New-Object System.Collections.Generic.List[string]
+    if (-not $Facts.ServiceExists) {
+        $problems.Add('HC360 is not installed on this computer, so there is nothing to update. Run HC360-Setup.exe from the bundle to install it (START-HERE.txt).')
+        return $problems.ToArray()
+    }
+    if (-not $Facts.Package) { $problems.Add('The package''s build cannot be read (server\HyFib.HealthCare360.Server.exe).') }
+    if (-not $Facts.Installed) { $problems.Add("HC360's program files are not in $($Facts.InstallDir), or their version cannot be read: update this server by hand (DEPLOYMENT.md section 7).") }
+    if ($Facts.SettingsProblem) { $problems.Add("HC360's settings file cannot be read ($($Facts.SettingsProblem)).") }
+    if ("$($Facts.ServiceStartType)" -eq 'Disabled') { $problems.Add('The HC360Server service is disabled, as on a warm standby: upgrade a standby by hand, with Install-HC360Server.ps1 -Standby (DEPLOYMENT.md section 9).') }
+    elseif ("$($Facts.ServiceStartType)" -eq 'Manual') { $problems.Add('The HC360Server service is started by hand only, as when it was installed with -NoStart: put its settings in place and run Install-HC360Server.ps1 by hand first.') }
+    if ($Facts.Role -and "$($Facts.Role)" -ne 'all') { $problems.Add("This server is one of several (its role is '$($Facts.Role)'): upgrade them by hand, in the order DEPLOYMENT.md section 10 gives.") }
+    elseif ($Facts.SharedDirectory) { $problems.Add("This server is one of several (they share $($Facts.SharedDirectory)): the others must be stopped before one of them changes the database. Upgrade them by hand, in the order DEPLOYMENT.md section 10 gives.") }
+    if ($Facts.Direction -eq 'older') { $problems.Add("This server runs $($Facts.Installed.Text), later than the $($Facts.Package.Text) in this bundle. An update never goes back: DEPLOYMENT.md section 7, 'Going back', says how to.") }
+    if ($null -ne $Facts.FreeBytes -and $Facts.FreeBytes -lt $Facts.NeededBytes) {
+        $problems.Add(("There is not enough room on the disk: {0:N1} GB free, and the update needs {1:N1} GB for the new program files, the ones it keeps and a backup of the database." -f ($Facts.FreeBytes / 1GB), ($Facts.NeededBytes / 1GB)))
+    }
+    return $problems.ToArray()
+}
+
+# Waits up to $Minutes for the updated HC360 to answer /health/ready. $Read gives what it sees now: Ready, Status (the
+# service's) and ProcessId. It gives up early when HC360 keeps ending instead of starting: Windows starts it again each
+# time, so it is on its fifth process, or it has not run for 3 minutes. Whether it is ready, after how many seconds, and
+# why not.
+function Wait-UpdatedServer([scriptblock] $Read, [int] $Minutes, [int] $EverySeconds = 5) {
+    $started = Get-Date
+    $lastRan = $started
+    $processes = New-Object System.Collections.Generic.HashSet[int]
+    $told = $started
+    while ($true) {
+        $now = & $Read
+        $at = Get-Date
+        $seconds = [int] ($at - $started).TotalSeconds
+        if ($now.Ready) { return [pscustomobject]@{ Ready = $true; Seconds = $seconds; Reason = $null } }
+        if ("$($now.Status)" -eq 'Running') { $lastRan = $at }
+        if ($now.ProcessId) { $null = $processes.Add([int] $now.ProcessId) }
+        if ($processes.Count -ge 5) { return [pscustomobject]@{ Ready = $false; Seconds = $seconds; Reason = 'it ends each time Windows starts it' } }
+        if (($at - $lastRan).TotalSeconds -ge 180) { return [pscustomobject]@{ Ready = $false; Seconds = $seconds; Reason = 'its service does not stay running' } }
+        if ($seconds -ge $Minutes * 60) { return [pscustomobject]@{ Ready = $false; Seconds = $seconds; Reason = "it did not answer within $Minutes minutes" } }
+        if (($at - $told).TotalSeconds -ge 30) { Write-Host "    HC360 is starting: it backs the database up before it changes it. $([math]::Round($seconds / 60, 1)) of up to $Minutes minutes."; $told = $at }
+        Start-Sleep -Seconds $EverySeconds
+    }
+}
+
+# Why the HC360 that answers is not the build of the package, or $null when it is: $Running is what it says of itself
+# (Version and Build, from /api/v1/system/info), $null when it said nothing.
+function Get-RunningBuildProblem($Running, $Package) {
+    if (-not $Running) { return 'it answers, but does not say which build it is' }
+    if ("$($Running.Version)" -ne $Package.Version -or ($Package.Build -and "$($Running.Build)" -ne "$($Package.Build)")) {
+        $says = "$($Running.Version)"
+        if ($Running.Build) { $says += " (build $($Running.Build))" }
+        return "it answers as $says, not as $($Package.Text)"
+    }
+    return $null
+}
+
 # ---------------------------------------------------------------- what is read from this machine
 
 function Get-PostgresBin { return (Join-Path $env:ProgramFiles "PostgreSQL\$PostgresVersion\bin") }
@@ -584,8 +744,8 @@ function Get-InstallGuardFacts {
 # hospital CA's, which this machine need not trust, so it is not checked, for this one localhost request. As
 # Install-HC360Server.ps1's probe: Windows PowerShell 5.1 cannot skip the check with a script block (.NET Framework runs
 # it on a thread with no PowerShell runspace, and the request fails), so in 5.1 curl.exe asks.
-function Test-HealthReady {
-    $uri = 'https://localhost:7360/health/ready'
+function Test-HealthReady([int] $Port = 7360) {
+    $uri = "https://localhost:$Port/health/ready"
     if ($PSVersionTable.PSVersion.Major -ge 6) {
         try { return (Invoke-WebRequest -Uri $uri -SkipCertificateCheck -TimeoutSec 10 -UseBasicParsing).StatusCode -eq 200 }
         catch { return $false }
@@ -606,12 +766,119 @@ function Wait-HealthReady([int] $Minutes) {
     $waiting = $false
     while ($true) {
         $seconds = [int] ((Get-Date) - $started).TotalSeconds
-        if (Test-HealthReady) { return [pscustomobject]@{ Ready = $true; Seconds = $seconds } }
+        if (Test-HealthReady $script:HttpsPort) { return [pscustomobject]@{ Ready = $true; Seconds = $seconds } }
         if ($seconds -ge $Minutes * 60) { return [pscustomobject]@{ Ready = $false; Seconds = $seconds } }
-        if (-not $waiting) { Write-Host "    Waiting for HC360 to answer https://localhost:7360/health/ready (up to $Minutes minutes)"; $waiting = $true }
+        if (-not $waiting) { Write-Host "    Waiting for HC360 to answer https://localhost:$($script:HttpsPort)/health/ready (up to $Minutes minutes)"; $waiting = $true }
         Start-Sleep -Seconds 5
     }
 }
+
+# What HC360 says of itself (GET /api/v1/system/info, which needs no sign-in): Version and Build, or $null when it does not
+# answer. Asked as Test-HealthReady asks, for the same reasons.
+function Get-RunningBuild([int] $Port = 7360) {
+    $uri = "https://localhost:$Port/api/v1/system/info"
+    $text = $null
+    $preference = $ErrorActionPreference
+    $ErrorActionPreference = 'Continue'
+    try {
+        if ($PSVersionTable.PSVersion.Major -ge 6) { $text = (Invoke-WebRequest -Uri $uri -SkipCertificateCheck -TimeoutSec 15 -UseBasicParsing).Content }
+        else {
+            $curl = Get-Command curl.exe -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
+            if ($curl) { $text = "$(& $curl.Source -sk --ssl-no-revoke --max-time 15 $uri 2>$null)" }
+        }
+        if (-not $text) { return $null }
+        $info = $text | ConvertFrom-Json
+        $build = $null
+        if ($info.PSObject.Properties.Name -contains 'build') { $build = $info.build }
+        if (-not $info.version) { return $null }
+        return [pscustomobject]@{ Version = "$($info.version)"; Build = $build }
+    }
+    catch { return $null }
+    finally { $ErrorActionPreference = $preference }
+}
+
+function Get-ProgramBuild([string] $Path) {
+    if (-not (Test-Path -LiteralPath $Path -PathType Leaf)) { return $null }
+    return (ConvertTo-ProductBuild (Get-Item -LiteralPath $Path).VersionInfo.ProductVersion)
+}
+
+# A setting as HC360 reads it: the machine variable first (HC360_HealthCare360__Role), then its settings file.
+function Get-ServerSetting($Settings, [string] $Path) {
+    $value = [Environment]::GetEnvironmentVariable('HC360_' + $Path.Replace(':', '__'), 'Machine')
+    if ($value) { return $value }
+    return (Get-HC360Setting $Settings $Path)
+}
+
+# What an update needs to know of this server and of the package it runs from. It changes nothing.
+function Get-UpdateFacts {
+    $service = Get-Service -Name $ServiceName -ErrorAction SilentlyContinue
+    $settings = $null
+    $settingsProblem = $null
+    if ($service) {
+        try { $settings = Get-Content -LiteralPath (Join-Path $DataDir 'config\hc360.settings.json') -Raw -ErrorAction Stop | ConvertFrom-Json }
+        catch { $settingsProblem = $_.Exception.Message }
+    }
+    $installed = Get-ProgramBuild (Join-Path $InstallDir $ServerExe)
+    $package = Get-ProgramBuild (Join-Path $PackageServerDir $ServerExe)
+    $direction = $null
+    if ($installed -and $package) { $direction = Compare-ProductBuild $installed $package }
+    $size = [long] 0
+    foreach ($file in @(Get-ChildItem -LiteralPath $PackageServerDir -Recurse -File -Force -ErrorAction SilentlyContinue)) { $size += $file.Length }
+    $free = $null
+    try { $free = (New-Object System.IO.DriveInfo ([System.IO.Path]::GetPathRoot($InstallDir))).AvailableFreeSpace } catch { Write-Verbose "The free space could not be read: $($_.Exception.Message)" }
+    $port = (Get-HC360Setting $settings 'HealthCare360:HttpsPort') -as [int]
+    return [pscustomobject]@{
+        ServiceExists = [bool] $service
+        ServiceStatus = $(if ($service) { "$($service.Status)" } else { $null })
+        ServiceStartType = $(if ($service) { "$($service.StartType)" } else { $null })
+        InstallDir = $InstallDir; Installed = $installed; Package = $package; Direction = $direction
+        Kind = (Get-InstalledServerKind $settings ([Environment]::GetEnvironmentVariable($SeedVariable, 'Machine')))
+        Role = (Get-ServerSetting $settings 'HealthCare360:Role')
+        SharedDirectory = "$(Get-ServerSetting $settings 'HealthCare360:Cluster:SharedDirectory')".Trim()
+        HttpsPort = $(if ($port) { $port } else { 7360 })
+        SettingsProblem = $settingsProblem
+        FreeBytes = $free; NeededBytes = 2 * $size + 1GB
+    }
+}
+
+# The service's state and process, and whether HC360 answers.
+function Read-ServerNow {
+    $service = Get-CimInstance -ClassName Win32_Service -Filter "Name='$ServiceName'" -ErrorAction SilentlyContinue
+    return [pscustomobject]@{
+        Ready = (Test-HealthReady $script:HttpsPort)
+        Status = $(if ($service) { "$($service.State)" } else { $null })
+        ProcessId = $(if ($service) { [int] $service.ProcessId } else { 0 })
+    }
+}
+
+# Makes $To hold just the program files $From does (robocopy /MIR, as Install-HC360Server.ps1 copies them).
+function Copy-ProgramFiles([string] $From, [string] $To) {
+    robocopy $From $To /MIR /NFL /NDL /NJH /NJS /NP /R:5 /W:2 | Out-Null
+    if ($LASTEXITCODE -ge 8) { throw "Copying the program files from $From to $To failed (robocopy exit code $LASTEXITCODE)." }
+}
+
+# Whether two folders hold the same program files: robocopy, only listing, finds nothing to copy or remove.
+function Test-SameProgramFiles([string] $One, [string] $Other) {
+    robocopy $One $Other /MIR /L /NFL /NDL /NJH /NJS /NP /R:1 /W:1 | Out-Null
+    return ($LASTEXITCODE -eq 0)
+}
+
+function Stop-HC360 {
+    $service = Get-Service -Name $ServiceName
+    if ("$($service.Status)" -ne 'Stopped') {
+        Stop-Service -Name $ServiceName -Force
+        $service.WaitForStatus('Stopped', [TimeSpan]::FromSeconds(90))
+    }
+}
+
+# A server that ends as it starts makes Start-Service fail: whether HC360 runs is for Wait-UpdatedServer to find.
+function Start-HC360 {
+    try { Start-Service -Name $ServiceName }
+    catch { Write-Host "    $($_.Exception.Message)" }
+}
+
+# Installs this package over the HC360 that is here (DEPLOYMENT.md section 7).
+function Invoke-ServerUpgrade { & (Join-Path $PSScriptRoot 'Install-HC360Server.ps1') | Out-Host }
 
 function Get-PostInstallFacts {
     $readiness = Wait-HealthReady $ReadyMinutes
@@ -630,7 +897,7 @@ function Get-PostInstallFacts {
         ServiceStatus = $status; ServiceStartType = $startType; FirewallRules = $rules
         InstalledRuntime = $installedVersion; PackagedRuntime = $packagedVersion
         SeedDemoData = [Environment]::GetEnvironmentVariable($SeedVariable, 'Machine')
-        Ready = $readiness.Ready; ReadySeconds = $readiness.Seconds; ReadyWaitSeconds = $ReadyMinutes * 60; LogFolder = (Join-Path $DataDir 'logs')
+        Ready = $readiness.Ready; ReadySeconds = $readiness.Seconds; ReadyWaitSeconds = $ReadyMinutes * 60; LogFolder = (Join-Path $DataDir 'logs'); HttpsPort = $script:HttpsPort
     }
 }
 
@@ -670,6 +937,8 @@ function Invoke-Preflight([string] $FileName) {
 # ---------------------------------------------------------------- the steps
 
 function Invoke-ReleaseStep {
+    # An update of the live server is held to what a live server's installation is.
+    $live = $Mode -eq 'Live' -or ($Mode -eq 'Update' -and $script:UpdateFacts.Kind -eq 'Live')
     $sums = Find-ReleaseSums $PSScriptRoot
     if (-not $sums) { return (New-StepResult 'failed' 'SHA256SUMS.txt is not beside the package (in the folder it was extracted to, or the one above). Put the release''s SHA256SUMS.txt there, with the files it lists.') }
     $rows = @(Test-ReleaseChecksums $sums)
@@ -680,12 +949,12 @@ function Invoke-ReleaseStep {
     $shown | Format-Table -AutoSize | Out-String | Write-Host
     Save-Evidence 'release-checksums.json' $rows
     if ($prerequisiteSums) { Save-Evidence 'prerequisite-checksums.json' $prerequisiteRows }
-    $problems = @(Get-ReleaseCheckProblems $rows -RequireDesktop:($Mode -eq 'Live')) + @(Get-PrerequisiteCheckProblems $prerequisiteRows)
+    $problems = @(Get-ReleaseCheckProblems $rows -RequireDesktop:$live) + @(Get-PrerequisiteCheckProblems $prerequisiteRows)
     if ($problems.Count -gt 0) { return (New-StepResult 'failed' ($problems -join ' ')) }
     if (-not @($rows | Where-Object { $_.Present -and $_.File -like 'HC360-Server-*.zip' })) {
         Write-Warning 'The server''s zip is not beside SHA256SUMS.txt, so the files extracted from it cannot be checked here. Check a zip before extracting it (checklist D1).'
     }
-    if ($Mode -eq 'Live') {
+    if ($live) {
         # The server checks the package with the release keys built into it, as it does before it offers the package to
         # the workstations: an unsigned build (a pull request's, or one made by hand) stops here.
         $desktop = @($rows | Where-Object { $_.Present -and $_.File -like 'HC360-Desktop-*.zip' })[0]
@@ -705,6 +974,9 @@ function Invoke-ReleaseStep {
         $problem = Get-DesktopSignatureProblem $signed $exitCode $output
         if ($problem) { return (New-StepResult 'failed' $problem) }
         Write-Host "    $output"
+    }
+    if ($Mode -eq 'Update') {
+        return (New-StepResult 'done' ("{0} file(s) matched {1}. {2} confirmed that the bundle's zip has the SHA-256 HyFib sent another way." -f @($rows | Where-Object { $_.Present }).Count, $sums, $script:Operator))
     }
     $lists = 'SHA256SUMS.txt'
     if ($prerequisiteSums) { $lists = 'SHA256SUMS.txt and in prerequisites\SHA256SUMS.txt' }
@@ -810,7 +1082,9 @@ function Invoke-InstallStep {
 
 function Invoke-VerifyStep {
     $facts = Get-PostInstallFacts
-    $problems = @(Get-PostInstallProblems $Mode $facts $MinimumRuntime)
+    $kind = $Mode
+    if ($Mode -eq 'Update') { $kind = $script:UpdateFacts.Kind }
+    $problems = @(Get-PostInstallProblems $kind $facts $MinimumRuntime)
     Save-Evidence 'post-install.json' ([ordered]@{ Facts = $facts; Problems = $problems })
     if ($problems.Count -gt 0) { return (New-StepResult 'failed' ($problems -join ' ')) }
     return (New-StepResult 'done' "HC360 answers /health/ready ($($facts.ReadySeconds) s after this check began); HC360Server running and starting automatically; 3 firewall rules, Private and Domain only; .NET runtime $($facts.InstalledRuntime).")
@@ -1093,9 +1367,158 @@ function Invoke-HandoverStep {
     return (New-StepResult 'done' 'Handed over to the steps done by hand.')
 }
 
+# ---------------------------------------------------------------- the steps of an update (-Mode Update)
+
+function Invoke-UpdateServerStep {
+    $facts = Get-UpdateFacts
+    $script:UpdateFacts = $facts
+    $script:HttpsPort = $facts.HttpsPort
+    $problems = @(Get-UpdateProblems $facts)
+    Save-Evidence 'update-server.json' ([ordered]@{ Facts = $facts; Problems = $problems })
+    if ($problems.Count -gt 0) { return (New-StepResult 'failed' "Nothing was changed. $($problems -join ' ')") }
+    $what = if ($facts.Kind -eq 'Live') { 'the hospital''s live server' } else { 'a test server (demonstration data is on)' }
+    $note = "This is $what. It runs $($facts.Installed.Text); this bundle has $($facts.Package.Text)."
+    if ($facts.Direction -eq 'unknown') { $note += ' Neither says its build''s number, so which is later cannot be told: HC360 itself refuses to start on a database a later one changed.' }
+    return (New-StepResult 'done' $note)
+}
+
+# How a message opens when the hospital is left without HC360.
+function Get-NotRunningText { return 'HC360 IS NOT RUNNING: call HyFib now, and use the paper forms of the downtime kit.' }
+
+# Puts back the program files the update replaced, and starts them. When they do not start, which is what they do on a
+# database the new build changed, the new ones go back in: the database is theirs. The step's result, with $Problem, why
+# the update did not go through.
+function Restore-PreviousServer([string] $Problem) {
+    $facts = $script:UpdateFacts
+    Write-Warning "The update did not go through: $Problem."
+    if ((Test-SameProgramFiles $PreviousDir $InstallDir) -and (Test-HealthReady $script:HttpsPort)) {
+        return (New-StepResult 'failed' "The update did not go through: $Problem. HC360 was not changed, and runs $($facts.Installed.Text) as before.")
+    }
+    Write-Step "Putting $($facts.Installed.Text) back"
+    Stop-HC360
+    Copy-ProgramFiles $PreviousDir $InstallDir
+    Start-HC360
+    $back = Wait-UpdatedServer { Read-ServerNow } 10
+    if ($back.Ready) {
+        return (New-StepResult 'failed' "The update did not go through: $Problem. $($facts.Installed.Text) is back and runs, with everything entered before. Send HyFib the newest file in $(Join-Path $DataDir 'logs').")
+    }
+    Write-Step "$($facts.Installed.Text) does not start on this database: putting $($facts.Package.Text) back in"
+    Stop-HC360
+    Copy-ProgramFiles $PackageServerDir $InstallDir
+    Start-HC360
+    $again = Wait-UpdatedServer { Read-ServerNow } 10
+    if ($again.Ready -and -not (Get-RunningBuildProblem (Get-RunningBuild $script:HttpsPort) $facts.Package)) {
+        return (New-StepResult 'done' "HC360 runs $($facts.Package.Text), at its second start. At the first: $Problem.")
+    }
+    return (New-StepResult 'failed' "$(Get-NotRunningText) The update did not go through ($Problem), and $($facts.Installed.Text) does not start on the database the new build changed. Nothing is lost: the backup made just before that is the newest in $(Join-Path $DataDir 'backups'), or the folder the settings name, and DEPLOYMENT.md section 7, 'Going back', has the steps. Why is in the newest file in $(Join-Path $DataDir 'logs') and the Windows Application event log.")
+}
+
+function Invoke-UpdateStep {
+    $facts = $script:UpdateFacts
+    if ($facts.Direction -eq 'same' -and (Test-HealthReady $script:HttpsPort) -and -not (Get-RunningBuildProblem (Get-RunningBuild $script:HttpsPort) $facts.Package)) {
+        return (New-StepResult 'done' "This server runs $($facts.Package.Text) already: nothing to change.")
+    }
+    Write-Step "Keeping the program files that run now in $PreviousDir"
+    try { Copy-ProgramFiles $InstallDir $PreviousDir }
+    catch { return (New-StepResult 'failed' "Nothing was changed. $($_.Exception.Message)") }
+    $problem = $null
+    try {
+        Invoke-ServerUpgrade
+        Write-Step "Waiting for $($facts.Package.Text) to answer (up to $UpdateMinutes minutes)"
+        $wait = Wait-UpdatedServer { Read-ServerNow } $UpdateMinutes
+        if (-not $wait.Ready) { $problem = "the new build does not run: $($wait.Reason)" }
+        else { $problem = Get-RunningBuildProblem (Get-RunningBuild $script:HttpsPort) $facts.Package }
+    }
+    catch { $problem = "the installer stopped ($($_.Exception.Message.TrimEnd('.')))" }
+    if ($problem) {
+        try { return (Restore-PreviousServer $problem) }
+        catch { return (New-StepResult 'failed' "$(Get-NotRunningText) The update did not go through ($problem), and putting $($facts.Installed.Text) back did not either ($($_.Exception.Message.TrimEnd('.'))). Its program files are in $PreviousDir.") }
+    }
+    return (New-StepResult 'done' "HC360 runs $($facts.Package.Text), and answers /health/ready. It ran $($facts.Installed.Text) before, whose program files are kept in $PreviousDir until the next update.")
+}
+
+function Invoke-UpdateDesktopStep {
+    $exe = Join-Path $DesktopDir 'HC360Desktop.exe'
+    if (-not (Test-Path -LiteralPath $exe -PathType Leaf)) { return (New-StepResult 'done' 'HC360 Desktop is not installed on this computer.') }
+    $sums = Find-ReleaseSums $PSScriptRoot
+    $source = Split-Path -Parent $sums
+    $row = @(Test-ReleaseChecksums $sums | Where-Object { $_.Present -and $_.Matches -and $_.File -like 'HC360-Desktop-*.zip' }) | Select-Object -First 1
+    if (-not $row) { return (New-StepResult 'failed' 'HC360 Desktop''s package is not beside SHA256SUMS.txt, so HC360 Desktop on this computer was not updated. It keeps working.') }
+    $installed = Get-ProgramBuild $exe
+    if ($installed -and (Compare-ProductBuild $installed $script:UpdateFacts.Package) -eq 'same') { return (New-StepResult 'done' "HC360 Desktop here is $($installed.Text) already.") }
+    $folder = Join-Path $source ([System.IO.Path]::GetFileNameWithoutExtension($row.File))
+    Expand-Archive -LiteralPath (Join-Path $source $row.File) -DestinationPath $folder -Force
+    # Without -StartWithWindows the installer takes HC360 Desktop out of what starts with Windows: a kiosk or a TV keeps it.
+    $keep = @{}
+    $run = Get-ItemProperty -LiteralPath 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Run' -ErrorAction SilentlyContinue
+    if ($run -and $run.PSObject.Properties.Name -contains 'HC360Desktop') { $keep['StartWithWindows'] = $true }
+    & (Join-Path $folder 'Install-HC360Desktop.ps1') @keep | Out-Host
+    $now = Get-ProgramBuild $exe
+    return (New-StepResult 'done' "HC360 Desktop on this computer is $(if ($now) { $now.Text } else { 'updated' }), with its settings as they were.")
+}
+
+# HC360-Setup, in Program Files, where only administrators may change it: the next update starts from there, and finds the
+# bundle's zip where it was downloaded (HC360-Setup.exe, ReleaseZip.cs). It may be what runs this update, and Windows does
+# not replace a program that runs, so the one there is renamed first.
+function Invoke-UpdaterStep {
+    $sums = Find-ReleaseSums $PSScriptRoot
+    $row = @(Test-ReleaseChecksums $sums | Where-Object { $_.Present -and $_.Matches -and $_.File -like 'HC360-Setup-*.exe' }) | Select-Object -First 1
+    if (-not $row) { return (New-StepResult 'done' 'HC360-Setup is not beside the package, so the Start menu was left as it is.') }
+    New-Item -ItemType Directory -Force -Path $UpdaterDir | Out-Null
+    $target = Join-Path $UpdaterDir 'HC360-Update.exe'
+    if (Test-Path -LiteralPath $target) { Move-Item -LiteralPath $target -Destination "$target.old" -Force }
+    Copy-Item -LiteralPath (Join-Path (Split-Path -Parent $sums) $row.File) -Destination $target
+    $shell = New-Object -ComObject WScript.Shell
+    $link = $shell.CreateShortcut((Join-Path $env:ProgramData 'Microsoft\Windows\Start Menu\Programs\Update HealthCare360.lnk'))
+    $link.TargetPath = $target
+    $link.WorkingDirectory = $UpdaterDir
+    $link.IconLocation = "$target,0"
+    $link.Description = 'Updates the HC360 server on this computer from a bundle HyFib sent. For administrators.'
+    $link.Save()
+    return (New-StepResult 'done' "The next update starts from 'Update HealthCare360' in the Start menu, once its bundle's zip is downloaded.")
+}
+
+function Invoke-UpdateHandoverStep {
+    Write-Host ''
+    Write-Host "  HC360 on this computer is now $($script:UpdateFacts.Package.Text)." -ForegroundColor Green
+    Write-Host '  Staff see it on the sign-in page and in the account menu. Ask them to close HC360 and open it again.'
+    Write-Host "  The record: $RecordDir"
+    return (New-StepResult 'done' "Updated to $($script:UpdateFacts.Package.Text).")
+}
+
+# An update, start to end: one question, then every step. Its exit code: 0 once HC360 runs the new build, 1 when it does not.
+function Invoke-Update($Steps, [string] $StatePath) {
+    if (-not $Confirmed) {
+        Write-Host '    HC360 stops for everyone while it updates, usually for 5 to 10 minutes. Ask staff to save their work first.' -ForegroundColor Yellow
+        if (-not (Confirm-Operator 'Type YES to update now, if the bundle''s zip had the SHA-256 HyFib sent you another way (START-HERE.txt, step 1)')) {
+            Write-Host '    Nothing was changed.'
+            return 1
+        }
+    }
+    $behind = New-Object System.Collections.Generic.List[string]
+    foreach ($step in $Steps) {
+        Write-Step $step.Title
+        try { $result = @(& $step.Action) | Where-Object { $_ -and $_.PSObject.Properties.Name -contains 'Status' } | Select-Object -Last 1 }
+        catch { $result = New-StepResult 'failed' $_.Exception.Message }
+        if (-not $result) { $result = New-StepResult 'failed' 'The step gave no result.' }
+        Set-StepResult $script:DeploymentState $step.Id $result.Status $script:Operator $result.Note
+        Save-DeploymentState $script:DeploymentState $StatePath
+        if ($result.Status -eq 'done') { Write-Host "    $($result.Note)" -ForegroundColor Green; continue }
+        Write-Warning $result.Note
+        if (-not $step.Extra) { return 1 }
+        $behind.Add($result.Note)
+    }
+    if ($behind.Count -gt 0) {
+        Write-Host ''
+        Write-Warning 'HC360 is updated and runs. Still to put right:'
+        foreach ($note in $behind) { Write-Host "    - $note" -ForegroundColor Yellow }
+    }
+    return 0
+}
+
 # ---------------------------------------------------------------- the run
 
-$statePath = Join-Path $RecordDir 'deployment-state.json'
+$statePath = Join-Path $RecordDir $(if ($Mode -eq 'Update') { 'update-state.json' } else { 'deployment-state.json' })
 $steps = Get-DeploymentSteps $Mode
 $oneDriveGiven = @(@('SyncedBackupDir', 'BackupStagingDir', 'OneDriveAccount') | Where-Object { $PSBoundParameters.ContainsKey($_) })
 $secondCopyProblem = Get-SecondCopyProblem $PSBoundParameters.ContainsKey('SecondaryBackupDir') $SecondaryBackupDir $oneDriveGiven $SyncedBackupDir
@@ -1125,8 +1548,9 @@ if (-not $folderProblem -and $kitDirGiven) { $folderProblem = Get-GivenFolderPro
 if ($folderProblem) { throw $folderProblem }
 
 New-Item -ItemType Directory -Force -Path $RecordDir, $EvidenceDir | Out-Null
-if ($Reset -and (Test-Path -LiteralPath $statePath)) {
-    $kept = Join-Path $RecordDir ('deployment-state-{0}.json' -f (Get-Date -Format 'yyyyMMdd-HHmmss'))
+# Every update starts a record of its own: it reads this server afresh.
+if (($Reset -or $Mode -eq 'Update') -and (Test-Path -LiteralPath $statePath)) {
+    $kept = Join-Path $RecordDir ('{0}-{1}.json' -f [System.IO.Path]::GetFileNameWithoutExtension($statePath), (Get-Date -Format 'yyyyMMdd-HHmmss'))
     Move-Item -LiteralPath $statePath -Destination $kept
     Write-Host "    The earlier record's state is kept as $kept."
 }
@@ -1139,6 +1563,11 @@ else {
     $nameProblem = Get-ComputerNameChangeProblem $script:DeploymentState $ComputerName
     if ($nameProblem) { throw $nameProblem }
     $script:DeploymentState['ComputerName'] = $ComputerName
+}
+
+if ($Mode -eq 'Update') {
+    $script:Operator = "$env:USERDOMAIN\$env:USERNAME"
+    exit ([int] (Invoke-Update $steps $statePath | Select-Object -Last 1))
 }
 
 $script:Operator = "$(Read-Host 'Your name, for the record')".Trim()

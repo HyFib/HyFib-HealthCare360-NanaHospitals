@@ -17,8 +17,8 @@ namespace HyFib.HealthCare360.IntegrationTests;
 /// <summary>
 /// All facilities is a grant of its own (<see cref="User.AllFacilities"/>): an empty list of facilities is none. Before,
 /// an empty list meant every facility, so an administrator who took away a nurse's last facility gave her every facility
-/// at once, with no second administrator. Now that leaves her none, and every facility waits for a second administrator
-/// like any other access given; taking it back to one facility applies at once.
+/// at once. Now that leaves her none, and every facility is access given like any other (GrantApprovalTests); taking it back
+/// to one facility applies at once.
 /// A facility taken away, or taken out of use, applies at once to the sessions open in it as well: before, they went on
 /// working there, and were renewed, for the rest of their 12 hours. A session signed in to no facility, which only a Super
 /// Administrator of a hospital with no facility in use is given, lasts only while its user is one: with no facility, the
@@ -31,41 +31,42 @@ public sealed class UserFacilityTests(HospitalServer server)
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
     [Fact]
-    public async Task Taking_away_a_users_last_facility_leaves_them_none_and_all_facilities_waits_for_a_second_administrator()
+    public async Task Taking_away_a_users_last_facility_leaves_them_none_and_all_facilities_is_access_given()
     {
-        var admin = await server.SignInAsync(HospitalServer.Users.HospitalAdmin);
-        var main = (await admin.GetAsync<AuthUser>("/api/v1/auth/me")).FacilityId.ShouldNotBeNull();
+        var clerk = await server.SignInAsync(HospitalServer.Users.AccessClerk);
+        var main = (await clerk.GetAsync<AuthUser>("/api/v1/auth/me")).FacilityId.ShouldNotBeNull();
         var name = "it-facilities-" + Guid.NewGuid().ToString("N")[..8];
         await server.CreateStaffAccountAsync(name, SystemRoles.Nurse);
-        var path = $"/api/v1/admin/users/{(await admin.GetAsync<PagedResult<UserListItem>>($"/api/v1/admin/users?search={name}")).Items.Single().Id}";
-        var user = await admin.GetAsync<UserDetail>(path);
+        var path = $"/api/v1/admin/users/{(await clerk.GetAsync<PagedResult<UserListItem>>($"/api/v1/admin/users?search={name}")).Items.Single().Id}";
+        var user = await clerk.GetAsync<UserDetail>(path);
         user.AllFacilities.ShouldBeFalse();
-        user.FacilityIds.ShouldBe([main], "the test's accounts are created in the hospital administrator's facility");
+        user.FacilityIds.ShouldBe([main], "the test's accounts are created in one facility");
 
         // Her last facility taken away: at once, and she then works in no facility, not in every one. A session without a
         // facility would read every facility's records, so she does not sign in at all.
-        using (var narrowed = await admin.SendRawAsync(HttpMethod.Put, path, Update(user, [], all: false)))
+        using (var narrowed = await clerk.SendRawAsync(HttpMethod.Put, path, Update(user, [], all: false)))
         {
             narrowed.StatusCode.ShouldBe(HttpStatusCode.NoContent, await narrowed.Content.ReadAsStringAsync(Ct));
         }
 
         await NoFacilityAsync(name);
 
-        // Every facility is a widening: it waits for a second administrator, and gives nothing until approved.
-        user = await admin.GetAsync<UserDetail>(path);
-        using var asking = await admin.SendRawAsync(HttpMethod.Put, path, Update(user, [], all: true));
+        // Every facility is a widening: given by someone who may not approve grants, it waits for an administrator, and gives
+        // nothing until approved.
+        user = await clerk.GetAsync<UserDetail>(path);
+        using var asking = await clerk.SendRawAsync(HttpMethod.Put, path, Update(user, [], all: true));
         asking.StatusCode.ShouldBe(HttpStatusCode.Accepted, await asking.Content.ReadAsStringAsync(Ct));
         var asked = (await asking.Content.ReadFromJsonAsync<ApprovalRequestDto>(ApiClient.Json, Ct)).ShouldNotBeNull();
         asked.Kind.ShouldBe(GrantApprovals.UserGrantKind);
         asked.Details.ShouldContain(d => d.Label == "Facilities to give" && d.Value == "All facilities, those added later included");
-        var waiting = await admin.GetAsync<UserDetail>(path);
+        var waiting = await clerk.GetAsync<UserDetail>(path);
         waiting.AllFacilities.ShouldBeFalse();
         waiting.PendingGrant.ShouldNotBeNull().AllFacilities.ShouldBeTrue();
         await NoFacilityAsync(name);
 
-        // Approved by the other administrator, she works in every facility, the hospital administrator's among them.
+        // Approved, she works in every facility, the first among them.
         (await server.ApproveGrantAsync(asked.Id)).Status.ShouldBe(ApprovalStatus.Approved);
-        var given = await admin.GetAsync<UserDetail>(path);
+        var given = await clerk.GetAsync<UserDetail>(path);
         given.AllFacilities.ShouldBeTrue();
         given.FacilityIds.ShouldBeEmpty();
         var everywhere = await (await server.SignInNewSessionAsync(name)).Client.GetAsync<AuthUser>("/api/v1/auth/me");
@@ -73,14 +74,14 @@ public sealed class UserFacilityTests(HospitalServer server)
 
         // Taken back to one facility: a narrowing, at once. Read again first, as the screen would show her: signing in wrote
         // her last sign-in to the account, so the version read before it is out of date.
-        var signedIn = await admin.GetAsync<UserDetail>(path);
+        var signedIn = await clerk.GetAsync<UserDetail>(path);
         signedIn.AllFacilities.ShouldBeTrue();
-        using (var back = await admin.SendRawAsync(HttpMethod.Put, path, Update(signedIn, [main], all: false)))
+        using (var back = await clerk.SendRawAsync(HttpMethod.Put, path, Update(signedIn, [main], all: false)))
         {
             back.StatusCode.ShouldBe(HttpStatusCode.NoContent, await back.Content.ReadAsStringAsync(Ct));
         }
 
-        var one = await admin.GetAsync<UserDetail>(path);
+        var one = await clerk.GetAsync<UserDetail>(path);
         one.AllFacilities.ShouldBeFalse();
         one.FacilityIds.ShouldBe([main]);
     }
@@ -312,7 +313,7 @@ public sealed class UserFacilityTests(HospitalServer server)
         }
     }
 
-    /// <summary>A new nurse who works at the main hospital and, given by the other administrator, at the annexe too.</summary>
+    /// <summary>A new nurse who works at the main hospital and, given by the administrator, at the annexe too.</summary>
     private async Task<(string Name, string Path)> NurseInBothAsync(ApiClient admin, Guid main, Guid annexe)
     {
         var name = "it-annexe-" + Guid.NewGuid().ToString("N")[..8];

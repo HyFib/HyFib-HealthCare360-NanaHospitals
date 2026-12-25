@@ -4,13 +4,14 @@ import userEvent from '@testing-library/user-event';
 import type { ReactNode } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { PHARMACY_ANSWERS } from '@/test/accessibility/fixtures/pharmacy';
+import { paged } from '@/test/fakeApi';
 import { fakeServer, json, openScreen, SCREEN_TESTS, SLOW, stubBrowserApis } from '@/test/appScreen';
 import {
-  ANSWERS as PHARMACY_RECORDS,
+  ANSWERS as CAMP_RECORDS,
   CAMP_VISITOR,
   CAMP_VISITORS,
   CAMPS_FOR_VISITORS,
-} from '@/test/roleAccess/pharmacy';
+} from '@/test/roleAccess/camp-records';
 import { RECORD_ID } from '@/test/roleAccessIds';
 import { emptyVitals } from '../emr/vitals';
 import {
@@ -37,7 +38,11 @@ afterEach(() => {
   localStorage.clear();
 });
 
-const VISITORS = `/api/v1/pharmacy/camps/${RECORD_ID}/visitors`;
+/** Not anyone's: twelve digits whose check digit happens to be right. */
+const MADE_UP_AADHAAR = '2345 6789 0124';
+
+const VISITORS = `/api/v1/camp-records/camps/${RECORD_ID}/visitors`;
+const ONE_VISITOR = `/api/v1/camp-records/visitors/${RECORD_ID}`;
 
 describe('camp visitor helpers', () => {
   it('opens on the latest open camp already held, not one planned or closed', () => {
@@ -61,6 +66,21 @@ describe('camp visitor helpers', () => {
     expect(personProblems({ ...person, noPhone: true, ageYears: '1', ageMonths: '14' })).toHaveProperty('ageMonths');
   });
 
+  it('takes an alternate number that is another number, and an Aadhaar number only when it is a real one', () => {
+    const person = { ...emptyPerson, name: 'Selvi', ageYears: '38', phone: '98000 02290' };
+    expect(personProblems({ ...person, alternatePhone: '98000 06620' })).toEqual({});
+    expect(personProblems({ ...person, alternatePhone: '+91 98000 02290' })).toHaveProperty('alternatePhone');
+    expect(personProblems({ ...person, alternatePhone: '98000' })).toHaveProperty('alternatePhone');
+    expect(personProblems({ ...person, phone: '', noPhone: true, alternatePhone: '98000 02290' })).toEqual({});
+    expect(personProblems({ ...person, aadhaar: MADE_UP_AADHAAR })).toEqual({});
+    expect(personProblems({ ...person, aadhaar: '2345 6789 0123' })).toHaveProperty('aadhaar');
+    expect(toRequest(person, emptyVitals)).toMatchObject({ alternatePhone: null, aadhaarNumber: null });
+    expect(toRequest({ ...person, aadhaar: MADE_UP_AADHAAR, removeAadhaar: true }, emptyVitals)).toMatchObject({
+      aadhaarNumber: null,
+      removeAadhaar: true,
+    });
+  });
+
   it('sends months only for a small child, and no phone number once there is none', () => {
     const person = {
       ...emptyPerson,
@@ -79,6 +99,10 @@ describe('camp visitor helpers', () => {
     expect(toRequest(person, vitals, { version: 3 })).toMatchObject({
       name: CAMP_VISITOR.name,
       phone: CAMP_VISITOR.phone,
+      alternatePhone: CAMP_VISITOR.alternatePhone,
+      // Only its last digits are known, so what is on record is kept.
+      aadhaarNumber: null,
+      removeAadhaar: false,
       systolicBp: 192,
       temperature: 98.6,
       temperatureUnit: 'Fahrenheit',
@@ -94,24 +118,80 @@ describe('camp visitor helpers', () => {
   });
 });
 
-describe('the camp visitors screen', SCREEN_TESTS, () => {
-  it('lists the people recorded with their vital signs, and says who has none yet', async () => {
+describe('recording camp visitors', SCREEN_TESTS, () => {
+  it('shows how many are recorded, and nobody by name', async () => {
     stubBrowserApis();
-    fakeServer({ ...PHARMACY_ANSWERS, ...PHARMACY_RECORDS });
-    openScreen('/pharmacy/camp-visitors');
+    const server = fakeServer({ ...PHARMACY_ANSWERS, ...CAMP_RECORDS });
+    openScreen('/camp-records/enter');
 
-    const table = await screen.findByRole('table', { name: 'People recorded at the camp' }, SLOW);
-    expect(await within(table).findByText('Venkatasubramanian Alagarsamy', {}, SLOW)).toBeInTheDocument();
-    expect(within(table).getByText('192/124 mmHg')).toBeInTheDocument();
-    expect(within(table).getByText('Not taken yet')).toBeInTheDocument();
-    expect(screen.getByText(/1 without vital signs/)).toBeInTheDocument();
+    expect(await screen.findByText(/1 without vital signs/, {}, SLOW)).toBeInTheDocument();
+    expect(screen.queryByRole('table')).not.toBeInTheDocument();
+    expect(server.requests.some((r) => r.url.pathname.startsWith('/api/v1/camp-records/visitors'))).toBe(false);
+  });
+
+  it('shows whoever only enters people the camp, and not how many came', async () => {
+    stubBrowserApis();
+    const camp = { ...CAMPS_FOR_VISITORS[0]!, doctorName: null, peopleRecorded: null, withoutVitals: null };
+    fakeServer({
+      ...PHARMACY_ANSWERS,
+      ...CAMP_RECORDS,
+      'GET /api/v1/camp-records/camps': paged([camp]),
+      [`GET /api/v1/camp-records/camps/${RECORD_ID}`]: camp,
+    });
+    openScreen('/camp-records/enter');
+
+    expect(await screen.findByRole('textbox', { name: /^Name/ }, SLOW)).toBeInTheDocument();
+    expect(screen.getByText(`${camp.number} · ${camp.place}`)).toBeInTheDocument();
+    expect(screen.queryByText(/recorded|without vital signs/)).not.toBeInTheDocument();
+  });
+
+  it('lets whoever entered a person correct them, from what they typed', async () => {
+    stubBrowserApis();
+    const server = fakeServer({
+      ...PHARMACY_ANSWERS,
+      ...CAMP_RECORDS,
+      [`POST ${VISITORS}`]: { id: RECORD_ID, serialNumber: 4, flags: [], version: 7 },
+      [`PUT ${ONE_VISITOR}`]: { id: RECORD_ID, serialNumber: 4, flags: [], version: 8 },
+    });
+    const user = userEvent.setup();
+    openScreen('/camp-records/enter');
+
+    await user.type(await screen.findByRole('textbox', { name: /^Name/ }, SLOW), 'Karuppasami P.');
+    await user.type(screen.getByRole('spinbutton', { name: /^Age/ }), '58');
+    await user.type(screen.getByRole('textbox', { name: /^Phone number/ }), '9800005555');
+    await user.type(screen.getByRole('textbox', { name: /^Alternate number/ }), '9800006620');
+    await user.type(screen.getByRole('textbox', { name: /^Aadhaar number/ }), `${MADE_UP_AADHAAR}{Enter}`);
+    await user.click(await screen.findByRole('button', { name: 'Correct this entry' }, SLOW));
+
+    const dialog = await screen.findByRole('dialog', { name: /Edit No\. 4/ }, SLOW);
+    expect(within(dialog).queryByRole('button', { name: 'Entered in error' })).not.toBeInTheDocument();
+    expect(within(dialog).getByRole('textbox', { name: /^Aadhaar number/ })).toHaveValue('');
+    expect(within(dialog).getByText(/On file: XXXX XXXX/)).toBeInTheDocument();
+    const name = within(dialog).getByRole('textbox', { name: /^Name/ });
+    await user.clear(name);
+    await user.type(name, 'Karuppasamy P.');
+    await user.click(within(dialog).getByRole('button', { name: 'Save' }));
+
+    expect(await screen.findByText(/Saved No\. 4, Karuppasamy P\./, {}, SLOW)).toBeInTheDocument();
+    expect(server.requests.find((r) => r.method === 'POST' && r.url.pathname === VISITORS)?.body).toMatchObject({
+      alternatePhone: '9800006620',
+      aadhaarNumber: MADE_UP_AADHAAR,
+    });
+    expect(server.requests.find((r) => r.method === 'PUT')?.body).toMatchObject({
+      name: 'Karuppasamy P.',
+      phone: '9800005555',
+      alternatePhone: '9800006620',
+      aadhaarNumber: null,
+      removeAadhaar: false,
+      version: 7,
+    });
   });
 
   it('saves a person from the keyboard, warns of a critical value, and is ready for the next', async () => {
     stubBrowserApis();
     const server = fakeServer({
       ...PHARMACY_ANSWERS,
-      ...PHARMACY_RECORDS,
+      ...CAMP_RECORDS,
       [`POST ${VISITORS}`]: {
         id: 'new',
         serialNumber: 4,
@@ -127,7 +207,7 @@ describe('the camp visitors screen', SCREEN_TESTS, () => {
       },
     });
     const user = userEvent.setup();
-    openScreen('/pharmacy/camp-visitors');
+    openScreen('/camp-records/enter');
 
     const name = await screen.findByRole('textbox', { name: /^Name/ }, SLOW);
     await waitFor(() => expect(name).toHaveFocus());
@@ -164,14 +244,14 @@ describe('the camp visitors screen', SCREEN_TESTS, () => {
     let answer: (saved: unknown) => void = () => undefined;
     fakeServer({
       ...PHARMACY_ANSWERS,
-      ...PHARMACY_RECORDS,
+      ...CAMP_RECORDS,
       [`POST ${VISITORS}`]: () =>
         new Promise((resolve) => {
           answer = resolve;
         }),
     });
     const user = userEvent.setup();
-    openScreen('/pharmacy/camp-visitors');
+    openScreen('/camp-records/enter');
 
     const name = await screen.findByRole('textbox', { name: /^Name/ }, SLOW);
     await user.type(name, 'Karuppasamy P.');
@@ -183,7 +263,7 @@ describe('the camp visitors screen', SCREEN_TESTS, () => {
     expect(phone).toHaveValue('9800005555');
     expect(screen.getByRole('checkbox', { name: 'No phone' })).toBeDisabled();
 
-    answer({ id: 'new', serialNumber: 4, flags: [] });
+    answer({ id: 'new', serialNumber: 4, flags: [], version: 1 });
     expect(await screen.findByText(/Saved No\. 4/, {}, SLOW)).toBeInTheDocument();
     await waitFor(() => expect(name).not.toHaveAttribute('readonly'));
     expect(name).toHaveFocus();
@@ -200,14 +280,14 @@ describe('the camp visitors screen', SCREEN_TESTS, () => {
     }));
     fakeServer({
       ...PHARMACY_ANSWERS,
-      ...PHARMACY_RECORDS,
-      'GET /api/v1/pharmacy/camps/for-visitors': (request: { url: URL }) => {
+      ...CAMP_RECORDS,
+      'GET /api/v1/camp-records/camps': (request: { url: URL }) => {
         const page = Number(request.url.searchParams.get('page'));
         const pageSize = Number(request.url.searchParams.get('pageSize'));
         return { items: camps.slice((page - 1) * pageSize, page * pageSize), page, pageSize, totalCount: camps.length };
       },
     });
-    openScreen('/pharmacy/camp-visitors');
+    openScreen('/camp-records/enter');
 
     const choice = await screen.findByRole('combobox', { name: 'Camp' }, SLOW);
     expect(choice.querySelectorAll('option')).toHaveLength(201);
@@ -217,10 +297,10 @@ describe('the camp visitors screen', SCREEN_TESTS, () => {
     stubBrowserApis();
     const server = fakeServer({
       ...PHARMACY_ANSWERS,
-      ...PHARMACY_RECORDS,
+      ...CAMP_RECORDS,
       [`POST ${VISITORS}`]: (request: { body?: unknown }) =>
         (request.body as SaveCampVisitorRequest).confirmedNotRepeated
-          ? { id: 'new', serialNumber: 4, flags: [] }
+          ? { id: 'new', serialNumber: 4, flags: [], version: 1 }
           : json(
               {
                 status: 409,
@@ -232,7 +312,7 @@ describe('the camp visitors screen', SCREEN_TESTS, () => {
             ),
     });
     const user = userEvent.setup();
-    openScreen('/pharmacy/camp-visitors');
+    openScreen('/camp-records/enter');
 
     await user.type(await screen.findByRole('textbox', { name: /^Name/ }, SLOW), 'Selvi M.');
     await user.type(screen.getByRole('spinbutton', { name: /^Age/ }), '38');
@@ -246,9 +326,9 @@ describe('the camp visitors screen', SCREEN_TESTS, () => {
 
   it('asks before another camp is chosen over a person half typed', async () => {
     stubBrowserApis();
-    fakeServer({ ...PHARMACY_ANSWERS, ...PHARMACY_RECORDS });
+    fakeServer({ ...PHARMACY_ANSWERS, ...CAMP_RECORDS });
     const user = userEvent.setup();
-    openScreen('/pharmacy/camp-visitors');
+    openScreen('/camp-records/enter');
 
     const name = await screen.findByRole('textbox', { name: /^Name/ }, SLOW);
     await user.type(name, 'Karuppasamy');
@@ -259,18 +339,48 @@ describe('the camp visitors screen', SCREEN_TESTS, () => {
     expect(await screen.findByRole('textbox', { name: /^Name/ }, SLOW)).toHaveValue('Karuppasamy');
     expect(screen.getByRole('combobox', { name: 'Camp' })).toHaveValue(RECORD_ID);
   });
+});
+
+describe('the camp records screen', SCREEN_TESTS, () => {
+  it('lists everyone recorded with their camp and vital signs, and until when they are kept', async () => {
+    stubBrowserApis();
+    fakeServer({ ...PHARMACY_ANSWERS, ...CAMP_RECORDS });
+    openScreen('/camp-records');
+
+    const table = await screen.findByRole('table', { name: 'People recorded at camps' }, SLOW);
+    expect(await within(table).findByText('Venkatasubramanian Alagarsamy', {}, SLOW)).toBeInTheDocument();
+    expect(within(table).getByText('192/124 mmHg')).toBeInTheDocument();
+    expect(within(table).getByText('Aadhaar ending 0019')).toBeInTheDocument();
+    expect(within(table).getAllByText('Not taken yet')).not.toHaveLength(0);
+    expect(within(table).getAllByText(/^Kept until/)).toHaveLength(CAMP_VISITORS.length);
+  });
+
+  it('finds a person by a number at every camp, and keeps the number out of the address', async () => {
+    stubBrowserApis();
+    const server = fakeServer({ ...PHARMACY_ANSWERS, ...CAMP_RECORDS });
+    const user = userEvent.setup();
+    const { router } = openScreen('/camp-records');
+
+    await user.type(await screen.findByRole('searchbox', { name: /^Mobile number/ }, SLOW), '9800006620');
+    await waitFor(() => {
+      const asked = server.requests.filter((r) => r.url.pathname === '/api/v1/camp-records/visitors').at(-1);
+      expect(asked?.url.searchParams.get('search')).toBe('9800006620');
+      expect(asked?.url.searchParams.get('camp')).toBeNull();
+    });
+    expect(router.state.location.href).toBe('/camp-records');
+  });
 
   it('takes a person entered by mistake off the camp, with the reason', async () => {
     stubBrowserApis();
     const server = fakeServer({
       ...PHARMACY_ANSWERS,
-      ...PHARMACY_RECORDS,
-      [`POST ${VISITORS}/${RECORD_ID}/entered-in-error`]: null,
+      ...CAMP_RECORDS,
+      [`POST ${ONE_VISITOR}/entered-in-error`]: null,
     });
     const user = userEvent.setup();
-    openScreen('/pharmacy/camp-visitors');
+    openScreen('/camp-records');
 
-    await user.click(await screen.findByRole('button', { name: 'Edit No. 2' }, SLOW));
+    await user.click(await screen.findByRole('button', { name: /^Edit No\. 2,/ }, SLOW));
     const dialog = await screen.findByRole('dialog', { name: /Edit No\. 2/ }, SLOW);
     await user.click(await within(dialog).findByRole('button', { name: 'Entered in error' }, SLOW));
     await user.type(await screen.findByRole('textbox', { name: /^Reason/ }, SLOW), 'Entered twice');
@@ -288,13 +398,13 @@ describe('the camp visitors screen', SCREEN_TESTS, () => {
     stubBrowserApis();
     const server = fakeServer({
       ...PHARMACY_ANSWERS,
-      ...PHARMACY_RECORDS,
-      [`PUT ${VISITORS}/${RECORD_ID}`]: { id: RECORD_ID, serialNumber: 2, flags: [] },
+      ...CAMP_RECORDS,
+      [`PUT ${ONE_VISITOR}`]: { id: RECORD_ID, serialNumber: 2, flags: [], version: 4 },
     });
     const user = userEvent.setup();
-    openScreen('/pharmacy/camp-visitors');
+    openScreen('/camp-records');
 
-    await user.click(await screen.findByRole('button', { name: 'Edit No. 2' }, SLOW));
+    await user.click(await screen.findByRole('button', { name: /^Edit No\. 2,/ }, SLOW));
     const dialog = await screen.findByRole('dialog', { name: /Edit No\. 2/ }, SLOW);
     const pulse = await within(dialog).findByRole('spinbutton', { name: /^Pulse/ }, SLOW);
     await user.clear(pulse);

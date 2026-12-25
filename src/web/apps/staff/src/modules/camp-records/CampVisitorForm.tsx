@@ -39,7 +39,7 @@ const useStyles = makeStyles({
 });
 
 /**
- * A person seen at a camp, on one short form: name, age and phone number, then whichever vital signs were taken (the
+ * A person seen at a camp, on one short form: name, age and phone numbers, the Aadhaar number of whoever gives it, then whichever vital signs were taken (the
  * chart's own, with its units and limits). Enter saves. What is missing is said once the person tries to save, so an
  * empty form for the next person is not full of complaints. Nothing changes while a save is on its way: what was typed then
  * would be in neither the saved person nor the next one's form.
@@ -51,6 +51,7 @@ export function CampVisitorForm({
   busy,
   error,
   saveLabel,
+  aadhaarOnFile = null,
   extraActions,
   autoFocus = false,
   nameRef,
@@ -62,6 +63,8 @@ export function CampVisitorForm({
   busy: boolean;
   error: unknown;
   saveLabel: string;
+  /** The last four digits on record, for a correction: the number itself is not kept, so it is not shown again. */
+  aadhaarOnFile?: string | null;
   extraActions?: ReactNode;
   autoFocus?: boolean;
   nameRef?: React.RefObject<HTMLInputElement | null>;
@@ -90,7 +93,8 @@ export function CampVisitorForm({
   };
 
   const personState = (field: keyof PersonValues) => {
-    const message = (tried ? problems[field] : undefined) ?? serverFields[field]?.[0];
+    const sentAs = field === 'aadhaar' ? 'aadhaarNumber' : field;
+    const message = (tried ? problems[field] : undefined) ?? serverFields[sentAs]?.[0];
     return { validationMessage: message, validationState: message ? ('error' as const) : ('none' as const) };
   };
 
@@ -203,6 +207,46 @@ export function CampVisitorForm({
             checked={person.noPhone}
             onChange={(_, d) => setPerson({ noPhone: d.checked === true })}
           />
+        </div>
+        <Field label="Alternate number" hint="Optional, such as a relative's." {...personState('alternatePhone')}>
+          <Input
+            readOnly={busy}
+            type="tel"
+            inputMode="tel"
+            value={person.alternatePhone}
+            maxLength={20}
+            autoComplete="off"
+            onChange={(_, d) => setPerson({ alternatePhone: d.value })}
+          />
+        </Field>
+        <div>
+          <Field
+            label="Aadhaar number"
+            hint={
+              aadhaarOnFile
+                ? `On file: XXXX XXXX ${aadhaarOnFile}. Leave blank to keep it.`
+                : 'Only if the person agrees. Only the last 4 digits are kept.'
+            }
+            {...personState('aadhaar')}
+          >
+            <Input
+              readOnly={busy}
+              inputMode="numeric"
+              value={person.removeAadhaar ? '' : person.aadhaar}
+              maxLength={14}
+              disabled={person.removeAadhaar}
+              autoComplete="off"
+              onChange={(_, d) => setPerson({ aadhaar: d.value })}
+            />
+          </Field>
+          {aadhaarOnFile && (
+            <Checkbox
+              label="Take it off the record"
+              disabled={busy}
+              checked={person.removeAadhaar}
+              onChange={(_, d) => setPerson({ removeAadhaar: d.checked === true })}
+            />
+          )}
         </div>
       </FormGrid>
       <Subtitle2 as="h3">Vital signs</Subtitle2>

@@ -219,6 +219,7 @@ report sent late cannot be made to look on time. The edit form shows it greyed o
 | `signin.log` | 366 days | 366 | Deleted: code requests, ended sessions and their refresh tokens, expired refresh tokens, ended break-the-glass grants (the audit trail keeps each emergency access) |
 | `records.outpatient` | 3 years | 3 | Reviewed by MRD (never deleted automatically) |
 | `records.inpatient` | 5 years | 5 | Reviewed by MRD |
+| `records.camps` | 5 years from the camp's day | 3 | Counted here and listed under Camp records for the hospital to decide (never deleted automatically) |
 | `records.mlc` | permanently | — | Kept |
 | `finance` | 8 years | 8 | Kept (used for erasure holds) |
 | `audit` | permanently, or the years super administrators set | 8 years once set | Kept (tamper-evident, never edited). Not editable here: holders of `admin.system.manage` set it, one asking and another approving (`/api/v1/admin/audit/retention`, ADR-015); months older than the period go only by a purge another approves, exported first |
@@ -234,7 +235,7 @@ ask for (rules 6 and 8), across a 29 February too. A period changed to less befo
 | GET | `/runs?take=` | → `RetentionRunDto[] {id, startedAt, finishedAt, trigger, startedByUserId, startedByName, totalRemoved, results[{key, removed, before}], error}` |
 | GET | `/preview` | → what a clean-up would remove now, per key |
 | POST | `/run` | → 202: queues a clean-up; the job runs it within minutes |
-| GET | `/review` | → `RetentionReview {outpatientChartsDue, inpatientChartsDue, erasureHolds[{requestId, requestNumber, patientId, uhid, principalName, retainedUntil, retainedPermanently, isDue}]}` |
+| GET | `/review` | → `RetentionReview {outpatientChartsDue, inpatientChartsDue, campRecordsDue, erasureHolds[{requestId, requestNumber, patientId, uhid, principalName, retainedUntil, retainedPermanently, isDue}]}` |
 
 **The clean-up.**
 

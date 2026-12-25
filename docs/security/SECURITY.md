@@ -377,15 +377,35 @@ and grants nothing.
     cannot take over a Super Administrator.
 
   The Patient role cannot be edited, so no staff permission can reach every portal account.
-- **Access is given by two people**. What widens someone's access waits for a second person who holds
-  `admin.grants.approve` (hospital administrators by default; the Super Administrator holds everything):
-  - roles or facilities added to a user, a new user's included, and a user reactivated (`identity.user_grant`);
-  - permissions added to a role, a new role's included (`identity.role_grant`);
-  - a role turned off, turned back on (`identity.role_activation`), approved by someone who does not hold the role.
+- **An administrator gives access alone, except to themselves** (`GrantApprovals.DecideAccess`). Someone who holds
+  `admin.grants.approve` (hospital administrators by default; the Super Administrator holds everything) gives, as soon as
+  they save and with nobody else asked:
+  - roles or facilities added to a user, a new user's included, and a user reactivated;
+  - the practitioner a new account is linked to, given with the account;
+  - permissions added to a role, a new role's included;
+  - a role turned off, turned back on.
 
-  What narrows it applies at once: roles, facilities or permissions taken away, a user deactivated, a role deleted, a role
-  turned off (`role.deactivated`, by a holder of `admin.roles.manage`).
-  - **A grant waits only for someone who can approve it.** Nobody approves a change to their own account or a permission
+  **What the hospital accepts by this** (decided 24 December 2026; before, every grant waited for a second person). Nobody
+  checks a grant before it applies. One administrator could make an account with a mobile number of their own, link it to
+  a doctor, and sign in as them. What is left is the record: each grant is audited as `access.granted_alone`, a warning
+  with who gave it, to whom, what and why, so someone other than the administrators should read those entries regularly
+  (Administration › Audit trail).
+
+  It still waits for a second person who holds `admin.grants.approve`:
+  - when someone who does not hold it gives the access, having `admin.users.manage` or `admin.roles.manage` only
+    (`identity.user_grant`, `identity.role_grant`, `identity.role_activation`);
+  - when an administrator gives it to themselves: to their own account, or to a role they hold, so a hospital
+    administrator who widens the HospitalAdmin role waits for the Super Administrator.
+
+  - **What waits is given when an administrator saves it.** The user or role page shows what waits as given. When an
+    administrator who gives access alone saves the page, the person who asked included, it is given, and the request
+    leaves the queue as withdrawn, saying who gave it (`approval.overtaken`); the one who asked is told. Requests that
+    waited before this rule are closed the same way, or approved, or lapse after seven days: none is given by itself.
+
+  What narrows access applies at once: roles, facilities or permissions taken away, a user deactivated, a role deleted, a role
+  turned off (`role.deactivated`, by a holder of `admin.roles.manage`: the Super Administrator and, by default,
+  hospital administrators).
+  - **A grant that waits, waits only for someone who can approve it.** Nobody approves a change to their own account or a permission
     added to a role they hold, so those people are not waited for: when the only other approvers are the account a grant
     changes, or hold the role it changes, the grant is refused at once (`access.approvers_conflicted`), never given alone
     and never a break-glass. Before, it waited seven days for nobody. Each request names who may approve it, the most
@@ -407,23 +427,23 @@ and grants nothing.
     that hold it) still applies. The Super Administrator and Patient roles are never off, and nobody turns off a role they
     hold ([ROLES.md](ROLES.md)).
   - **All facilities is a grant of its own** (`User.AllFacilities`). A user works in every facility, those added later
-    included, only when given all facilities, which waits for a second person like any widening; an empty list of
-    facilities is none. Taking every facility away applies at once, and the user then cannot sign in (403
+    included, only when given all facilities, which is access given like any widening; an empty list of facilities is
+    none. Taking every facility away applies at once, and the user then cannot sign in (403
     `auth.no_facility`): a session without a facility is not limited to one. Taking all facilities back to some keeps
     those, at once. Before, an empty list meant every facility, so removing a user's last facility gave them all of
     them with nobody's approval; the upgrade gives all facilities to the users whose list was empty, so nobody loses
     access then (migration `UserAllFacilities`).
-  - Only someone who holds an administrative permission approves a grant of it, as only they may give it.
+  - Only someone who holds an administrative permission gives it, alone or by approving a grant of it.
   - Nobody approves their own request (`approval.self`), nor access given to themselves (`access.self_grant`): roles or
     facilities given to their own account, or permissions added to or the turning back on of a role they hold. A grant to
     yourself, your own account or a role you hold, waits for someone else, and is refused when nobody else may approve it.
   - The approver gives what was asked, if it may still be given: the user still active (unless the grant reactivates
     them), the roles and facilities still there, and the approver allowed to manage the user and to give those roles.
   - The user and role pages show a grant that waits, with a link to its request; the one who asked can withdraw it there.
-  - A hospital setting up has one person who may approve grants: until it has had two, grants are given at once and
-    audited as `access.granted_alone`. From the first time it has two (`access.two_approvers` in the audit trail, never
-    undone), a grant nobody else may approve is refused (`access.no_second_approver`). The exception is a Super
-    Administrator's, given at once as a break-glass: audited as critical, and System health is critical for a day after.
+  - A hospital setting up has one person who may approve grants: until it has had two, what needs a second person is
+    done at once and audited as `access.granted_alone`. From the first time it has two (`access.two_approvers` in the
+    audit trail, never undone), what nobody else may approve is refused (`access.no_second_approver`). The exception is a
+    Super Administrator's, done at once as a break-glass: audited as critical, and System health is critical for a day after.
     A live server with fewer than two people who may approve grants says so (`access.one_approver`).
 - **Nobody takes over a colleague's account alone** (MAKER-CHECKER.md, slice 4; `AccountApprovals`). One holder of
   `admin.users.manage` could change a nurse's e-mail address, reset her password and two-step verification, and sign in
@@ -436,13 +456,14 @@ and grants nothing.
     are told. A user's own contact details, saved from Administration › Users (there is no self-service screen), change
     at once, and the old ones are told too;
   - linking or re-linking an account to a practitioner waits (`identity.practitioner_link`), the new account's link
-    included; taking a link away applies at once. The approver reads the practitioner linked now and the one asked, by
+    included unless an administrator who gives access alone makes the account; taking a link away applies at once. The approver reads the practitioner linked now and the one asked, by
     name, code, kind and registration, and any other account linked to it;
   - a linked practitioner's registration number, HPR ID or signature image waits (`masters.practitioner_identity`,
     masters.md); a practitioner with no account is edited at once.
 
   The checker holds `admin.grants.approve` (hospital administrators by default, and the Super Administrator) and, for
-  an account with administrative permissions, all of them. Whether a change waits is decided as for access given: a
+  an account with administrative permissions, all of them. Unlike access given, a change to an existing account waits
+  whoever makes it (`GrantApprovals.Decide`): a
   hospital that has never had two people who may approve makes it at once, audited as `access.granted_alone`; once it
   has had two, a change nobody else may approve is refused, but for a Super Administrator's break-glass. A change to
   one's own account waits for someone else, and nobody approves a change to their own account (`approval.own_account`).
@@ -693,7 +714,8 @@ and grants nothing.
     is accepted only on the patient's policy or membership, in date and verified with the payer by someone other than
     whoever recorded its terms or last changed them (`PayerChoice`; `insurance.policy_self_verify`). Changing what a
     verification vouches for withdraws it (billing.md, A third party pays only on a second person's word);
-  - access given to a user or a role (see "Access is given by two people" above): one administrator asks, another who
+  - access given to a user or a role by someone who does not hold `admin.grants.approve`, or by an administrator to
+    themselves (see "An administrator gives access alone, except to themselves" above): they ask, and someone else who
     holds `admin.grants.approve`, and any administrative permission it gives, approves;
   - changes that would let one administrator take over an account (see "Nobody takes over a colleague's account alone"
     above): a temporary password for an account with nowhere to send it (`identity.password_reset`, sent to the
@@ -1462,6 +1484,7 @@ and grants nothing.
     number masked, including a number a merge of duplicate records links to the surviving one.
 - Only what is needed is stored:
   - **Aadhaar**: the last 4 digits plus a keyed blind index, used for duplicate detection. The full number is never stored.
+    The people recorded at medical camps are kept the same way, and there both are left out of the audit trail.
     Checking a patient's identity with their Aadhaar fingerprint (INT-BIO) keeps the outcome, the last 4 digits and
     UIDAI's references, never the number or the fingerprint: a certified reader encrypts each capture for UIDAI before
     it leaves the device, HC360 Desktop and the server pass it on without logging it, and the request is signed with

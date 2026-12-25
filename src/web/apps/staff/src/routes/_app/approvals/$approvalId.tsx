@@ -214,7 +214,7 @@ function ApprovalPage() {
             <Detail label={r.isExpired ? 'Expired' : 'Waits until'}>{formatDateTime(r.expiresAt)}</Detail>
           )}
           {r.decidedAt && (
-            <Detail label={r.status === 'Withdrawn' ? 'Withdrawn' : 'Decided by'}>
+            <Detail label={r.status !== 'Withdrawn' ? 'Decided by' : r.outcome ? 'Closed by' : 'Withdrawn'}>
               {`${r.decidedByName ?? '—'} · ${formatDateTime(r.decidedAt)}`}
             </Detail>
           )}
@@ -222,6 +222,8 @@ function ApprovalPage() {
             <Detail label={r.status === 'Rejected' ? 'Why rejected' : 'Note'}>{r.decisionNote}</Detail>
           )}
           {r.status === 'Approved' && r.outcome && <Detail label="Made">{r.outcome}</Detail>}
+          {/* An administrator who gives access alone gave it while it waited. */}
+          {r.status === 'Withdrawn' && r.outcome && <Detail label="Closed because">{r.outcome}</Detail>}
         </DetailGrid>
       </Section>
       {decision && <ApprovalDecisionDialog request={r} decision={decision} onClose={() => setDecision(null)} />}

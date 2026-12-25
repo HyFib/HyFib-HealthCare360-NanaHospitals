@@ -20,8 +20,8 @@ public sealed record EnrollmentCodeRequestDto(Guid ApprovalId, DeviceKind Kind, 
 /// <summary>
 /// Administration works only on an enrolled workstation or tablet (SRS SEC-08), so whoever enrols one decides where the
 /// hospital can be administered from. Once one is enrolled, a code for another waits for a second administrator who holds
-/// <see cref="PlatformPermissions.GrantsApprove"/> (MAKER-CHECKER.md, slice 4), decided as access given is
-/// (<see cref="GrantApprovals.DecideAsync"/>). The first enrolment, at installation, and codes for kiosks, queue displays and
+/// <see cref="PlatformPermissions.GrantsApprove"/> (MAKER-CHECKER.md, slice 4), as
+/// <see cref="GrantApprovals.DecideAsync"/> decides. The first enrolment, at installation, and codes for kiosks, queue displays and
 /// lab agents, which administer nothing, are made at once as before.
 /// <para>
 /// Approved, the code is made for the administrator who asked, who is at the computer: it works once and expires the asked
