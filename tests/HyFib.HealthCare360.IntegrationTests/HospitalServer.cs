@@ -153,6 +153,13 @@ public sealed class HospitalServer : IAsyncLifetime
     private const string SystemAdministrationRole = "IT system administration";
 
     /// <summary>
+    /// The role of an administrator of a test's own who looks after the encryption keys (<see cref="CreateStaffAccountAsync"/>).
+    /// A password given again is limited per user (ClusterRateLimits.Reauthenticate), so a test that gives it many times
+    /// and signs in as <see cref="Users.Admin"/> takes from what the tests around it may still give in that minute.
+    /// </summary>
+    public const string EncryptionKeysRole = "IT encryption keys";
+
+    /// <summary>
     /// The months of the audit events the server holds from before anything else (<see cref="PlantOldAuditMonthsAsync"/>):
     /// the start of the chain, which AuditRetentionTests purges once the audit trail is kept 8 years.
     /// </summary>
@@ -748,7 +755,7 @@ public sealed class HospitalServer : IAsyncLifetime
     {
         // Only someone who holds admin.system.manage gives it: the Super Administrator, for the tests' role that holds it (and
         // for the tests' other roles, which they make too).
-        var admin = await SignInAsync(role is SystemAdministrationRole or MtpRole or AccessClerkRole ? Users.Admin : Users.HospitalAdmin);
+        var admin = await SignInAsync(role is SystemAdministrationRole or EncryptionKeysRole or MtpRole or AccessClerkRole ? Users.Admin : Users.HospitalAdmin);
         var roles = await admin.GetAsync<List<RoleListItem>>("/api/v1/admin/roles");
         var roleId = roles.SingleOrDefault(r => r.Name == role)?.Id
                      ?? (await CreateRoleAsync(admin, role switch
@@ -757,6 +764,8 @@ public sealed class HospitalServer : IAsyncLifetime
                              ["mtp.read", "mtp.certify", "mtp.register", "patients.sensitive.mtp"], Version: null),
                          AccessClerkRole => new SaveRoleRequest(role, "Manage users and roles, and approve no grants (tests)",
                              [PlatformPermissions.UsersRead, PlatformPermissions.UsersManage, PlatformPermissions.RolesManage, PlatformPermissions.AuditRead], Version: null),
+                         EncryptionKeysRole => new SaveRoleRequest(role, "Rotate and retire encryption keys (tests)",
+                             [PlatformPermissions.SystemRead, PlatformPermissions.SystemManage], Version: null),
                          _ => new SaveRoleRequest(role, "Asks for and approves what two super administrators decide (tests)",
                              [PlatformPermissions.SystemManage], Version: null),
                      })).Id;
