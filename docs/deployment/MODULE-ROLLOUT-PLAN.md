@@ -212,7 +212,7 @@ in an emergency.
 
 ## 4. Releases: one package, a regular train
 
-- **Version numbers** are `MAJOR.MINOR.PATCH`. The build is 1.0.0, and a tag `v1.2.3` makes the release
+- **Version numbers** are `MAJOR.MINOR.PATCH`. The build is 1.0.1, and a tag `v1.2.3` makes the release
   (`release.yml`). That stays.
 - **Every release is the whole product.** Its notes carry one table: for each switch, whether the release changed
   it; the database changes; and whether workstations need their installer run again.
