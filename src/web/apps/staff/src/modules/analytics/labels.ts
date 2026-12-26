@@ -46,6 +46,13 @@ export const KPI_READERS: readonly string[] = [
   ANALYTICS_PERMISSIONS.financeRead,
 ];
 
+/** Who opens and downloads the stock reports (the server's Audience.Stock): the pharmacy, MIS and accounts. */
+export const STOCK_REPORT_READERS: readonly string[] = [
+  ANALYTICS_PERMISSIONS.pharmacyRead,
+  ANALYTICS_PERMISSIONS.misRead,
+  ANALYTICS_PERMISSIONS.financeRead,
+];
+
 export const CATEGORY_ORDER: readonly ReportCategory[] = [
   'OutPatient',
   'InPatient',

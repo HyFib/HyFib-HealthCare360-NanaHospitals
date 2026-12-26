@@ -249,6 +249,12 @@ public static class ReportKeys
     public const string Outcome = "outcome";
     public const string VisitType = "visitType";
 
+    /// <summary>Which of a report's rows to list, such as leaving out what has already expired.</summary>
+    public const string Show = "show";
+
+    /// <summary>A kind of store, when no single store is chosen (<see cref="Store"/>).</summary>
+    public const string StoreType = "storeType";
+
     /// <summary>Consolidated report across every facility (only for users allowed to see all of them).</summary>
     public const string AllFacilities = "all";
 }
