@@ -48,6 +48,18 @@ export function periodRange(period: PeriodKey, today: string): { from: string; t
   }
 }
 
+const monthFmt = new Intl.DateTimeFormat('en-IN', { month: 'long', year: 'numeric', timeZone: 'UTC' });
+
+/** The months of the monthly report, the running one first: their first day and their name ("December 2026"). */
+export function recentMonths(today: string, count = 24): { value: string; label: string }[] {
+  const [y, m] = parts(today);
+  return Array.from({ length: count }, (_, i) => {
+    const value = firstOfMonth(y, m - i);
+    const name = monthFmt.format(Date.parse(`${value}T00:00:00Z`));
+    return { value, label: i === 0 ? `${name} (so far)` : name };
+  });
+}
+
 function parts(iso: string): [number, number, number] {
   const [y = 1970, m = 1, d = 1] = iso.split('-').map(Number);
   return [y, m, d];

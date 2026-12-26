@@ -26,7 +26,9 @@ that only this layer may read (see *Patient journeys*). Its screens are the fron
 | `analytics.dashboards.manage` | HospitalAdmin, MisAnalyst | Create, change, copy and delete dashboards |
 | `analytics.schedules.manage` | HospitalAdmin, MisAnalyst | Scheduled report e-mails and their delivery files, and BI extracts |
 | `analytics.kpi_targets.manage` | HospitalAdmin | Each KPI's target, amber and red thresholds and owner role for the signed-in facility |
-| `analytics.executive.remote` | none: given by name | Sign in to the executive dashboard outside the hospital, on top of a permission above that gives its figures. A platform permission (`PlatformPermissions.ExecutiveDashboard`), as sign-in goes by it |
+| `analytics.executive.remote` | none: given by name | Sign in to the executive dashboard outside the hospital, which shows nothing without one of the next two. A platform permission (`PlatformPermissions.ExecutiveDashboard`), as sign-in goes by it |
+| `analytics.executive.reports` | none: given by name | On that dashboard: the headline figures, and the reports, on top of the permissions above that open them at the hospital |
+| `analytics.executive.monthly` | none: given by name | On that dashboard: the monthly report of out-patients, in-patients and discharges. Alone, nothing else there |
 
 Every read endpoint needs *any* of the three read permissions; each report then checks its own audience:
 
@@ -287,28 +289,58 @@ dashboard's tooltips and the catalogue cannot differ. Targets are set per facili
 
 ## The executive dashboard outside the hospital
 
-The same KPIs, to read only, for the hospital's leaders on their own phones and computers: a small web app
+The same KPIs and reports, to read only, for the hospital's leaders on their own phones and computers: a small web app
 (`src/web/apps/executive`, `@hc360/executive`) the server serves at `/executive/` on an address of its own, port 7363 on
 the server machine alone, for Cloudflare Tunnel or Tailscale to publish. Off by default. Setting it up is in
 DEPLOYMENT.md section 6, what guards it in SECURITY.md ("Separate addresses", "Sign-in pathways"), and why it is built so
-in ADR-017.
+in ADR-017 and ADR-018.
 
-| Method | Path | Answers |
-|---|---|---|
-| GET | `/api/v1/executive/kpis?from&to&facilityId` | The `KpiSet` of `GET /kpis` above, by the same rules: revenue and collections to a finance reader only, `facilityId=all` only to someone who may see every facility |
-| GET | `/api/v1/executive/facilities` | `ExecutiveFacilitiesDto {facilities: LookupItem[], allFacilities, currentFacilityId}`: the facilities the person may choose, whether all together is one of them, and the one they signed in to |
+Every endpoint needs `analytics.executive.remote`, and:
 
-Both need `analytics.executive.remote` **and** a permission that gives the figures (`AnalyticsPermissions.KpiRead`), and
-answer on that address alone; the rest of this module's API does not answer there. They are off with the *MIS and
-analytics* switch, as the module is (`Features/Executive/ExecutiveEndpoints.cs`).
+| Method | Path | Needs | Answers |
+|---|---|---|---|
+| GET | `/api/v1/executive/access` | | `ExecutiveAccess {reports, monthly}`: what the account was given there |
+| GET | `/api/v1/executive/kpis?from&to&facilityId` | `executive.reports`, and a reader of the figures (`AnalyticsPermissions.KpiRead`) | The `KpiSet` of `GET /kpis` above, by the same rules: revenue and collections to a finance reader only, `facilityId=all` only to someone who may see every facility |
+| GET | `/api/v1/executive/reports` | `executive.reports`, and any read permission | `ExecutiveCatalogueDto {reports, periods, canConsolidate}`: the reports the person may open at the hospital and that are shown outside it, with their filters |
+| GET | `/api/v1/executive/reports/{id}/run?page&pageSize&sort&desc&…` | the same, and the report's own audience | A page of the report, its filters in the query string as in `GET /reports/{id}/run`. 404 for one that stays at the hospital |
+| GET | `/api/v1/executive/monthly?month&facilityId&departmentId` | `executive.monthly`, or `executive.reports` with `mis.read` or `clinical.read` | `MonthlyReportDto`, below; `month` is any day of it, this month when left out |
+| GET | `/api/v1/executive/facilities` | either of the two | `ExecutiveFacilitiesDto {facilities, allFacilities, currentFacilityId}`: the facilities the person may choose, whether all together is one of them, and the one they signed in to |
+| GET | `/api/v1/executive/lookups/{kind}?search&facilityId` | either; for `executive.monthly` alone, `departments` only | The choices of a filter, as `GET /lookups/{kind}` |
 
-The app has one screen: a period (today to this financial year) and a facility, a card per KPI with its change and
-target in words, and the chosen KPI's daily trend, as a chart and as a table. It reads the figures again every five
-minutes and keeps nothing on the device. The words and numbers come from `@hc360/core` (`format/kpi.ts`), which the
-staff app's dashboard uses too, and its periods mean the same dates there, so both show the same. Left unused for the
-session's idle limit, which the server gives with the session, the page signs out and drops the figures, on waking if
-the device slept meanwhile; reading them again by itself is no use of it. Once Cloudflare Access's sign-in has run out,
-it says so and offers *Open again*.
+They answer on that address alone; the rest of this module's API does not answer there, exports and schedules included.
+They are off with the *MIS and analytics* switch, as the module is (`Features/Executive/ExecutiveEndpoints.cs`).
+
+**What an account sees is read by name** (`ExecutiveAccess`): someone given `executive.monthly` and not
+`executive.reports` sees the monthly report and nothing else there, whatever their other roles open at the hospital, a
+Super Admin's included. `executive.reports` never opens a report the person could not open at the hospital.
+
+**No patient leaves the hospital there** (`ExecutiveReports`):
+- the five reports that list patients (adverse discharges, critical values, the OT register, the Schedule H register and
+  patient-wise sales) are not in its catalogue and answer 404;
+- neither is *Claims: deductions*, whose rows are the insurers' reasons as staff typed them;
+- a column of typed words (`ReportColumn.IsNote`: a reason, a remark) is taken out of the report, its rows and its
+  totals. **A new report column that holds what someone typed is made with `C.Note`**; a unit test looks for reasons and
+  remarks that are not;
+- a row leads only to a report that opens there: discharge outcomes no longer lead to the list of patients.
+
+**The monthly report** (`MonthlyReportService`) puts a calendar month together from the catalogue's own reports, so its
+figures are the ones they show at the hospital for the same dates: OP visits, admissions, discharges and average length of
+stay against the month before, with their days; then *Out-patients* (`op-census`, by department, every kind of visit),
+*In-patients* (`ip-admissions-discharges`, by day), *Discharges* (`discharge-outcomes`) and *Length of stay* (`alos`). A
+month still running ends today and is compared with the same days of the month before. No money and no patient is in it.
+The reports run through `ReportRunner.RunPartAsync`, which leaves the reports' own permissions to the caller, keeps to the
+person's facilities, and refuses a report that lists patients.
+
+The app shows the parts the account was given: *Key figures*, *Reports* and *Monthly report*, or the monthly report by
+itself. The key figures take a period (today to this financial year) and a facility: a card per KPI with its change and
+target in words, and the chosen KPI's daily trend, as a chart and as a table, read again every five minutes. Reports are
+searched and chosen by kind, and each has the filters it has at the hospital (`ReportParameterForm`, `ReportTable` and
+`SummaryFigures` in `@hc360/ui`, which the staff app uses too), with a chart of one measure at a time. What is open is kept
+in the address after the `#`, so a phone's Back button closes a report. Nothing is kept on the device. The words and
+numbers come from `@hc360/core` (`format/kpi.ts`, `format/report.ts`), and the periods mean the same dates as in the staff
+app, so both show the same. Left unused for the session's idle limit, which the server gives with the session, the page
+signs out and drops the figures, on waking if the device slept meanwhile; reading them again by itself is no use of it.
+Once Cloudflare Access's sign-in has run out, it says so and offers *Open again*.
 
 ## KPI targets (BI-01)
 
@@ -623,8 +655,9 @@ checks each report's figures through the API, and sets a target, reads it on the
 Web: `format.test.ts`, `params.test.ts`, `charts.test.ts`, `schedule-form.test.ts`, `targets.test.ts` and the screen
 test `kpiTargets.test.tsx` (with the accessibility check) in the module folder; `format/kpi.test.ts` in `@hc360/core`
 for the KPIs' words and numbers, which both dashboards show.
-The executive dashboard outside the hospital: `ExecutiveDashboardTests` in the integration tests (who may sign in and
-what each may read, what the address serves, sessions and tokens kept to their own address, the end of a session that
+The executive dashboard outside the hospital: `ExecutiveReportsTests` here (what each permission shows, and what stays at
+the hospital); `ExecutiveDashboardTests` in the integration tests (who may sign in and what each may read, every report it
+shows, the monthly report against the hospital's own, what the address serves, sessions and tokens kept to their own address, the end of a session that
 nobody uses or whose account lost the dashboard, Cloudflare Access's token), `CloudflareAccessTests`,
 `ListenerPathsTests` and `SignInPolicyTests` in the platform's, `ExecutiveAddressTests` in the architecture tests, the
 app's own unit tests and its checks in a browser (`apps/executive/a11y`), and
