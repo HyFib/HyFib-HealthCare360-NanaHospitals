@@ -29,8 +29,9 @@ public enum GuardianRelation
 
 /// <summary>
 /// Master patient record, identified by a UHID shared across all facilities of the hospital group.
-/// ABHA is stored encrypted with a blind index; for Aadhaar only the last four digits and a blind index
-/// (for duplicate detection) are kept — the full number is never stored.
+/// ABHA and Aadhaar are stored encrypted, each with a blind index for search and duplicate detection. Staff see the last
+/// four digits of the Aadhaar number; opening it in full takes a permission and a reason, and is recorded
+/// (<see cref="AadhaarOpening"/>).
 /// </summary>
 public sealed class Patient : AuditableEntity
 {
@@ -95,10 +96,23 @@ public sealed class Patient : AuditableEntity
 
     /// <summary>ABHA address (<c>name@abdm</c>, or <c>@sbx</c> on the sandbox), lower case.</summary>
     public string? AbhaAddress { get; set; }
+
+    /// <summary>The last four digits of the Aadhaar number, all that is shown of it.</summary>
     public string? AadhaarLast4 { get; set; }
 
+    /// <summary>
+    /// The Aadhaar number, encrypted. Null with a number on record (<see cref="AadhaarIndex"/>) when it was linked before HC360
+    /// kept the number in full, or by a fingerprint check: entering it again adds it.
+    /// </summary>
+    [SensitiveData]
+    public string? AadhaarCipher { get; set; }
+
+    /// <summary>Blind index of the Aadhaar number, for search and duplicate checks.</summary>
     [SensitiveData]
     public string? AadhaarIndex { get; set; }
+
+    /// <summary>When the desk recorded that the patient, told why it is asked for and that it is their choice, agreed to give the number.</summary>
+    public DateTimeOffset? AadhaarConsentAt { get; set; }
 
     public Guid? PhotoFileId { get; set; }
     public Guid RegisteredFacilityId { get; set; }
@@ -171,6 +185,20 @@ public sealed class Patient : AuditableEntity
         {
             Raise(new PatientDeceased(Id, at));
         }
+    }
+
+    /// <summary>Keeps the Aadhaar number the patient gave, agreeing to it at <paramref name="consentAt"/>.</summary>
+    public void KeepAadhaar(KeptAadhaar number, DateTimeOffset consentAt)
+    {
+        ArgumentNullException.ThrowIfNull(number);
+        (AadhaarCipher, AadhaarLast4, AadhaarIndex, AadhaarConsentAt) = (number.Cipher, number.Last4, number.Index, consentAt);
+    }
+
+    /// <summary>Takes the Aadhaar number off the record, with the consent it was kept on.</summary>
+    public void RemoveAadhaar()
+    {
+        AadhaarCipher = AadhaarLast4 = AadhaarIndex = null;
+        AadhaarConsentAt = null;
     }
 
     public static string ComposeFullName(string firstName, string? middleName, string? lastName) =>

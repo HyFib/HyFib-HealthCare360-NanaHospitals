@@ -29,8 +29,13 @@ internal static class MergeCarryOver
             (kept.AbhaNumberCipher, kept.AbhaNumberIndex, kept.AbhaNumberMasked) = (duplicate.AbhaNumberCipher, duplicate.AbhaNumberIndex, duplicate.AbhaNumberMasked);
         }
 
-        kept.AadhaarLast4 ??= duplicate.AadhaarLast4;
-        kept.AadhaarIndex ??= duplicate.AadhaarIndex;
+        // The Aadhaar number moves whole: the full number is then kept once, on the record kept.
+        if (kept.AadhaarIndex is null && duplicate.AadhaarIndex is not null)
+        {
+            (kept.AadhaarLast4, kept.AadhaarCipher, kept.AadhaarIndex, kept.AadhaarConsentAt) =
+                (duplicate.AadhaarLast4, duplicate.AadhaarCipher, duplicate.AadhaarIndex, duplicate.AadhaarConsentAt);
+            duplicate.AadhaarCipher = null;
+        }
 
         var death = duplicate.IsDeceased && !kept.IsDeceased;
         if (death)

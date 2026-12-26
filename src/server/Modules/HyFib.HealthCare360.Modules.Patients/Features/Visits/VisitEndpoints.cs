@@ -120,11 +120,11 @@ internal static class VisitEndpoints
         // A visit list shows names, UHIDs and ages: who listed or searched visits, and whom they were shown, is PHI access,
         // as a patient search is (A-1).
         await audit.WriteAsync(new AuditEntry(AuditCategories.PhiAccess, "visit.searched",
-            page.SearchTerm is null ? "Listed visits" : $"Searched visits for \"{page.SearchTerm}\"")
+            page.SearchTerm is null ? "Listed visits" : $"Searched visits for \"{AadhaarCustody.AuditedTerm(page.SearchTerm)}\"")
         {
             Details = new
             {
-                term = page.SearchTerm,
+                term = AadhaarCustody.AuditedTerm(page.SearchTerm),
                 from = first,
                 to = last,
                 type,
