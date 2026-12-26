@@ -100,6 +100,8 @@ export interface SaveEnquiryRequest {
   version: number | null;
 }
 
+/** Whom the person came for: a patient (or a general visitor), the management, or repair work in the hospital. */
+export type VisitorKind = 'Patient' | 'Management' | 'Repair';
 export type VisitorPassStatus = 'Active' | 'CheckedOut' | 'Expired' | 'Revoked';
 
 export interface VisitorPassDto {
@@ -120,6 +122,13 @@ export interface VisitorPassDto {
   validUntil: string;
   status: VisitorPassStatus;
   checkedOutAt: string | null;
+  kind: VisitorKind;
+  organisation: string | null;
+  personToMeet: string | null;
+  /** Repair work only, recorded when the person leaves. */
+  workDone: string | null;
+  workFinished: boolean | null;
+  issuedBy: string | null;
 }
 
 export interface IssueVisitorPassRequest {
@@ -133,6 +142,30 @@ export interface IssueVisitorPassRequest {
   location: string | null;
   isAttendant: boolean;
   validHours: number;
+}
+
+/** Someone who came to meet the management, or for repair work (then `purpose` is what needs repair). */
+export interface RecordHospitalVisitRequest {
+  kind: Exclude<VisitorKind, 'Patient'>;
+  visitorName: string;
+  organisation: string | null;
+  phone: string | null;
+  personToMeet: string | null;
+  purpose: string | null;
+  location: string | null;
+  idProofType: string | null;
+  idProofNumber: string | null;
+  validHours: number;
+}
+
+export interface VisitorPassFilters {
+  activeOnly: boolean;
+  kind?: VisitorKind;
+  /** Hospital dates (yyyy-MM-dd) of when the person came in. */
+  from?: string;
+  to?: string;
+  search?: string;
+  page: number;
 }
 
 export interface VisitFilters {
@@ -189,16 +222,23 @@ export const frontOfficeQueries = {
         }),
       placeholderData: keepPreviousData,
     }),
-  visitorPasses: (activeOnly: boolean, page: number, search?: string) =>
+  visitorPasses: (filters: VisitorPassFilters) =>
     queryOptions({
-      queryKey: ['front-office', 'visitor-passes', activeOnly, page, search ?? ''],
+      queryKey: ['front-office', 'visitor-passes', filters],
       queryFn: ({ signal }) =>
         api.get<PagedResult<VisitorPassDto>>('/api/v1/front-office/visitor-passes', {
-          query: { activeOnly, page, pageSize: 25, search },
+          query: { ...filters, pageSize: 25 },
           signal,
         }),
       placeholderData: keepPreviousData,
     }),
+};
+
+export const hospitalVisitApi = {
+  record: (body: RecordHospitalVisitRequest) =>
+    api.post<{ id: string; passNumber: string; validUntil: string }>('/api/v1/front-office/hospital-visits', body),
+  repairDone: (id: string, body: { workDone: string; finished: boolean }) =>
+    api.post<void>(`/api/v1/front-office/hospital-visits/${id}/repair-done`, body),
 };
 
 export const queueApi = {

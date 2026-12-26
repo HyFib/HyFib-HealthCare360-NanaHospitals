@@ -14,7 +14,14 @@ import {
   Switch,
   Text,
 } from '@fluentui/react-components';
-import { AddRegular, DoorArrowRightRegular, PrintRegular, ProhibitedRegular } from '@fluentui/react-icons';
+import {
+  AddRegular,
+  DoorArrowRightRegular,
+  InfoRegular,
+  PrintRegular,
+  ProhibitedRegular,
+  WrenchRegular,
+} from '@fluentui/react-icons';
 import {
   escapeHtml,
   formatDateTime,
@@ -23,6 +30,7 @@ import {
   printDocument,
   printHtml,
   templateFor,
+  todayIso,
   useDebouncedValue,
   type Letterhead,
 } from '@hc360/core';
@@ -46,7 +54,18 @@ import { createFileRoute } from '@tanstack/react-router';
 import { useState } from 'react';
 import { api } from '@/lib/api';
 import { useLetterhead } from '@/lib/letterhead';
-import { frontOfficeQueries, type IssueVisitorPassRequest, type VisitorPassDto } from '@/modules/front-office/api';
+import {
+  frontOfficeQueries,
+  type IssueVisitorPassRequest,
+  type VisitorKind,
+  type VisitorPassDto,
+} from '@/modules/front-office/api';
+import {
+  HospitalVisitDetailsDialog,
+  RecordHospitalVisitDialog,
+  RepairDoneDialog,
+} from '@/modules/front-office/HospitalVisitDialogs';
+import { canRecordRepair, passKindLabel, VISITOR_KINDS } from '@/modules/front-office/hospitalVisits';
 import { PatientPicker, type PickedPatient } from '@/modules/patients/PatientPicker';
 
 export const Route = createFileRoute('/_app/front-office/visitors')({
@@ -55,16 +74,26 @@ export const Route = createFileRoute('/_app/front-office/visitors')({
 
 const ID_PROOFS = ['Aadhaar', 'Driving licence', 'Voter ID', 'PAN card', 'Passport', 'Employee ID', 'Other'];
 
+const PASS_TITLES: Record<VisitorKind, string> = {
+  Patient: 'VISITOR PASS',
+  Management: 'MANAGEMENT VISITOR',
+  Repair: 'REPAIR WORK',
+};
+
 async function printPass(pass: VisitorPassDto, letterhead: Letterhead) {
   const barcode = await barcodeSvg(pass.passNumber, 'code128', { height: 8 });
   const template = templateFor(letterhead, 'other');
+  const line = (label: string, value: string | null) => (value ? `<div>${label}: ${escapeHtml(value)}</div>` : '');
   const body = `
     <div class="pass">
       ${letterheadHtml(letterhead, template, { compact: true })}
-      <div class="title">${pass.isAttendant ? 'ATTENDANT PASS' : 'VISITOR PASS'}</div>
+      <div class="title">${pass.isAttendant ? 'ATTENDANT PASS' : PASS_TITLES[pass.kind]}</div>
       <div class="name">${escapeHtml(pass.visitorName)}</div>
-      ${pass.patientName ? `<div>Visiting: ${escapeHtml(pass.patientName)}</div>` : ''}
-      ${pass.location ? `<div>Ward / bed: ${escapeHtml(pass.location)}</div>` : ''}
+      ${line('Visiting', pass.patientName)}
+      ${line('From', pass.organisation)}
+      ${pass.kind === 'Management' ? line('To meet', pass.personToMeet) : ''}
+      ${pass.kind === 'Repair' ? line('Work', pass.purpose) : ''}
+      ${line(pass.kind === 'Patient' ? 'Ward / bed' : 'Place', pass.location)}
       <div class="barcode">${barcode}</div>
       <div class="number">${escapeHtml(pass.passNumber)}</div>
       <div class="valid">Valid until ${escapeHtml(formatDateTime(pass.validUntil))}</div>
@@ -87,12 +116,29 @@ function VisitorPassesPage() {
   const queryClient = useQueryClient();
   const letterhead = useLetterhead();
   const [activeOnly, setActiveOnly] = useState(true);
+  const [kind, setKind] = useState<VisitorKind | ''>('');
+  const [from, setFrom] = useState('');
+  const [to, setTo] = useState('');
   const [page, setPage] = useState(1);
   const [term, setTerm] = useState('');
   const search = useDebouncedValue(term.trim(), 300);
   const [issuing, setIssuing] = useState(false);
+  const [recording, setRecording] = useState(false);
   const [revoking, setRevoking] = useState<VisitorPassDto | null>(null);
-  const passes = useQuery(frontOfficeQueries.visitorPasses(activeOnly, page, search || undefined));
+  const [repairing, setRepairing] = useState<VisitorPassDto | null>(null);
+  const [details, setDetails] = useState<VisitorPassDto | null>(null);
+  const passes = useQuery(
+    frontOfficeQueries.visitorPasses({
+      activeOnly,
+      kind: kind || undefined,
+      // The days are for looking back, so the fields show, and count, only with the closed passes.
+      from: activeOnly ? undefined : from || undefined,
+      to: activeOnly ? undefined : to || undefined,
+      search: search || undefined,
+      page,
+    }),
+  );
+  const today = todayIso();
 
   const close = useMutation({
     mutationFn: ({ pass, action }: { pass: VisitorPassDto; action: 'checkout' | 'revoke' }) =>
@@ -112,11 +158,16 @@ function VisitorPassesPage() {
     <Page>
       <PageHeader
         title="Visitor and attendant passes"
-        subtitle="Controls who can enter the wards. Passes expire on their own."
+        subtitle="Who is let in: patients' visitors, people who come to meet the management, and repair work."
         actions={
-          <Button appearance="primary" icon={<AddRegular />} onClick={() => setIssuing(true)}>
-            Issue pass
-          </Button>
+          <>
+            <Button icon={<WrenchRegular />} onClick={() => setRecording(true)}>
+              Management or repair visit
+            </Button>
+            <Button appearance="primary" icon={<AddRegular />} onClick={() => setIssuing(true)}>
+              Issue pass
+            </Button>
+          </>
         }
       />
       <Section flush>
@@ -129,6 +180,49 @@ function VisitorPassesPage() {
                 placeholder="Pass number, visitor or patient"
               />
             </Field>
+            <Field label="Kind">
+              <Select
+                value={kind}
+                onChange={(_, d) => {
+                  setKind(d.value as VisitorKind | '');
+                  setPage(1);
+                }}
+              >
+                <option value="">All</option>
+                {VISITOR_KINDS.map((k) => (
+                  <option key={k.value} value={k.value}>
+                    {k.label}
+                  </option>
+                ))}
+              </Select>
+            </Field>
+            {!activeOnly && (
+              <>
+                <Field label="Came in from">
+                  <Input
+                    type="date"
+                    value={from}
+                    max={to || today}
+                    onChange={(_, d) => {
+                      setFrom(d.value);
+                      setPage(1);
+                    }}
+                  />
+                </Field>
+                <Field label="Came in until">
+                  <Input
+                    type="date"
+                    value={to}
+                    min={from || undefined}
+                    max={today}
+                    onChange={(_, d) => {
+                      setTo(d.value);
+                      setPage(1);
+                    }}
+                  />
+                </Field>
+              </>
+            )}
             <Switch
               checked={activeOnly}
               onChange={(_, d) => {
@@ -157,18 +251,23 @@ function VisitorPassesPage() {
               render: (p) => (
                 <span>
                   <Text weight="semibold">{p.visitorName}</Text>
-                  <Caption1 block>{p.isAttendant ? 'Attendant' : 'Visitor'}</Caption1>
+                  <Caption1 block>
+                    {passKindLabel(p)}
+                    {p.organisation && `, ${p.organisation}`}
+                  </Caption1>
                 </span>
               ),
             },
             {
               key: 'patient',
-              header: 'Patient, ward / bed',
+              header: 'Visiting, place',
               // Read whole, with the UHID never cut (PC re-check, 19 Dec 2026).
               wrap: true,
               priority: 'low',
               render: (p) =>
-                p.patientName ? (
+                p.kind !== 'Patient' ? (
+                  <HospitalVisitCell pass={p} />
+                ) : p.patientName ? (
                   <span>
                     {p.patientName} (<WholeText>{p.patientUhid}</WholeText>)
                     {p.location && <Caption1 block>{p.location}</Caption1>}
@@ -196,15 +295,31 @@ function VisitorPassesPage() {
                 aria-label="Print pass"
                 onClick={() => print(p)}
               />
+              {p.kind !== 'Patient' && (
+                <Button
+                  size="small"
+                  appearance="subtle"
+                  icon={<InfoRegular />}
+                  aria-label="Visit details"
+                  onClick={() => setDetails(p)}
+                />
+              )}
+              {canRecordRepair(p) && (
+                <Button size="small" icon={<WrenchRegular />} onClick={() => setRepairing(p)}>
+                  Work done
+                </Button>
+              )}
               {p.status === 'Active' && (
                 <>
-                  <Button
-                    size="small"
-                    icon={<DoorArrowRightRegular />}
-                    onClick={() => close.mutate({ pass: p, action: 'checkout' })}
-                  >
-                    Check out
-                  </Button>
+                  {p.kind !== 'Repair' && (
+                    <Button
+                      size="small"
+                      icon={<DoorArrowRightRegular />}
+                      onClick={() => close.mutate({ pass: p, action: 'checkout' })}
+                    >
+                      Check out
+                    </Button>
+                  )}
                   <Button
                     size="small"
                     appearance="subtle"
@@ -234,6 +349,17 @@ function VisitorPassesPage() {
           }}
         />
       )}
+      {recording && (
+        <RecordHospitalVisitDialog
+          onClose={() => setRecording(false)}
+          onRecorded={(pass) => {
+            setRecording(false);
+            print(pass);
+          }}
+        />
+      )}
+      {repairing && <RepairDoneDialog pass={repairing} onClose={() => setRepairing(null)} />}
+      {details && <HospitalVisitDetailsDialog pass={details} onClose={() => setDetails(null)} />}
       <ConfirmDialog
         open={revoking !== null}
         title="Revoke this pass?"
@@ -243,9 +369,32 @@ function VisitorPassesPage() {
         onConfirm={() => revoking && close.mutate({ pass: revoking, action: 'revoke' })}
         onCancel={() => setRevoking(null)}
       >
-        {revoking?.visitorName} will no longer be allowed into the ward with pass {revoking?.passNumber}.
+        {revoking?.visitorName} will no longer be allowed {revoking?.kind === 'Patient' ? 'into the ward' : 'in'} with
+        pass {revoking?.passNumber}.
       </ConfirmDialog>
     </Page>
+  );
+}
+
+/** Whom a management visitor came to meet and why, or what a repair is, where, and what was done. */
+function HospitalVisitCell({ pass }: { pass: VisitorPassDto }) {
+  if (pass.kind === 'Management') {
+    return (
+      <span>
+        {pass.personToMeet}
+        <Caption1 block>{[pass.purpose, pass.location].filter(Boolean).join(', ')}</Caption1>
+      </span>
+    );
+  }
+  return (
+    <span>
+      {[pass.purpose, pass.location].filter(Boolean).join(', ')}
+      {pass.workDone && (
+        <Caption1 block>
+          {pass.workFinished ? 'Finished' : 'Not finished'}: {pass.workDone}
+        </Caption1>
+      )}
+    </span>
   );
 }
 
@@ -302,6 +451,12 @@ function IssuePassDialog({ onClose, onIssued }: { onClose: () => void; onIssued:
         validUntil: created.validUntil,
         status: 'Active',
         checkedOutAt: null,
+        kind: 'Patient',
+        organisation: null,
+        personToMeet: null,
+        workDone: null,
+        workFinished: null,
+        issuedBy: null,
       };
     },
     onSuccess: (pass) => {
