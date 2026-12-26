@@ -15,11 +15,13 @@ import {
   useArrowNavigationGroup,
 } from '@fluentui/react-components';
 import { ChevronRightRegular, LockClosedRegular } from '@fluentui/react-icons';
-import { EmptyState, Pagination } from '@hc360/ui';
+import { formatValue, isNumericType, type ReportResult } from '@hc360/core';
 import type { KeyboardEvent } from 'react';
-import type { ReportResult } from './api';
-import { formatValue, isNumericType } from './format';
-import { PAGE_SIZES } from './labels';
+import { Pagination } from '../data/DataTable';
+import { EmptyState } from '../feedback/feedback';
+
+/** How many rows of a report a page may show; the server allows more, for exports. */
+export const REPORT_PAGE_SIZES: readonly number[] = [25, 50, 100, 200];
 
 const useStyles = makeStyles({
   wrapper: { overflow: 'auto', width: '100%', maxHeight: '70vh' },
@@ -126,6 +128,8 @@ export function ReportTable({ result, onSort, onPage, onPageSize, onDrill, compa
                 <TableHeaderCell
                   className={mergeClasses(styles.headerCell, styles.drillCell)}
                   aria-label={drill.label}
+                  // Not a column of the report: there is nothing to sort it by.
+                  sortable={false}
                 />
               )}
             </TableRow>
@@ -198,7 +202,7 @@ export function ReportTable({ result, onSort, onPage, onPageSize, onDrill, compa
                 onChange={(_, data) => onPageSize(Number(data.value))}
                 aria-label="Rows per page"
               >
-                {PAGE_SIZES.map((size) => (
+                {REPORT_PAGE_SIZES.map((size) => (
                   <option key={size} value={size}>
                     {size}
                   </option>
