@@ -128,6 +128,22 @@ public sealed class ReportQueryTranslationTests
         beds.ShouldContain("facility_id");
     }
 
+    [Fact]
+    public async Task The_consumables_report_leaves_out_medicines_and_goods_sent_to_a_pharmacy_and_keeps_a_removed_items_issues()
+    {
+        var sql = (await SqlOfAsync("department-consumables"))[0];
+
+        sql.ShouldContain("indent_issue_lines");
+        sql.ShouldContain("LEFT JOIN");
+        sql.ShouldContain("'Drug'");
+        sql.ShouldContain("'Pharmacy'");
+        sql.ShouldContain("'Central'");
+
+        // The facility's own slips, the removed ones left out; an item or a store removed since still names its issues.
+        sql.ShouldContain("facility_id");
+        System.Text.RegularExpressions.Regex.Count(sql, "is_deleted").ShouldBe(1);
+    }
+
     private static async Task<List<string>> SqlOfAsync(string reportId)
     {
         var definition = new ReportCatalog().Find(reportId)!;

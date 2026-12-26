@@ -23,18 +23,20 @@ that only this layer may read (see *Patient journeys*). Its screens are the fron
 | `analytics.pharmacy.read` | Pharmacist, FrontOffice, HospitalAdmin | The pharmacy and front office's purchase, sales, margin and tax reports, and the MIS, indent and stock reports ([pharmacy-reports.md](pharmacy-reports.md)) |
 | `analytics.pharmacy.patients.read` | Pharmacist, FrontOffice, HospitalAdmin | The two pharmacy reports that list patients: the Schedule H register and patient-wise sales |
 | `analytics.clinical.read` | HospitalAdmin, QualityManager, MrdOfficer | Operational/clinical reports **and the only way to open reports that list patients** |
+| `analytics.consumables.read` | HospitalAdmin | The consumables by department report alone: give it to a role that needs this report and none of the others, such as a housekeeping in-charge. A reader of MIS or finance reports opens it without this |
 | `analytics.dashboards.manage` | HospitalAdmin, MisAnalyst | Create, change, copy and delete dashboards |
 | `analytics.schedules.manage` | HospitalAdmin, MisAnalyst | Scheduled report e-mails and their delivery files, and BI extracts |
 | `analytics.kpi_targets.manage` | HospitalAdmin | Each KPI's target, amber and red thresholds and owner role for the signed-in facility |
 | `analytics.executive.remote` | none: given by name | Sign in to the executive dashboard outside the hospital, on top of a permission above that gives its figures. A platform permission (`PlatformPermissions.ExecutiveDashboard`), as sign-in goes by it |
 
-Every read endpoint needs *any* of the three read permissions; each report then checks its own audience:
+Every read endpoint needs *any* of the read permissions; each report then checks its own audience:
 
 | Audience | Reports | Needs any of |
 |---|---|---|
 | Operations | OP, IP, diagnostics TAT, OT, dialysis, blood bank, quality, feedback | `mis.read`, `clinical.read` |
 | Finance | revenue, collections, dues, discounts, refunds, doctor fees, pharmacy sales & margin; GST, TDS, payroll cost, insurance claims | `finance.read` |
 | Stock | near-expiry, dead stock, purchase vs consumption | `mis.read`, `finance.read` |
+| Consumables | consumables by department | `consumables.read`, `mis.read`, `finance.read` |
 | Pharmacy MIS and stock (categories Mis and Stock) | the 13 stock reports, and the MIS reports other than the audit report: sales and purchase by product, top N, sold vs stock, HSN, manufacturer, free quantity | `pharmacy.read`, `mis.read`, `finance.read` |
 | Pharmacy operations (categories Indent and Mis) | indent, transfer summary, requisition and dispatch status, and the pharmacy audit report (who did what, no patient) | `pharmacy.read`, `mis.read` |
 | Pharmacy | purchase, sales, margin and tax reports; pharmacy sales & margin | `pharmacy.read`, `finance.read` |
@@ -47,7 +49,7 @@ and every page view and export is audited per patient (see *Audit*).
 
 ## How reports run
 
-* **Catalogue** (`Reports/ReportCatalog.cs`): 96 report definitions, each a `ReportDescriptor` (id, title, category,
+* **Catalogue** (`Reports/ReportCatalog.cs`): 97 report definitions, each a `ReportDescriptor` (id, title, category,
   description, **definition/formula text**, audience, parameters, columns, default chart, default sort, patient-level
   flag, max days) plus a query. The catalogue is pure data; the unit tests check ids, columns, charts and permissions.
 * **Inputs** (`ReportParameterBinder`, unit-tested): only declared parameters are read; values are trimmed and capped at
@@ -222,6 +224,7 @@ bills are excluded and returns reduce revenue.*
 | `near-expiry-stock` | Near-expiry and expired stock | Facility, Store, Expiring within (days, default 90) | Batches with stock whose expiry is within N days of today (expired included); value at cost and at MRP |
 | `dead-stock` | Dead and non-moving stock | Facility, Store, No movement for (days, default 90) | Items with stock and no issue, sale, dispense or consumption from that store in N days; value at cost; last issued |
 | `purchase-vs-consumption` | Purchase vs consumption | Period, Facility, Show by (category/item), Store | Purchased = GRNs; consumed = issues, sales, dispenses, consumption less returns (transfers excluded), at ledger cost; consumed ÷ purchased |
+| `department-consumables` | Consumables by department | Period, Facility, Show by (department and item/department), Department, Goods (consumables/medicines/everything), Store | Indent issue slips of the period, by the department the indent names, else the department of the sub-store that received the goods; neither = "No department set". Issues to a pharmacy or a central store are left out (stock moving, not used), as are stock transfers without an indent and what is sold, dispensed or used on a patient. Consumables = every item but medicines. Value at cost = the slip's own values, without GST. What a department sends back is not taken off |
 
 ### OT, dialysis and blood bank
 | Id | Title | Inputs | Definition |

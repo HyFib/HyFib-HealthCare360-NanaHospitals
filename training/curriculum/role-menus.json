@@ -143,7 +143,8 @@
       "analytics.finance.read",
       "analytics.clinical.read",
       "analytics.pharmacy.read",
-      "analytics.pharmacy.patients.read"
+      "analytics.pharmacy.patients.read",
+      "analytics.consumables.read"
      ]
     },
     {
@@ -154,7 +155,8 @@
       "analytics.finance.read",
       "analytics.clinical.read",
       "analytics.pharmacy.read",
-      "analytics.pharmacy.patients.read"
+      "analytics.pharmacy.patients.read",
+      "analytics.consumables.read"
      ]
     },
     {
@@ -165,7 +167,8 @@
       "analytics.finance.read",
       "analytics.clinical.read",
       "analytics.pharmacy.read",
-      "analytics.pharmacy.patients.read"
+      "analytics.pharmacy.patients.read",
+      "analytics.consumables.read"
      ]
     },
     {
@@ -183,7 +186,8 @@
       "analytics.finance.read",
       "analytics.clinical.read",
       "analytics.pharmacy.read",
-      "analytics.pharmacy.patients.read"
+      "analytics.pharmacy.patients.read",
+      "analytics.consumables.read"
      ]
     },
     {
@@ -2578,7 +2582,8 @@
         "analytics.finance.read",
         "analytics.clinical.read",
         "analytics.pharmacy.read",
-        "analytics.pharmacy.patients.read"
+        "analytics.pharmacy.patients.read",
+        "analytics.consumables.read"
        ]
       },
       {
@@ -2589,7 +2594,8 @@
         "analytics.finance.read",
         "analytics.clinical.read",
         "analytics.pharmacy.read",
-        "analytics.pharmacy.patients.read"
+        "analytics.pharmacy.patients.read",
+        "analytics.consumables.read"
        ]
       },
       {
@@ -2600,7 +2606,8 @@
         "analytics.finance.read",
         "analytics.clinical.read",
         "analytics.pharmacy.read",
-        "analytics.pharmacy.patients.read"
+        "analytics.pharmacy.patients.read",
+        "analytics.consumables.read"
        ]
       },
       {
@@ -2618,7 +2625,8 @@
         "analytics.finance.read",
         "analytics.clinical.read",
         "analytics.pharmacy.read",
-        "analytics.pharmacy.patients.read"
+        "analytics.pharmacy.patients.read",
+        "analytics.consumables.read"
        ]
       },
       {
@@ -4939,6 +4947,10 @@
      "description": "View clinical quality reports, including reports that list individual patients (audited)"
     },
     {
+     "name": "analytics.consumables.read",
+     "description": "View and download the consumables by department report: what the stores issued to each department"
+    },
+    {
      "name": "analytics.dashboards.manage",
      "description": "Build, share and edit BI dashboards"
     },
@@ -5915,7 +5927,8 @@
         "analytics.finance.read",
         "analytics.clinical.read",
         "analytics.pharmacy.read",
-        "analytics.pharmacy.patients.read"
+        "analytics.pharmacy.patients.read",
+        "analytics.consumables.read"
        ]
       },
       {
@@ -5926,7 +5939,8 @@
         "analytics.finance.read",
         "analytics.clinical.read",
         "analytics.pharmacy.read",
-        "analytics.pharmacy.patients.read"
+        "analytics.pharmacy.patients.read",
+        "analytics.consumables.read"
        ]
       },
       {
@@ -5937,7 +5951,8 @@
         "analytics.finance.read",
         "analytics.clinical.read",
         "analytics.pharmacy.read",
-        "analytics.pharmacy.patients.read"
+        "analytics.pharmacy.patients.read",
+        "analytics.consumables.read"
        ]
       },
       {
@@ -5955,7 +5970,8 @@
         "analytics.finance.read",
         "analytics.clinical.read",
         "analytics.pharmacy.read",
-        "analytics.pharmacy.patients.read"
+        "analytics.pharmacy.patients.read",
+        "analytics.consumables.read"
        ]
       },
       {
@@ -10806,7 +10822,8 @@
         "analytics.finance.read",
         "analytics.clinical.read",
         "analytics.pharmacy.read",
-        "analytics.pharmacy.patients.read"
+        "analytics.pharmacy.patients.read",
+        "analytics.consumables.read"
        ]
       },
       {
@@ -10817,7 +10834,8 @@
         "analytics.finance.read",
         "analytics.clinical.read",
         "analytics.pharmacy.read",
-        "analytics.pharmacy.patients.read"
+        "analytics.pharmacy.patients.read",
+        "analytics.consumables.read"
        ]
       },
       {
@@ -10828,7 +10846,8 @@
         "analytics.finance.read",
         "analytics.clinical.read",
         "analytics.pharmacy.read",
-        "analytics.pharmacy.patients.read"
+        "analytics.pharmacy.patients.read",
+        "analytics.consumables.read"
        ]
       },
       {
@@ -10839,7 +10858,8 @@
         "analytics.finance.read",
         "analytics.clinical.read",
         "analytics.pharmacy.read",
-        "analytics.pharmacy.patients.read"
+        "analytics.pharmacy.patients.read",
+        "analytics.consumables.read"
        ]
       }
      ]
@@ -13205,7 +13225,8 @@
         "analytics.finance.read",
         "analytics.clinical.read",
         "analytics.pharmacy.read",
-        "analytics.pharmacy.patients.read"
+        "analytics.pharmacy.patients.read",
+        "analytics.consumables.read"
        ]
       },
       {
@@ -13216,7 +13237,8 @@
         "analytics.finance.read",
         "analytics.clinical.read",
         "analytics.pharmacy.read",
-        "analytics.pharmacy.patients.read"
+        "analytics.pharmacy.patients.read",
+        "analytics.consumables.read"
        ]
       },
       {
@@ -13227,7 +13249,8 @@
         "analytics.finance.read",
         "analytics.clinical.read",
         "analytics.pharmacy.read",
-        "analytics.pharmacy.patients.read"
+        "analytics.pharmacy.patients.read",
+        "analytics.consumables.read"
        ]
       },
       {
@@ -13238,7 +13261,8 @@
         "analytics.finance.read",
         "analytics.clinical.read",
         "analytics.pharmacy.read",
-        "analytics.pharmacy.patients.read"
+        "analytics.pharmacy.patients.read",
+        "analytics.consumables.read"
        ]
       }
      ]
@@ -16588,7 +16612,8 @@
         "analytics.finance.read",
         "analytics.clinical.read",
         "analytics.pharmacy.read",
-        "analytics.pharmacy.patients.read"
+        "analytics.pharmacy.patients.read",
+        "analytics.consumables.read"
        ]
       },
       {
@@ -16599,7 +16624,8 @@
         "analytics.finance.read",
         "analytics.clinical.read",
         "analytics.pharmacy.read",
-        "analytics.pharmacy.patients.read"
+        "analytics.pharmacy.patients.read",
+        "analytics.consumables.read"
        ]
       },
       {
@@ -16610,7 +16636,8 @@
         "analytics.finance.read",
         "analytics.clinical.read",
         "analytics.pharmacy.read",
-        "analytics.pharmacy.patients.read"
+        "analytics.pharmacy.patients.read",
+        "analytics.consumables.read"
        ]
       },
       {
@@ -16621,7 +16648,8 @@
         "analytics.finance.read",
         "analytics.clinical.read",
         "analytics.pharmacy.read",
-        "analytics.pharmacy.patients.read"
+        "analytics.pharmacy.patients.read",
+        "analytics.consumables.read"
        ]
       }
      ]
@@ -20223,7 +20251,8 @@
         "analytics.finance.read",
         "analytics.clinical.read",
         "analytics.pharmacy.read",
-        "analytics.pharmacy.patients.read"
+        "analytics.pharmacy.patients.read",
+        "analytics.consumables.read"
        ]
       },
       {
@@ -20234,7 +20263,8 @@
         "analytics.finance.read",
         "analytics.clinical.read",
         "analytics.pharmacy.read",
-        "analytics.pharmacy.patients.read"
+        "analytics.pharmacy.patients.read",
+        "analytics.consumables.read"
        ]
       },
       {
@@ -20245,7 +20275,8 @@
         "analytics.finance.read",
         "analytics.clinical.read",
         "analytics.pharmacy.read",
-        "analytics.pharmacy.patients.read"
+        "analytics.pharmacy.patients.read",
+        "analytics.consumables.read"
        ]
       },
       {
@@ -20256,7 +20287,8 @@
         "analytics.finance.read",
         "analytics.clinical.read",
         "analytics.pharmacy.read",
-        "analytics.pharmacy.patients.read"
+        "analytics.pharmacy.patients.read",
+        "analytics.consumables.read"
        ]
       }
      ]
@@ -20910,7 +20942,8 @@
         "analytics.finance.read",
         "analytics.clinical.read",
         "analytics.pharmacy.read",
-        "analytics.pharmacy.patients.read"
+        "analytics.pharmacy.patients.read",
+        "analytics.consumables.read"
        ]
       },
       {
@@ -20921,7 +20954,8 @@
         "analytics.finance.read",
         "analytics.clinical.read",
         "analytics.pharmacy.read",
-        "analytics.pharmacy.patients.read"
+        "analytics.pharmacy.patients.read",
+        "analytics.consumables.read"
        ]
       },
       {
@@ -20932,7 +20966,8 @@
         "analytics.finance.read",
         "analytics.clinical.read",
         "analytics.pharmacy.read",
-        "analytics.pharmacy.patients.read"
+        "analytics.pharmacy.patients.read",
+        "analytics.consumables.read"
        ]
       },
       {
@@ -20943,7 +20978,8 @@
         "analytics.finance.read",
         "analytics.clinical.read",
         "analytics.pharmacy.read",
-        "analytics.pharmacy.patients.read"
+        "analytics.pharmacy.patients.read",
+        "analytics.consumables.read"
        ]
       }
      ]
@@ -21461,7 +21497,8 @@
         "analytics.finance.read",
         "analytics.clinical.read",
         "analytics.pharmacy.read",
-        "analytics.pharmacy.patients.read"
+        "analytics.pharmacy.patients.read",
+        "analytics.consumables.read"
        ]
       },
       {
@@ -21472,7 +21509,8 @@
         "analytics.finance.read",
         "analytics.clinical.read",
         "analytics.pharmacy.read",
-        "analytics.pharmacy.patients.read"
+        "analytics.pharmacy.patients.read",
+        "analytics.consumables.read"
        ]
       },
       {
@@ -21483,7 +21521,8 @@
         "analytics.finance.read",
         "analytics.clinical.read",
         "analytics.pharmacy.read",
-        "analytics.pharmacy.patients.read"
+        "analytics.pharmacy.patients.read",
+        "analytics.consumables.read"
        ]
       },
       {
@@ -21494,7 +21533,8 @@
         "analytics.finance.read",
         "analytics.clinical.read",
         "analytics.pharmacy.read",
-        "analytics.pharmacy.patients.read"
+        "analytics.pharmacy.patients.read",
+        "analytics.consumables.read"
        ]
       },
       {

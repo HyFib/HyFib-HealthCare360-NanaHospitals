@@ -245,6 +245,9 @@ public static class ReportKeys
     public const string Outcome = "outcome";
     public const string VisitType = "visitType";
 
+    /// <summary>Which goods a stores report counts: consumables, medicines or everything.</summary>
+    public const string Goods = "goods";
+
     /// <summary>Consolidated report across every facility (only for users allowed to see all of them).</summary>
     public const string AllFacilities = "all";
 }
