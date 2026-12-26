@@ -10,6 +10,7 @@ using HyFib.HealthCare360.Platform.Approvals;
 using HyFib.HealthCare360.Platform.Auditing;
 using HyFib.HealthCare360.Platform.Http;
 using HyFib.HealthCare360.Platform.Persistence;
+using HyFib.HealthCare360.Platform.Security;
 using HyFib.HealthCare360.SharedKernel;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
@@ -159,6 +160,54 @@ public sealed class PatientRecordApprovalTests(HospitalServer server)
         var replaced = await AcceptedAsync(frontOffice, HttpMethod.Put, $"{Patients}/{patient.Id}", Edit(linked) with { AbhaNumber = other, ChangeReason = "Wrong card" });
         replaced.Details.ShouldContain(d => d.Label == "ABHA number" && d.Value.Contains("another number", StringComparison.Ordinal));
         await WithdrawAsync(frontOffice, replaced);
+    }
+
+    [Fact]
+    public async Task An_abha_number_linked_to_someone_else_after_the_data_key_changed_is_still_seen_when_a_waiting_correction_is_approved()
+    {
+        var admin = await server.SignInAsync(Users.Admin);
+        var frontOffice = await server.SignInAsync(Users.FrontOffice);
+        var mrd = await server.SignInAsync(Users.MrdOfficer);
+        var patient = await RegisterAsync(frontOffice);
+        await RegisteredLongAgoAsync(patient.Id);
+        var before = await frontOffice.GetAsync<PatientDetail>($"{Patients}/{patient.Id}");
+        var abha = "91" + Digits(12);
+        var asked = await AcceptedAsync(frontOffice, HttpMethod.Put, $"{Patients}/{patient.Id}", Edit(before) with { AbhaNumber = abha, ChangeReason = "ABHA card shown" });
+
+        // The data key is replaced while the correction waits, and the number is then linked to another patient: its index
+        // there is made with the new key, and the waiting one's was made with the old.
+        await admin.PostAsync<EncryptionKeysStatus>("/api/v1/admin/system/keys/data/rotate");
+        var other = await RegisterAsync(frontOffice);
+        await NoContentAsync(frontOffice, $"{Patients}/{other.Id}", Edit(await frontOffice.GetAsync<PatientDetail>($"{Patients}/{other.Id}")) with { AbhaNumber = abha });
+
+        var request = await mrd.GetAsync<ApprovalRequestDto>($"{Approvals}/{asked.Id}");
+        (await RefusalAsync(mrd, HttpMethod.Post, $"{Approvals}/{asked.Id}/approve", new ApproveRequest(null, request.Version)))
+            .ShouldBe((HttpStatusCode.UnprocessableEntity, "patient.abha_in_use"));
+        (await frontOffice.GetAsync<PatientDetail>($"{Patients}/{patient.Id}")).AbhaNumberMasked.ShouldBeNull("the number is the other patient's");
+    }
+
+    [Fact]
+    public async Task An_abha_number_approved_after_the_data_key_changed_is_indexed_with_the_new_key()
+    {
+        var admin = await server.SignInAsync(Users.Admin);
+        var frontOffice = await server.SignInAsync(Users.FrontOffice);
+        var patient = await RegisterAsync(frontOffice);
+        await RegisteredLongAgoAsync(patient.Id);
+        var before = await frontOffice.GetAsync<PatientDetail>($"{Patients}/{patient.Id}");
+        var abha = "91" + Digits(12);
+        var asked = await AcceptedAsync(frontOffice, HttpMethod.Put, $"{Patients}/{patient.Id}", Edit(before) with { AbhaNumber = abha, ChangeReason = "ABHA card shown" });
+        var key = (await admin.PostAsync<EncryptionKeysStatus>("/api/v1/admin/system/keys/data/rotate")).DataKey.KeyId;
+
+        (await server.ApproveRecordChangeAsync(asked.Id)).Status.ShouldBe(ApprovalStatus.Approved);
+
+        // At once, so that the database itself refuses the number to a second record from then on.
+        await using (var scope = server.Services.CreateAsyncScope())
+        {
+            (await scope.ServiceProvider.GetRequiredService<HospitalDbContext>().Set<Patient>().Where(p => p.Id == patient.Id).Select(p => p.AbhaNumberIndex).SingleAsync(Ct))
+                .ShouldNotBeNull().ShouldStartWith(key + ".");
+        }
+
+        (await frontOffice.GetAsync<PagedResult<PatientListItem>>($"{Patients}?search={abha}")).Items.ShouldContain(p => p.Id == patient.Id);
     }
 
     // ------------------------------------------------------------------ restriction

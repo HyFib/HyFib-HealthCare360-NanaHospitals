@@ -165,6 +165,7 @@ public static class IdentityCorrection
 /// </summary>
 public sealed class PatientRecordApprovals(
     HospitalDbContext db,
+    IFieldProtector protector,
     ICurrentUser current,
     IAuditLogger audit,
     IApprovals approvals,
@@ -348,13 +349,21 @@ public sealed class PatientRecordApprovals(
         }
 
         // Asked for when nobody else had the number; checked again now, as the desk checks it, under the registration's locks of
-        // the numbers, so a registration or an edit linking one at this moment waits or is seen (platform-integrity-3).
-        await FrontDeskLocks.AcquireAsync(db, FrontDeskLocks.Registration(null, null, null,
-            asked.AbhaNumberChanged ? asked.Identifiers.AbhaNumberIndex : null, asked.AadhaarChanged ? asked.Identifiers.AadhaarIndex : null), ct);
-        if (asked.AbhaNumberChanged && asked.Identifiers.AbhaNumberIndex is { } abha
-            && await db.Set<Patient>().Where(x => x.Id != p.Id && x.AbhaNumberIndex == abha).Select(x => x.Uhid).FirstOrDefaultAsync(ct) is { } abhaHolder)
+        // the numbers, so a registration or an edit linking one at this moment waits or is seen (platform-integrity-3). The data
+        // key may have been replaced since (SRS SEC-07), so the ABHA number is indexed again: with the current key for the lock
+        // and the record, and with every key to find who has it, as the desk does. An Aadhaar index has one key.
+        var abhaNumber = asked.AbhaNumberChanged ? protector.Unprotect(asked.Identifiers.AbhaNumberCipher) : null;
+        var abhaIndex = abhaNumber is null ? null : protector.BlindIndex(abhaNumber);
+        await FrontDeskLocks.AcquireAsync(db, FrontDeskLocks.Registration(null, null, null, abhaIndex, asked.AadhaarChanged ? asked.Identifiers.AadhaarIndex : null), ct);
+        if (abhaNumber is not null)
         {
-            return Error.Rule("patient.abha_in_use", $"This ABHA number has since been linked to UHID {abhaHolder}, so nothing was changed.");
+            var indexes = protector.BlindIndexes(abhaNumber).ToArray();
+            var abhaHolder = await db.Set<Patient>().Where(x => x.Id != p.Id && x.AbhaNumberIndex != null && indexes.Contains(x.AbhaNumberIndex))
+                .Select(x => x.Uhid).FirstOrDefaultAsync(ct);
+            if (abhaHolder is not null)
+            {
+                return Error.Rule("patient.abha_in_use", $"This ABHA number has since been linked to UHID {abhaHolder}, so nothing was changed.");
+            }
         }
 
         if (asked.AadhaarChanged && asked.Identifiers.AadhaarIndex is { } aadhaar
@@ -370,7 +379,7 @@ public sealed class PatientRecordApprovals(
         p.AbhaAddress = a.AbhaAddress;
         if (asked.AbhaNumberChanged)
         {
-            (p.AbhaNumberCipher, p.AbhaNumberIndex, p.AbhaNumberMasked) = (asked.Identifiers.AbhaNumberCipher, asked.Identifiers.AbhaNumberIndex, a.AbhaNumberMasked);
+            (p.AbhaNumberCipher, p.AbhaNumberIndex, p.AbhaNumberMasked) = (asked.Identifiers.AbhaNumberCipher, abhaIndex, a.AbhaNumberMasked);
         }
 
         if (asked.AadhaarChanged)
