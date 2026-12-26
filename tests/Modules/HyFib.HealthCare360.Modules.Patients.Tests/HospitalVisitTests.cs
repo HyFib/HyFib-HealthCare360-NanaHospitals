@@ -86,6 +86,21 @@ public sealed class HospitalVisitTests
         (pass.Status, pass.CheckedOutAt, pass.WorkDone).ShouldBe((VisitorPassStatus.CheckedOut, At, null));
     }
 
+    [Fact]
+    public void Past_their_time_only_a_repair_person_is_still_inside_until_they_are_checked_out()
+    {
+        var inside = VisitorPass.InsideAt(At.AddHours(9)).Compile();
+        var repair = Pass(VisitorKind.Repair);
+
+        inside(repair).ShouldBeTrue();
+        inside(Pass(VisitorKind.Management)).ShouldBeFalse();
+        inside(Pass(VisitorKind.Patient)).ShouldBeFalse();
+        VisitorPass.InsideAt(At.AddHours(7)).Compile()(Pass(VisitorKind.Management)).ShouldBeTrue();
+
+        repair.FinishRepair("Gas refilled", finished: true, At.AddHours(9)).IsSuccess.ShouldBeTrue();
+        inside(repair).ShouldBeFalse();
+    }
+
     private static VisitorPass Pass(VisitorKind kind) => new() { Kind = kind, VisitorName = "Test Visitor", ValidFrom = At, ValidUntil = At.AddHours(8) };
 
     private static string[] Problems(RecordHospitalVisitRequest request) =>
