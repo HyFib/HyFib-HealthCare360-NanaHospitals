@@ -7,6 +7,10 @@ using HyFib.HealthCare360.Modules.Patients.Services;
 
 namespace HyFib.HealthCare360.Modules.Inpatient.Features.Admissions;
 
+/// <param name="AttendantAadhaarNumber">The attendant's Aadhaar number, if they choose to give it; kept encrypted.</param>
+/// <param name="AttendantAadhaarConsent">
+/// The attendant, told why it is asked for and that giving it is their choice, agreed to give it. Needed with the number.
+/// </param>
 public sealed record AdmitPatientRequest(
     Guid PatientId,
     Guid BedId,
@@ -29,13 +33,17 @@ public sealed record AdmitPatientRequest(
     string? AttendantPhone,
     DateTimeOffset? AdmittedAt,
     string? Notes,
-    bool NotifyPatient = true);
+    bool NotifyPatient = true,
+    string? AttendantAadhaarNumber = null,
+    bool AttendantAadhaarConsent = false);
 
 public sealed record AdmissionCreated(Guid Id, string AdmissionNumber, Guid VisitId, string VisitNumber, Guid BedId, string BedLabel);
 
 /// <summary>
 /// Editable admission details. The payer is fixed at admission (Billing opened the IP account with it); a change of
-/// payer is handled by the insurance desk in Billing. <see cref="PolicyNumber"/>: null leaves it, empty removes it.
+/// payer is handled by the insurance desk in Billing. <see cref="PolicyNumber"/> and
+/// <see cref="AttendantAadhaarNumber"/>: null leaves it, empty removes it. The Aadhaar number goes too when the attendant's
+/// name is taken off or changed to somebody else's without a number of theirs.
 /// </summary>
 public sealed record UpdateAdmissionRequest(
     Guid? DepartmentId,
@@ -50,7 +58,9 @@ public sealed record UpdateAdmissionRequest(
     string? AttendantPhone,
     string? Notes,
     uint Version,
-    string? ChangeReason = null);
+    string? ChangeReason = null,
+    string? AttendantAadhaarNumber = null,
+    bool AttendantAadhaarConsent = false);
 
 public sealed record TransferPatientRequest(Guid ToBedId, string Reason, Guid? ConsultantPractitionerId, Guid? DepartmentId, DateTimeOffset? TransferredAt);
 
@@ -125,7 +135,8 @@ public sealed record AdmissionDetail(
     uint Version,
     PendingMlcChange? PendingMlc = null,
     PendingDischarge? PendingDischarge = null,
-    DischargeDeclarationDto? Declaration = null);
+    DischargeDeclarationDto? Declaration = null,
+    string? AttendantAadhaarLast4 = null);
 
 /// <summary>
 /// What an in-patient's wristband shows (FO-03): who, the UHID to scan, the admission and the bed, and what the chart
@@ -283,6 +294,12 @@ public sealed class AdmitPatientRequestValidator : AbstractValidator<AdmitPatien
         RuleFor(x => x.AttendantName).MaximumLength(200);
         RuleFor(x => x.AttendantRelation).MaximumLength(64);
         RuleFor(x => x.AttendantPhone).PhoneNumber();
+        RuleFor(x => x.AttendantAadhaarNumber).AadhaarOrNothing();
+        When(x => !string.IsNullOrWhiteSpace(x.AttendantAadhaarNumber), () =>
+        {
+            RuleFor(x => x.AttendantName).NotEmpty().WithMessage("Enter the name of the attendant whose Aadhaar number this is.");
+            RuleFor(x => x.AttendantAadhaarConsent).Equal(true).WithMessage(AadhaarCustody.ConsentMessage);
+        });
         RuleFor(x => x.Notes).SafeText(1000);
         RuleFor(x => x.AdmittedAt)
             .NotInFuture(time).WithMessage("The admission time cannot be in the future.")
@@ -305,6 +322,12 @@ public sealed class UpdateAdmissionRequestValidator : AbstractValidator<UpdateAd
         RuleFor(x => x.AttendantName).MaximumLength(200);
         RuleFor(x => x.AttendantRelation).MaximumLength(64);
         RuleFor(x => x.AttendantPhone).PhoneNumber();
+        RuleFor(x => x.AttendantAadhaarNumber).AadhaarOrNothing();
+        When(x => !string.IsNullOrWhiteSpace(x.AttendantAadhaarNumber), () =>
+        {
+            RuleFor(x => x.AttendantName).NotEmpty().WithMessage("Enter the name of the attendant whose Aadhaar number this is.");
+            RuleFor(x => x.AttendantAadhaarConsent).Equal(true).WithMessage(AadhaarCustody.ConsentMessage);
+        });
         RuleFor(x => x.Notes).SafeText(1000);
     }
 }

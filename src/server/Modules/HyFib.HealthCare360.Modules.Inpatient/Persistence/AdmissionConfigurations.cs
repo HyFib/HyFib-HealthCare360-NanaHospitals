@@ -21,6 +21,9 @@ internal sealed class AdmissionConfiguration : IEntityTypeConfiguration<Admissio
         b.Property(x => x.AttendantName).HasMaxLength(200);
         b.Property(x => x.AttendantRelation).HasMaxLength(64);
         b.Property(x => x.AttendantPhone).HasMaxLength(20);
+        b.Property(x => x.AttendantAadhaarCipher).HasMaxLength(256).IsProtectedValue();
+        b.Property(x => x.AttendantAadhaarLast4).HasMaxLength(4);
+        b.Property(x => x.AttendantAadhaarIndex).HasMaxLength(64);
         b.Property(x => x.Notes).HasMaxLength(1000);
         b.Property(x => x.DischargeNotes).HasMaxLength(2000);
         b.Property(x => x.CancelReason).HasMaxLength(300);
@@ -37,6 +40,7 @@ internal sealed class AdmissionConfiguration : IEntityTypeConfiguration<Admissio
         b.HasIndex(x => x.DischargedAt);
         b.HasIndex(x => x.VisitId);
         b.HasIndex(x => new { x.ConsultantPractitionerId, x.Status });
+        b.HasIndex(x => x.AttendantAadhaarIndex).HasFilter("attendant_aadhaar_index IS NOT NULL");
         // One active admission per patient and per bed, enforced by the database even under concurrent requests.
         b.HasIndex(x => x.PatientId).IsUnique().HasFilter(ActiveFilter).HasDatabaseName("ux_admissions_active_patient");
         b.HasIndex(x => x.BedId).IsUnique().HasFilter("bed_id IS NOT NULL AND " + ActiveFilter).HasDatabaseName("ux_admissions_active_bed");

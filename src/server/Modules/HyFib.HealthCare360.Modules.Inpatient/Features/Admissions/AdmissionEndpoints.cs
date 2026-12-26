@@ -30,6 +30,9 @@ internal static class AdmissionEndpoints
                 (await admissions.CancelAsync(id, r, ct)).ToNoContent())
             .RequirePermission(InpatientPermissions.Admit).WithValidation<CancelAdmissionRequest>();
 
+        group.MapPost("/{id:guid}/attendant-aadhaar/open", OpenAttendantAadhaar).RequirePermission(PlatformPermissions.AadhaarOpen)
+            .WithValidation<OpenAadhaarRequest>().WithoutStoredResponse();
+
         group.MapGet("/{id:guid}/wristband", Wristband).RequirePermission(InpatientPermissions.AdmissionsRead);
         group.MapGet("/{id:guid}/bed-history", BedHistory).RequirePermission(InpatientPermissions.AdmissionsRead);
         group.MapGet("/{id:guid}/charges", Charges).RequirePermission(InpatientPermissions.AdmissionsRead);
@@ -105,7 +108,9 @@ internal static class AdmissionEndpoints
         {
             var matching = db.Set<Patient>().Search(term, protector).Select(p => p.Id);
             var number = term.ToUpperInvariant();
-            admissions = admissions.Where(a => matching.Contains(a.PatientId) || a.AdmissionNumber == number);
+            var attendant = protector.AadhaarIndexOf(term);
+            admissions = admissions.Where(a => matching.Contains(a.PatientId) || a.AdmissionNumber == number
+                                               || (attendant != null && a.AttendantAadhaarIndex == attendant));
         }
 
         var now = time.GetUtcNow();
@@ -147,7 +152,7 @@ internal static class AdmissionEndpoints
         var patients = result.Items.Select(a => a.PatientId).Distinct().ToList();
         var withheld = await guard.WithheldChartsAsync(patients, ct);
         await audit.WriteAsync(WardPrivacy.Viewed("inpatient.admissions.searched",
-            page.SearchTerm is null ? "Listed admissions" : $"Searched admissions for \"{page.SearchTerm}\"", "Ward", wardId, patients, withheld), ct);
+            page.SearchTerm is null ? "Listed admissions" : $"Searched admissions for \"{AadhaarCustody.AuditedTerm(page.SearchTerm)}\"", "Ward", wardId, patients, withheld), ct);
         return TypedResults.Ok(result.Map(a => new AdmissionListItem(
             a.Id, a.AdmissionNumber, a.PatientId, a.Uhid, WardPrivacy.SearchName(a.FullName, withheld, a.PatientId), a.Gender,
             a.DateOfBirth is { } dob ? Age.Format(dob, today) : null, a.Status, a.Type, a.AdmittedAt, a.DischargedAt, a.WardId, a.WardName, a.BedId, a.BedLabel,
@@ -194,7 +199,26 @@ internal static class AdmissionEndpoints
             a.ReferredBy, a.PayerType, a.PayerId, a.PolicyNumberMasked, a.IsMlc, a.MlcNumber, a.ExpectedDischargeDate, a.AttendantName, a.AttendantRelation,
             a.AttendantPhone, a.Notes, LengthOfStay.Days(a.AdmittedAt, a.DischargedAt ?? now), a.DischargeInitiatedAt, a.DischargeType, a.DischargedAt,
             a.DischargeNotes, a.CancelledAt, a.CancelReason, a.Version, await mlc.PendingAsync(a.Id, ct),
-            a.IsActive ? await discharges.PendingAsync(a.Id, ct) : null, a.IsActive ? null : await discharges.DeclarationAsync(a.Id, ct)));
+            a.IsActive ? await discharges.PendingAsync(a.Id, ct) : null, a.IsActive ? null : await discharges.DeclarationAsync(a.Id, ct),
+            a.AttendantAadhaarLast4));
+    }
+
+    /// <summary>The attendant's Aadhaar number in full, for those who may open one and may open the patient's record.</summary>
+    private static async Task<IResult> OpenAttendantAadhaar(
+        Guid id, OpenAadhaarRequest request, HospitalDbContext db, PatientAccessGuard guard, AadhaarOpening opening, CancellationToken ct)
+    {
+        var stay = await db.Set<Admission>().AsNoTracking().Where(a => a.Id == id)
+            .Select(a => new { a.PatientId, a.AdmissionNumber, a.AttendantAadhaarCipher }).FirstOrDefaultAsync(ct);
+        if (stay is null)
+        {
+            return Error.NotFound(nameof(Admission), id).ToProblem();
+        }
+
+        var access = await guard.EnsureCanOpenAsync(stay.PatientId, ct);
+        return access.IsFailure
+            ? access.Error!.ToProblem()
+            : (await opening.OpenAsync(stay.AttendantAadhaarCipher,
+                new AadhaarHolder($"the attendant of admission {stay.AdmissionNumber}", nameof(Admission), id, stay.PatientId), request.Reason, ct)).ToOk();
     }
 
     /// <summary>

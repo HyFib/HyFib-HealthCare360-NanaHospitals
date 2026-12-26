@@ -192,6 +192,7 @@ public sealed class AdmissionService(
             Notes = Clean(request.Notes),
         };
         ApplyPolicyNumber(admission, request.PolicyNumber);
+        ApplyAttendantAadhaar(admission, request.AttendantAadhaarNumber, previousName: null);
 
         var occupied = bed.Occupy(admission.Id, patient.Id, now);
         if (occupied.IsFailure)
@@ -335,11 +336,13 @@ public sealed class AdmissionService(
             admission.MlcNumber = Clean(request.MlcNumber);
         }
 
+        var previousAttendant = admission.AttendantName;
         admission.AttendantName = Clean(request.AttendantName);
         admission.AttendantRelation = Clean(request.AttendantRelation);
         admission.AttendantPhone = Phone.Normalize(request.AttendantPhone);
         admission.Notes = Clean(request.Notes);
         ApplyPolicyNumber(admission, request.PolicyNumber);
+        ApplyAttendantAadhaar(admission, request.AttendantAadhaarNumber, previousAttendant);
 
         // Keep the in-patient visit in step: doctor fee accounting and worklists read the visit's practitioner.
         var visit = await db.Set<Visit>().FirstOrDefaultAsync(v => v.Id == admission.VisitId, ct);
@@ -603,6 +606,29 @@ public sealed class AdmissionService(
         var value = policyNumber.Trim();
         admission.PolicyNumberCipher = protector.Protect(value);
         admission.PolicyNumberMasked = Masking.MaskIdentifier(value);
+    }
+
+    /// <summary>
+    /// null leaves the attendant's Aadhaar number, empty removes it, a number replaces it. One that belonged to an attendant whose
+    /// name is taken off, or changed, does not stay under the next one's.
+    /// </summary>
+    private void ApplyAttendantAadhaar(Admission admission, string? aadhaarNumber, string? previousName)
+    {
+        if (AadhaarCustody.Digits(aadhaarNumber) is { } digits)
+        {
+            var number = protector.KeepAadhaar(digits);
+
+            // The number already on the stay, entered again, is no change.
+            if (admission.AttendantAadhaarIndex != number.Index)
+            {
+                admission.KeepAttendantAadhaar(number, time.GetUtcNow());
+            }
+        }
+        else if (aadhaarNumber is not null
+                 || (previousName is not null && !string.Equals(previousName, admission.AttendantName, StringComparison.OrdinalIgnoreCase)))
+        {
+            admission.RemoveAttendantAadhaar();
+        }
     }
 
     private async Task<Result> SaveAsync(Bed bed, CancellationToken ct)
