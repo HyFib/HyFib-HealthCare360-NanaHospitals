@@ -130,6 +130,8 @@ async function open(page: Page, theme: BrowserTheme, screen: Screen) {
   await serveFakeApi(page, server.fetch);
   await page.goto('/executive/');
   await screen.open(page);
+  // Off what was pressed last: the line Fluent draws under a tab the pointer is on is one axe cannot judge the text over.
+  await page.mouse.move(0, 0);
   await page.waitForLoadState('networkidle');
   return { ...server, answers };
 }
