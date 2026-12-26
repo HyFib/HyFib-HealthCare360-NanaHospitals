@@ -45,6 +45,7 @@ const NO_VITALS = {
   bloodGlucose: null,
   glucoseTiming: 'Random',
   flags: [],
+  mayContact: false,
 } as const;
 
 export const CAMP_VISITORS: CampVisitorListItem[] = [
@@ -73,6 +74,7 @@ export const CAMP_VISITORS: CampVisitorListItem[] = [
     phone: '+91******4417',
     alternatePhone: '+91******6620',
     aadhaarLast4: '0019',
+    mayContact: true,
     hasVitals: true,
     temperatureCelsius: 37,
     pulse: 104,
@@ -142,6 +144,7 @@ export const CAMP_VISITOR: CampVisitorDetail = {
   bloodGlucose: 286,
   glucoseTiming: 'Random',
   flags: CAMP_VISITORS[1]!.flags,
+  mayContact: true,
   isEnteredInError: false,
   enteredInErrorReason: null,
   version: 3,

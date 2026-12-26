@@ -54,7 +54,10 @@ export function createFakeFetch(answers: FakeAnswers) {
     const raw = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
     const url = new URL(raw, 'https://hc360.test');
     const method = (init?.method ?? 'GET').toUpperCase();
-    const body = typeof init?.body === 'string' && init.body !== '' ? (JSON.parse(init.body) as unknown) : null;
+    // An upload's form is passed on as it is, to be read with `get`.
+    const sent = init?.body;
+    const body =
+      sent instanceof FormData ? sent : typeof sent === 'string' && sent !== '' ? (JSON.parse(sent) as unknown) : null;
     const request = { method, path: url.pathname, url, body };
     requests.push(request);
     let answer = answerFor(method, url.pathname);
