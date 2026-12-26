@@ -582,7 +582,8 @@ have been exposed.
   (`backup.key_not_backed_up`), which tells IT on-call: see why the backup failed under Administration › Backups.
 - **Retire.** *Earlier keys* lists each earlier data key with what is still encrypted with it. Once nothing is, and
   the current key has been current for a day, **Retire** deletes the key from the server, after you give your password
-  again. Backups made before keep their own copy of it, so they still restore, and restoring one puts it back (retire
+  again. A change waiting in Approvals that holds a value encrypted with the key keeps it until the change is approved,
+  rejected or withdrawn, or lapses after 7 days. Backups made before keep their own copy of it, so they still restore, and restoring one puts it back (retire
   it again once its data has moved; if the restore made it the current key, rotate first). The original key is never
   retired: searching by Aadhaar number depends on it (the numbers themselves move to the new key).
 - **Rotate sign-in key.** New sign-in tokens are signed with a new key. Tokens already issued stay valid until they

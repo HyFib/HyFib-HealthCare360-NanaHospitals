@@ -26,11 +26,12 @@ public sealed record DataKeyStatus(string KeyId, DateTimeOffset? Since, int Keys
 
 /// <summary>
 /// A key a rotation added, no longer current, and what it still encrypts: values (identifiers and secret settings),
-/// documents and scheduled report files, and stored answers to repeated requests, which expire within a day. It can be
-/// retired once it encrypts nothing and the current key has been current for a day (<see cref="RetireFrom"/>).
+/// documents and scheduled report files, stored answers to repeated requests, which expire within a day, and changes
+/// waiting for approval that hold such a value, each of which is decided, withdrawn or lapses. It can be retired once it
+/// encrypts nothing and the current key has been current for a day (<see cref="RetireFrom"/>).
 /// </summary>
 /// <param name="RetireFrom">When the current key will have been current for a day, while it has not; null once it has.</param>
-public sealed record EarlierDataKey(string KeyId, DateTimeOffset? Since, long Values, long Documents, long Expiring, DateTimeOffset? RetireFrom, bool CanRetire);
+public sealed record EarlierDataKey(string KeyId, DateTimeOffset? Since, long Values, long Documents, long Expiring, long Waiting, DateTimeOffset? RetireFrom, bool CanRetire);
 
 /// <summary>The key that signs sign-in (access) tokens.</summary>
 public sealed record SigningKeyStatus(string KeyId, DateTimeOffset? Since, KeyRotationEvent? LastRotation);
@@ -193,7 +194,7 @@ internal sealed class KeyRotationService(
             var earlier = (await EarlierAsync(ct)).Single(k => k.KeyId == id);
             if (!earlier.CanRetire)
             {
-                return earlier.RetireFrom is { } from && earlier.Values + earlier.Documents + earlier.Expiring == 0
+                return earlier.RetireFrom is { } from && earlier.Values + earlier.Documents + earlier.Expiring + earlier.Waiting == 0
                     ? Error.Rule("keys.rotated_recently",
                         $"The data key was rotated less than a day ago, so something may still be being written with key {id}. Retire it in {Math.Max(1, (int)Math.Ceiling((from - time.GetUtcNow()).TotalHours))} hour(s).")
                     : Error.Rule("keys.in_use", $"Key {id} still encrypts {InUse(earlier)}. Retire it once nothing is left on it.");
@@ -240,7 +241,7 @@ internal sealed class KeyRotationService(
         return keys.Select(k =>
             {
                 var use = usage.GetValueOrDefault(k.Id) ?? FieldKeyUse.None;
-                return new EarlierDataKey(k.Id, k.CreatedAt, use.Values, use.Documents, use.Expiring, wait, use.IsEmpty && wait is null);
+                return new EarlierDataKey(k.Id, k.CreatedAt, use.Values, use.Documents, use.Expiring, use.Waiting, wait, use.IsEmpty && wait is null);
             })
             .ToList();
     }
@@ -262,6 +263,12 @@ internal sealed class KeyRotationService(
         if (key.Expiring > 0)
         {
             parts.Add(Count(key.Expiring, "stored answer to a repeated request, which expires within a day", "stored answers to repeated requests, which expire within a day"));
+        }
+
+        if (key.Waiting > 0)
+        {
+            parts.Add(Count(key.Waiting, "change waiting for approval, which can be decided or withdrawn in Approvals and lapses after 7 days",
+                "changes waiting for approval, which can be decided or withdrawn in Approvals and lapse after 7 days"));
         }
 
         return parts.Count == 1 ? parts[0] : string.Join(", ", parts[..^1]) + " and " + parts[^1];

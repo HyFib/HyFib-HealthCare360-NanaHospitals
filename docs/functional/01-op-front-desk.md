@@ -644,7 +644,7 @@ These are covered in → see 09-people-insights-admin.md, Privacy.
   - Waiting now ("Tokens not yet called");
   - Average wait ("Token issue to call, today");
   - Open enquiries;
-  - Visitors inside.
+  - Visitors inside (the active passes; a repair person counts until what was done is recorded, even past the pass's time).
 - **Department queues** ("Waiting patients and the token being served"): for each department, "Now: *token*" or "Not started", the number waiting, and a bar showing how many have been served.
 - **Visits by type**, for today.
 

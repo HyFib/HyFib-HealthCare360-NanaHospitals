@@ -1,3 +1,5 @@
+using System.Linq.Expressions;
+
 namespace HyFib.HealthCare360.Modules.Patients.Domain;
 
 public enum EnquiryType
@@ -117,6 +119,13 @@ public sealed class VisitorPass : AuditableEntity, IFacilityScoped
 
     /// <summary>Repair only: whether the work is finished. False when someone has to come again; null until they leave.</summary>
     public bool? WorkFinished { get; private set; }
+
+    /// <summary>
+    /// The passes of the people inside at this moment: not closed, and within their time. A repair person past theirs is
+    /// still inside, since they are checked out with what they did (<see cref="FinishRepair"/>).
+    /// </summary>
+    public static Expression<Func<VisitorPass, bool>> InsideAt(DateTimeOffset at) =>
+        v => v.Status == VisitorPassStatus.Active && (v.ValidUntil > at || v.Kind == VisitorKind.Repair);
 
     /// <summary>
     /// The visitor leaves, or the pass is revoked. A repair person is checked out with what they did

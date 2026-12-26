@@ -2163,7 +2163,10 @@ Protection Act 2023 and the DPDP Rules 2025 (in force for hospitals from May 202
     it. Once nothing is, and the current key has been current for a day (so anything still being encrypted with the
     old key as it changed has been written, and moved), it offers to retire the key. The administrator gives their
     password again, the server deletes the key, and the audit log records it. Stored answers to repeated requests are
-    not moved: they are kept a day, so a key waits for them to expire. Backups made before keep their own copy of the
+    not moved: they are kept a day, so a key waits for them to expire. Nor is a change waiting for a second person's
+    approval that holds an encrypted value (a corrected ABHA or Aadhaar number, a bank account, a secret setting): it
+    stays exactly as it was asked for, so a key waits until each is approved, rejected or withdrawn, or lapses after 7
+    days, and the screen says how many there are. Backups made before keep their own copy of the
     key, so they still restore, and a restore of one puts the key back. When it also makes that key current again (the
     backup was made while it was), rotate the data key again.
   - *What does not rotate.* The Aadhaar index stays on the original key: numbers linked before December 2026 have only their
