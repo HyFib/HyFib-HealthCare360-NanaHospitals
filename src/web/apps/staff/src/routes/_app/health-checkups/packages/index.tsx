@@ -1,10 +1,11 @@
 import { Badge, Button, Caption1, Field, SearchBox, Switch, Text } from '@fluentui/react-components';
 import { AddRegular } from '@fluentui/react-icons';
-import { formatInr, useDebouncedValue, usePermission } from '@hc360/core';
+import { formatInr, useDebouncedValue } from '@hc360/core';
 import { DataTable, FilterBar, Page, PageHeader, Section, StatusBadge } from '@hc360/ui';
 import { useQuery } from '@tanstack/react-query';
 import { createFileRoute, useNavigate } from '@tanstack/react-router';
 import { useState } from 'react';
+import { usePermission } from '@/lib/permissions';
 import { checkupQueries } from '@/modules/health-checkups/api';
 import { packageAudience } from '@/modules/health-checkups/packageText';
 

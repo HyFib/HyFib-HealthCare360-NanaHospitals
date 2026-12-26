@@ -1,7 +1,7 @@
-import { usePermission } from '@hc360/core';
 import { EmptyState, ErrorState, LoadingState, Page, PageHeader, Section } from '@hc360/ui';
 import { useQuery } from '@tanstack/react-query';
 import { createFileRoute, useNavigate } from '@tanstack/react-router';
+import { usePermission } from '@/lib/permissions';
 import { checkupQueries } from '@/modules/health-checkups/api';
 import { PackageForm } from '@/modules/health-checkups/PackageForm';
 import { PackageView } from '@/modules/health-checkups/PackageView';
