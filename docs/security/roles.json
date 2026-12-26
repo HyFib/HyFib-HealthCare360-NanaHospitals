@@ -3,8 +3,8 @@
   "version": 1,
   "totals": {
     "roles": 32,
-    "permissions": 313,
-    "guardedEndpoints": 1922,
+    "permissions": 315,
+    "guardedEndpoints": 1928,
     "approvalKinds": 96
   },
   "security": {
@@ -24,7 +24,7 @@
       "defaultPermissions": [
         "*"
       ],
-      "endpoints": 1922,
+      "endpoints": 1928,
       "mfa": "required-by-role",
       "canBeTurnedOff": false
     },
@@ -32,6 +32,7 @@
       "name": "HospitalAdmin",
       "description": "Hospital administration, masters, users and reports",
       "defaultPermissions": [
+        "aadhaar.open",
         "abdm.export",
         "admin.audit.read",
         "admin.devices.manage",
@@ -188,6 +189,7 @@
         "ot.read",
         "ot.reports.read",
         "ot.theatres.manage",
+        "patients.aadhaar.record",
         "patients.back_entry",
         "patients.back_entry.approve",
         "patients.consents",
@@ -260,7 +262,7 @@
         "visits.manage",
         "visits.read"
       ],
-      "endpoints": 1411,
+      "endpoints": 1417,
       "mfa": "required-by-role",
       "canBeTurnedOff": true
     },
@@ -361,7 +363,7 @@
         "visits.manage",
         "visits.read"
       ],
-      "endpoints": 555,
+      "endpoints": 556,
       "mfa": "optional",
       "canBeTurnedOff": true
     },
@@ -426,6 +428,7 @@
         "ot.checklists.record",
         "ot.materials.record",
         "ot.read",
+        "patients.aadhaar.record",
         "patients.back_entry",
         "patients.break_glass",
         "patients.consents",
@@ -459,7 +462,7 @@
         "visits.manage",
         "visits.read"
       ],
-      "endpoints": 589,
+      "endpoints": 591,
       "mfa": "optional",
       "canBeTurnedOff": true
     },
@@ -491,6 +494,7 @@
         "integrations.labels.print",
         "lab.orders.create",
         "masters.read",
+        "patients.aadhaar.record",
         "patients.back_entry",
         "patients.consents",
         "patients.contact.read",
@@ -514,7 +518,7 @@
         "visits.manage",
         "visits.read"
       ],
-      "endpoints": 359,
+      "endpoints": 361,
       "mfa": "optional",
       "canBeTurnedOff": true
     },
@@ -543,6 +547,7 @@
         "insurance.policies.manage",
         "integrations.labels.print",
         "masters.read",
+        "patients.aadhaar.record",
         "patients.back_entry",
         "patients.contact.read",
         "patients.read",
@@ -553,7 +558,7 @@
         "tasks.work",
         "visits.read"
       ],
-      "endpoints": 264,
+      "endpoints": 266,
       "mfa": "optional",
       "canBeTurnedOff": true
     },
@@ -585,7 +590,7 @@
         "tasks.work",
         "visits.read"
       ],
-      "endpoints": 210,
+      "endpoints": 211,
       "mfa": "optional",
       "canBeTurnedOff": true
     },
@@ -607,6 +612,7 @@
         "insurance.preauth.manage",
         "integrations.labels.print",
         "masters.read",
+        "patients.aadhaar.record",
         "patients.contact.read",
         "patients.documents",
         "patients.read",
@@ -617,7 +623,7 @@
         "tasks.work",
         "visits.read"
       ],
-      "endpoints": 236,
+      "endpoints": 238,
       "mfa": "optional",
       "canBeTurnedOff": true
     },
@@ -668,7 +674,7 @@
         "tasks.work",
         "visits.read"
       ],
-      "endpoints": 278,
+      "endpoints": 279,
       "mfa": "optional",
       "canBeTurnedOff": true
     },
@@ -691,6 +697,7 @@
         "lab.samples.collect",
         "lab.samples.receive",
         "masters.read",
+        "patients.aadhaar.record",
         "patients.read",
         "quality.incidents.report",
         "tasks.create",
@@ -698,7 +705,7 @@
         "tasks.work",
         "visits.read"
       ],
-      "endpoints": 167,
+      "endpoints": 169,
       "mfa": "optional",
       "canBeTurnedOff": true
     },
@@ -729,7 +736,7 @@
         "tasks.work",
         "visits.read"
       ],
-      "endpoints": 178,
+      "endpoints": 179,
       "mfa": "optional",
       "canBeTurnedOff": true
     },
@@ -755,7 +762,7 @@
         "tasks.work",
         "visits.read"
       ],
-      "endpoints": 138,
+      "endpoints": 139,
       "mfa": "optional",
       "canBeTurnedOff": true
     },
@@ -785,7 +792,7 @@
         "tasks.work",
         "visits.read"
       ],
-      "endpoints": 154,
+      "endpoints": 155,
       "mfa": "optional",
       "canBeTurnedOff": true
     },
@@ -809,7 +816,7 @@
         "tasks.work",
         "visits.read"
       ],
-      "endpoints": 125,
+      "endpoints": 126,
       "mfa": "optional",
       "canBeTurnedOff": true
     },
@@ -833,7 +840,7 @@
         "tasks.work",
         "visits.read"
       ],
-      "endpoints": 122,
+      "endpoints": 123,
       "mfa": "optional",
       "canBeTurnedOff": true
     },
@@ -939,7 +946,7 @@
         "tasks.work",
         "visits.read"
       ],
-      "endpoints": 314,
+      "endpoints": 315,
       "mfa": "optional",
       "canBeTurnedOff": true
     },
@@ -972,7 +979,7 @@
         "tasks.work",
         "visits.read"
       ],
-      "endpoints": 165,
+      "endpoints": 166,
       "mfa": "optional",
       "canBeTurnedOff": true
     },
@@ -998,7 +1005,7 @@
         "tasks.work",
         "visits.read"
       ],
-      "endpoints": 133,
+      "endpoints": 134,
       "mfa": "optional",
       "canBeTurnedOff": true
     },
@@ -1023,7 +1030,7 @@
         "tasks.work",
         "visits.read"
       ],
-      "endpoints": 122,
+      "endpoints": 123,
       "mfa": "optional",
       "canBeTurnedOff": true
     },
@@ -1053,7 +1060,7 @@
         "tasks.work",
         "visits.read"
       ],
-      "endpoints": 145,
+      "endpoints": 146,
       "mfa": "optional",
       "canBeTurnedOff": true
     },
@@ -1081,7 +1088,7 @@
         "tasks.work",
         "visits.read"
       ],
-      "endpoints": 144,
+      "endpoints": 145,
       "mfa": "optional",
       "canBeTurnedOff": true
     },
@@ -1222,7 +1229,7 @@
         "tasks.work",
         "visits.read"
       ],
-      "endpoints": 187,
+      "endpoints": 188,
       "mfa": "required-to-administer",
       "canBeTurnedOff": true
     },
@@ -1272,7 +1279,7 @@
         "tasks.work",
         "visits.read"
       ],
-      "endpoints": 314,
+      "endpoints": 315,
       "mfa": "required-to-administer",
       "canBeTurnedOff": true
     },
@@ -1315,7 +1322,7 @@
         "tasks.work",
         "visits.read"
       ],
-      "endpoints": 286,
+      "endpoints": 287,
       "mfa": "required-by-role",
       "canBeTurnedOff": true
     },
@@ -1354,6 +1361,16 @@
     }
   ],
   "permissions": [
+    {
+      "name": "aadhaar.open",
+      "area": "Aadhaar",
+      "description": "See an Aadhaar number in full, with a reason (others see its last four digits); each opening is recorded",
+      "defaultRoles": [
+        "HospitalAdmin"
+      ],
+      "administrative": false,
+      "endpoints": 4
+    },
     {
       "name": "abdm.export",
       "area": "Interoperability",
@@ -2142,7 +2159,7 @@
         "HospitalAdmin"
       ],
       "administrative": false,
-      "endpoints": 6
+      "endpoints": 7
     },
     {
       "name": "canteen.cancellations.approve",
@@ -3988,6 +4005,21 @@
       "endpoints": 3
     },
     {
+      "name": "patients.aadhaar.record",
+      "area": "Patients",
+      "description": "Add a patient's Aadhaar number at any desk when none is on record (only its last four digits then show)",
+      "defaultRoles": [
+        "Billing",
+        "FrontOffice",
+        "HospitalAdmin",
+        "InsuranceDesk",
+        "LabTechnician",
+        "Nurse"
+      ],
+      "administrative": false,
+      "endpoints": 1
+    },
+    {
       "name": "patients.back_entry",
       "area": "Downtime",
       "description": "Ask for a late back-entry of paper records older than their window",
@@ -4158,7 +4190,7 @@
         "Radiologist"
       ],
       "administrative": false,
-      "endpoints": 10
+      "endpoints": 11
     },
     {
       "name": "patients.register",
