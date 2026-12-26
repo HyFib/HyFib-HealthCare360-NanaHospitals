@@ -33,7 +33,7 @@ internal sealed class PharmacyAuditReport : ReportDefinition
             C.Text("document", "Document"),
             C.Text("store", "Store"),
             C.Text("by", "Done by"),
-            C.Text("detail", "Reason or note"),
+            C.Note("detail", "Reason or note"),
             C.Money("amount", "Amount"),
         ],
         null,

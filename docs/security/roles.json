@@ -3,8 +3,8 @@
   "version": 1,
   "totals": {
     "roles": 32,
-    "permissions": 313,
-    "guardedEndpoints": 1924,
+    "permissions": 315,
+    "guardedEndpoints": 1929,
     "approvalKinds": 96
   },
   "security": {
@@ -24,7 +24,7 @@
       "defaultPermissions": [
         "*"
       ],
-      "endpoints": 1924,
+      "endpoints": 1929,
       "mfa": "required-by-role",
       "canBeTurnedOff": false
     },
@@ -1588,7 +1588,7 @@
         "QualityManager"
       ],
       "administrative": false,
-      "endpoints": 14
+      "endpoints": 15
     },
     {
       "name": "analytics.dashboards.manage",
@@ -1602,12 +1602,28 @@
       "endpoints": 4
     },
     {
+      "name": "analytics.executive.monthly",
+      "area": "Analytics",
+      "description": "On the executive dashboard outside the hospital: see the monthly report of out-patients, in-patients and discharges (alone, nothing else there)",
+      "defaultRoles": [],
+      "administrative": false,
+      "endpoints": 3
+    },
+    {
       "name": "analytics.executive.remote",
       "area": "Analytics",
       "description": "Sign in to the executive dashboard from outside the hospital, over the internet (an authenticator code every time; a Super Admin needs this too)",
       "defaultRoles": [],
       "administrative": false,
-      "endpoints": 2
+      "endpoints": 7
+    },
+    {
+      "name": "analytics.executive.reports",
+      "area": "Analytics",
+      "description": "On the executive dashboard outside the hospital: see the headline figures and open the reports the person may open at the hospital, except those that list patients",
+      "defaultRoles": [],
+      "administrative": false,
+      "endpoints": 6
     },
     {
       "name": "analytics.finance.read",
@@ -1618,7 +1634,7 @@
         "HospitalAdmin"
       ],
       "administrative": false,
-      "endpoints": 14
+      "endpoints": 15
     },
     {
       "name": "analytics.kpi_targets.manage",
@@ -1640,7 +1656,7 @@
         "MisAnalyst"
       ],
       "administrative": false,
-      "endpoints": 14
+      "endpoints": 15
     },
     {
       "name": "analytics.pharmacy.patients.read",
@@ -1652,7 +1668,7 @@
         "Pharmacist"
       ],
       "administrative": false,
-      "endpoints": 11
+      "endpoints": 13
     },
     {
       "name": "analytics.pharmacy.read",
@@ -1664,7 +1680,7 @@
         "Pharmacist"
       ],
       "administrative": false,
-      "endpoints": 11
+      "endpoints": 13
     },
     {
       "name": "analytics.schedules.manage",
