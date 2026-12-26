@@ -64,12 +64,16 @@ public static class PharmacyPermissions
     public const string Camps = "pharmacy.camps";
 
     /// <summary>
-    /// Record the people seen at a medical camp: name, age, phone numbers and vital signs. Every staff role, by default, since
-    /// anyone may help at a camp. It opens nobody's record, and of the camps it shows only which are open, to choose one.
+    /// Record the people seen at a medical camp: name, age, phone numbers and vital signs. The administration alone, by default.
+    /// A permission of its own, so a hospital can give a role the entering alone: it opens nobody's record, and of the camps it
+    /// shows only which are open, to choose one.
     /// </summary>
     public const string CampRecordsEnter = "camps.records.enter";
 
-    /// <summary>See the people recorded at every camp, search them and correct them. The administration alone, by default.</summary>
+    /// <summary>
+    /// See the people recorded at every camp, search them, correct them and upload them from the hospital's Excel format. The
+    /// administration alone, by default.
+    /// </summary>
     public const string CampRecordsManage = "camps.records.manage";
 
     /// <summary>Anyone working a pharmacy counter (stock pickers, queue, batch lists).</summary>
@@ -96,8 +100,8 @@ public static class PharmacyPermissions
             [SystemRoles.Pharmacist, SystemRoles.QualityManager, SystemRoles.HospitalAdmin]),
         new(Camps, "Pharmacy", "Record medical camps, issue medicines to them free of cost (no bill) and take back what comes back unused", Pharmacy),
         new(CampRecordsEnter, "Camp records", "Record the people seen at medical camps (name, age, phone numbers, vital signs), without opening those already saved",
-            PlatformPermissions.AllStaff),
-        new(CampRecordsManage, "Camp records", "See, search and correct the people recorded at medical camps, with their phone numbers and vital signs", [SystemRoles.HospitalAdmin]),
+            [SystemRoles.HospitalAdmin]),
+        new(CampRecordsManage, "Camp records", "See, search, correct and upload from Excel the people recorded at medical camps, with their phone numbers and vital signs", [SystemRoles.HospitalAdmin]),
         new(GstConfigure, "Pharmacy", "Set the pharmacy's own GSTIN, its legal name and the day the pharmacy bills under it from", [SystemRoles.HospitalAdmin]),
     ];
 }

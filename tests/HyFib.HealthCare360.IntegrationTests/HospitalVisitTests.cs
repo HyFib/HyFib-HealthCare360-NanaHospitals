@@ -19,6 +19,7 @@ public sealed class HospitalVisitTests(HospitalServer server)
 {
     private const string Visits = "/api/v1/front-office/hospital-visits";
     private const string Passes = "/api/v1/front-office/visitor-passes";
+    private const string Overview = "/api/v1/front-office/dashboard";
 
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
@@ -60,13 +61,7 @@ public sealed class HospitalVisitTests(HospitalServer server)
         var recorded = await frontOffice.PostAsync<Recorded>(Visits, RepairBy(name));
 
         await RefusedAsync(frontOffice, $"{Passes}/{recorded.Id}/checkout", null, "visitor.work_needed");
-        await using (var scope = server.Services.CreateAsyncScope())
-        {
-            var past = DateTimeOffset.UtcNow.AddHours(-1);
-            (await scope.ServiceProvider.GetRequiredService<HospitalDbContext>().Set<VisitorPass>().IgnoreQueryFilters()
-                .Where(p => p.Id == recorded.Id)
-                .ExecuteUpdateAsync(p => p.SetProperty(x => x.ValidUntil, past), Ct)).ShouldBe(1);
-        }
+        await RunOutAsync(recorded.Id);
 
         (await PassesAsync(nurse, name)).ShouldHaveSingleItem().Status.ShouldBe(VisitorPassStatus.Expired, "It stays on the open list until the work is recorded.");
         await nurse.PostAsync($"{Visits}/{recorded.Id}/repair-done", new FinishRepairRequest(" Gas refilled; fan to be replaced ", false));
@@ -76,6 +71,24 @@ public sealed class HospitalVisitTests(HospitalServer server)
         (done.Status, done.WorkDone, done.WorkFinished).ShouldBe((VisitorPassStatus.CheckedOut, "Gas refilled; fan to be replaced", false));
         done.CheckedOutAt.ShouldNotBeNull();
         await RefusedAsync(nurse, $"{Visits}/{recorded.Id}/repair-done", new FinishRepairRequest("Again", true), "visitor.closed");
+    }
+
+    [Fact]
+    public async Task The_overview_counts_as_inside_whom_the_register_lists_a_repair_person_past_their_time_too()
+    {
+        var frontOffice = await server.SignInAsync(Users.FrontOffice);
+        var before = await InsideAsync(frontOffice);
+        var repair = await frontOffice.PostAsync<Recorded>(Visits, RepairBy("Technician " + Letters(8)));
+        var meeting = await frontOffice.PostAsync<Recorded>(Visits, MeetingWith("Visitor " + Letters(8)));
+        (await InsideAsync(frontOffice)).ShouldBe(before + 2);
+
+        await RunOutAsync(repair.Id);
+        (await InsideAsync(frontOffice)).ShouldBe(before + 2, "A repair person is inside until the work is recorded.");
+        await RunOutAsync(meeting.Id);
+        (await InsideAsync(frontOffice)).ShouldBe(before + 1, "Any other visitor's pass runs out on its own.");
+
+        await frontOffice.PostAsync($"{Visits}/{repair.Id}/repair-done", new FinishRepairRequest("Gas refilled", true));
+        (await InsideAsync(frontOffice)).ShouldBe(before);
     }
 
     [Fact]
@@ -132,6 +145,24 @@ public sealed class HospitalVisitTests(HospitalServer server)
 
     private static RecordHospitalVisitRequest MeetingWith(string name) => new(
         VisitorKind.Management, name, null, null, "Managing director", "Rate contract", null, null, null, ValidHours: 4);
+
+    // As if the pass's time had run out an hour ago.
+    private async Task RunOutAsync(Guid passId)
+    {
+        await using var scope = server.Services.CreateAsyncScope();
+        var past = DateTimeOffset.UtcNow.AddHours(-1);
+        (await scope.ServiceProvider.GetRequiredService<HospitalDbContext>().Set<VisitorPass>().IgnoreQueryFilters()
+            .Where(p => p.Id == passId)
+            .ExecuteUpdateAsync(p => p.SetProperty(x => x.ValidUntil, past), Ct)).ShouldBe(1);
+    }
+
+    // The overview's figure, which is always the number of passes the register lists as active.
+    private static async Task<int> InsideAsync(ApiClient client)
+    {
+        var inside = (await client.GetAsync<FrontOfficeDashboard>(Overview)).VisitorsInside;
+        (await client.GetAsync<PagedResult<VisitorPassDto>>($"{Passes}?activeOnly=true")).TotalCount.ShouldBe(inside);
+        return inside;
+    }
 
     private static async Task RefusedAsync(ApiClient client, string path, object? body, string code)
     {

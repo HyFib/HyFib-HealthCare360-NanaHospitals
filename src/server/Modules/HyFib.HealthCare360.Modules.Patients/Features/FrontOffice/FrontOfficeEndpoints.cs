@@ -265,7 +265,7 @@ internal static partial class FrontOfficeEndpoints
             .ToList();
 
         var openEnquiries = await db.Set<Enquiry>().CountAsync(e => e.Status == EnquiryStatus.Open || e.Status == EnquiryStatus.InProgress, ct);
-        var visitorsInside = await db.Set<VisitorPass>().CountAsync(v => v.Status == VisitorPassStatus.Active && v.ValidUntil > now, ct);
+        var visitorsInside = await db.Set<VisitorPass>().CountAsync(VisitorPass.InsideAt(now), ct);
 
         return TypedResults.Ok(new FrontOfficeDashboard(
             registrations, byType.Sum(t => t.Count), open, completed, tokens.Count(t => t.Status == TokenStatus.Waiting),
@@ -354,7 +354,7 @@ internal static partial class FrontOfficeEndpoints
         var passes = db.Set<VisitorPass>().AsNoTracking();
         if (activeOnly != false)
         {
-            passes = passes.Where(v => v.Status == VisitorPassStatus.Active && (v.ValidUntil > now || v.Kind == VisitorKind.Repair));
+            passes = passes.Where(VisitorPass.InsideAt(now));
         }
 
         if (kind is not null)

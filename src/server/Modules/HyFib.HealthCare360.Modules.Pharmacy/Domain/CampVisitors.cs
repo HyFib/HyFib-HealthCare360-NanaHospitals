@@ -19,7 +19,8 @@ public sealed record CampVisitorDetails(
     decimal? HeightCm,
     decimal? WeightKg,
     decimal? BloodGlucose,
-    GlucoseTiming GlucoseTiming);
+    GlucoseTiming GlucoseTiming,
+    bool MayContact = false);
 
 /// <summary>
 /// A person seen at a <see cref="MedicalCamp"/>: name, age, phone numbers and vital signs, as the hospital keeps them for every
@@ -80,6 +81,12 @@ public sealed class CampVisitor : AuditableEntity, IFacilityScoped
 
     /// <summary>The member of staff who ticked it.</summary>
     public Guid? AadhaarConsentBy { get; private set; }
+
+    /// <summary>
+    /// The person agreed that the hospital may call them afterwards. Only then does the CRM get their name, age and phone
+    /// numbers: they came for a check-up, not to be called.
+    /// </summary>
+    public bool MayContact { get; private set; }
 
     /// <summary>Temperature as entered, in <see cref="TemperatureUnit"/>.</summary>
     public decimal? Temperature { get; private set; }
@@ -178,7 +185,7 @@ public sealed class CampVisitor : AuditableEntity, IFacilityScoped
                 BloodGlucose, GlucoseTiming, Gcs: null),
             Age.EstimateDateOfBirth(AgeYears, AgeMonths ?? 0, campDate), campDate);
 
-    private static Error Final(MedicalCamp camp) => Error.Rule("camp.closed",
+    internal static Error Final(MedicalCamp camp) => Error.Rule("camp.closed",
         $"Camp {camp.Number} is {(camp.Status == MedicalCampStatus.Closed ? "closed" : "cancelled")}: the people counted at it are final.");
 
     private void Set(CampVisitorDetails d)
@@ -188,6 +195,7 @@ public sealed class CampVisitor : AuditableEntity, IFacilityScoped
         AgeMonths = d.AgeMonths;
         Phone = d.Phone;
         AlternatePhone = d.AlternatePhone;
+        MayContact = d.MayContact;
         Temperature = d.Temperature;
         TemperatureUnit = d.TemperatureUnit;
         Pulse = d.Pulse;

@@ -46,6 +46,9 @@ public sealed class Lead : AuditableEntity, IFacilityScoped
     /// <summary>Camp name, website form, corporate client…</summary>
     public string? SourceDetail { get; set; }
 
+    /// <summary>The person of a medical camp's records this lead was made from, so that nobody is added twice.</summary>
+    public Guid? CampVisitorId { get; set; }
+
     public Guid? CampaignId { get; set; }
     public Guid? ReferringDoctorId { get; set; }
     public Guid? InterestDepartmentId { get; set; }

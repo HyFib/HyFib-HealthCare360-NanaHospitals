@@ -14,24 +14,28 @@ import {
   Text,
   tokens,
 } from '@fluentui/react-components';
-import { AddRegular, EditRegular } from '@fluentui/react-icons';
+import { AddRegular, EditRegular, TargetArrowRegular } from '@fluentui/react-icons';
 import { formatDateOnly, formatPhone, useDebouncedValue } from '@hc360/core';
-import { DataTable, ErrorState, FilterBar, LoadingState, Page, PageHeader, Section } from '@hc360/ui';
-import { useQuery } from '@tanstack/react-query';
+import { DataTable, ErrorState, FilterBar, LoadingState, Page, PageHeader, Section, useNotify } from '@hc360/ui';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { createFileRoute, useNavigate } from '@tanstack/react-router';
 import { useState } from 'react';
 import { Can } from '@/lib/permissions';
 import {
   campChoice,
+  campVisitorApi,
   campVisitorQueries,
   campVitalChips,
   formatCampAge,
+  leadsAddedText,
   toValues,
   type CampVisitorDetail,
   type CampVisitorListItem,
 } from '@/modules/camp-records/campVisitors';
 import { CorrectVisitorDialog } from '@/modules/camp-records/CorrectVisitorDialog';
 import { CAMP_RECORDS_PERMISSIONS as P } from '@/modules/camp-records/permissions';
+import { crmKeys } from '@/modules/crm/api';
+import { CRM_PERMISSIONS } from '@/modules/crm/labels';
 import { VitalChipList } from '@/modules/emr/ChartSummary';
 import { openPath } from '@/modules/patients/aadhaar';
 import { OpenAadhaarButton } from '@/modules/patients/PatientAadhaar';
@@ -86,11 +90,18 @@ function CampRecordsPage() {
         title="Camp records"
         subtitle="Everyone recorded at a medical camp. Find a person by their mobile number."
         actions={
-          <Can permission={P.enter}>
-            <Button icon={<AddRegular />} onClick={() => void navigate({ to: '/camp-records/enter' })}>
-              Record visitors
-            </Button>
-          </Can>
+          <>
+            {search.camp && (
+              <Can permission={CRM_PERMISSIONS.leadsManage}>
+                <AddToCrm campId={search.camp} />
+              </Can>
+            )}
+            <Can permission={P.enter}>
+              <Button icon={<AddRegular />} onClick={() => void navigate({ to: '/camp-records/enter' })}>
+                Record visitors
+              </Button>
+            </Can>
+          </>
         }
       />
       <Section flush>
@@ -174,6 +185,7 @@ function CampRecordsPage() {
                       {v.aadhaarInFull && <OpenAadhaarButton path={openPath.campVisitor(v.id)} whose={v.name} />}
                     </Caption1>
                   )}
+                  {v.mayContact && <Caption1 className={styles.muted}>Agreed to a call</Caption1>}
                 </span>
               ),
             },
@@ -228,6 +240,29 @@ function CampRecordsPage() {
       </Section>
       {editing && <EditVisitor id={editing} onClose={() => setEditing(null)} />}
     </Page>
+  );
+}
+
+/** The chosen camp's people who agreed to a call become CRM leads: those entered one by one, or after a file was uploaded. */
+function AddToCrm({ campId }: { campId: string }) {
+  const notify = useNotify();
+  const queryClient = useQueryClient();
+  const add = useMutation({
+    mutationFn: () => campVisitorApi.addToCrm(campId),
+    onSuccess: (done) => {
+      if (done.added > 0) {
+        notify.success('Added to the CRM', leadsAddedText(done));
+      } else {
+        notify.info('Nobody to add', leadsAddedText(done));
+      }
+      void queryClient.invalidateQueries({ queryKey: crmKeys.leads });
+    },
+    onError: (error) => notify.error(error, 'Nobody was added to the CRM'),
+  });
+  return (
+    <Button icon={<TargetArrowRegular />} onClick={() => add.mutate()} disabledFocusable={add.isPending}>
+      Add to CRM
+    </Button>
   );
 }
 

@@ -4861,6 +4861,10 @@
    "mfa": "required-by-role",
    "permissions": [
     {
+     "name": "aadhaar.open",
+     "description": "See an Aadhaar number in full, with a reason (others see its last four digits); each opening is recorded"
+    },
+    {
      "name": "abdm.export",
      "description": "Export discharge summaries, lab reports, radiology and cardiology reports, consultation notes, prescriptions and bills as ABDM health records, and link them to the patient's ABHA (every export and link is audited). Staff only: it does not check the record-sharing consent, so never give it to an integration service account"
     },
@@ -5483,6 +5487,10 @@
     {
      "name": "ot.theatres.manage",
      "description": "Add and edit operation theatres"
+    },
+    {
+     "name": "patients.aadhaar.record",
+     "description": "Add a patient's Aadhaar number at any desk when none is on record (only its last four digits then show)"
     },
     {
      "name": "patients.back_entry",
@@ -9291,6 +9299,10 @@
      "description": "View theatres, the OT calendar and surgery records"
     },
     {
+     "name": "patients.aadhaar.record",
+     "description": "Add a patient's Aadhaar number at any desk when none is on record (only its last four digits then show)"
+    },
+    {
      "name": "patients.back_entry",
      "description": "Ask for a late back-entry of paper records older than their window"
     },
@@ -10586,6 +10598,10 @@
      "description": "View facilities, departments, doctors and services"
     },
     {
+     "name": "patients.aadhaar.record",
+     "description": "Add a patient's Aadhaar number at any desk when none is on record (only its last four digits then show)"
+    },
+    {
      "name": "patients.back_entry",
      "description": "Ask for a late back-entry of paper records older than their window"
     },
@@ -11387,6 +11403,10 @@
     {
      "name": "masters.read",
      "description": "View facilities, departments, doctors and services"
+    },
+    {
+     "name": "patients.aadhaar.record",
+     "description": "Add a patient's Aadhaar number at any desk when none is on record (only its last four digits then show)"
     },
     {
      "name": "patients.back_entry",
@@ -12459,6 +12479,10 @@
     {
      "name": "masters.read",
      "description": "View facilities, departments, doctors and services"
+    },
+    {
+     "name": "patients.aadhaar.record",
+     "description": "Add a patient's Aadhaar number at any desk when none is on record (only its last four digits then show)"
     },
     {
      "name": "patients.contact.read",
@@ -13706,6 +13730,10 @@
     {
      "name": "masters.read",
      "description": "View facilities, departments, doctors and services"
+    },
+    {
+     "name": "patients.aadhaar.record",
+     "description": "Add a patient's Aadhaar number at any desk when none is on record (only its last four digits then show)"
     },
     {
      "name": "patients.read",
