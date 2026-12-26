@@ -1231,7 +1231,8 @@ FrontOffice and HospitalAdmin.
   UIDAI's response code, the reader's provider and model, who checked and when. Never the number or the capture. The
   check is audited (`patient.identity_checked`, a warning when the fingerprint did not match).
 * **Linked.** A verified Aadhaar number is then linked to a record that had none (`linkedAadhaar`: last 4 digits and
-  blind index, as at registration; audited as `patient.aadhaar_linked`). The database keeps one record per Aadhaar
+  blind index only, though registration keeps the full number: UIDAI allows a number used for authentication to be kept
+  only in an Aadhaar Data Vault; audited as `patient.aadhaar_linked`). The database keeps one record per Aadhaar
   number (`ux_patients_aadhaar_index`). If another desk linked the number to another record while UIDAI answered, the
   check is still kept but the number is not linked, and the answer is 409 `patient.aadhaar_in_use`, naming that UHID.
   Registration and editing give the same answer when they lose such a race.

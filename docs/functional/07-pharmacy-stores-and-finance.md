@@ -239,7 +239,7 @@ Payout: **Awaiting approval** → **Approved, to pay** → **Paid**. Accrual: **
 
 **Rules and checks.** The same name and phone number twice at a camp is asked about first; a family can share a number. The same Aadhaar number twice is asked about too. A value that calls for a doctor at once is shown in red as the person is saved. A camp visitor is not a registered patient and has no UHID. Nobody is added once the camp is closed, so enter paper lists first.
 
-Ask for the Aadhaar number only if the person agrees, and never turn anyone away for not giving it. HC360 keeps its last 4 digits and a code to find the person by, never the number.
+Ask for the Aadhaar number only if the person agrees, and never turn anyone away for not giving it. HC360 keeps the number encrypted; staff see its last 4 digits.
 
 ### 9b. Find camp visitors
 **Where:** Patient services › Camp records › Find camp visitors · **Route:** `/camp-records` · **Used by:** Hospital admin (`camps.records.manage`)
@@ -252,6 +252,7 @@ Ask for the Aadhaar number only if the person agrees, and never turn anyone away
 - **Search** — by mobile number (the person's own or the alternate one), name or the full Aadhaar number.
 - **Camp**, **Without vital signs**, **Past the period kept** — narrow the list.
 - **Edit** — click a person to see the numbers in full, correct details or add vital signs, also after the camp is closed.
+- **Show in full** (`aadhaar.open`) — opens a person's Aadhaar number. Say why; it is recorded with your name.
 - **Entered in error** — takes a person entered twice or by mistake off an open camp, with a reason.
 
 **Rules and checks.** Records are kept 5 years from the camp's day (Privacy › Retention, Camp records), then listed for the hospital to decide on; nothing is deleted by itself. Every look at the list or a person is recorded.

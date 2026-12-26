@@ -682,9 +682,10 @@ It follows the pharmacy feature's switch, as the camps do.
   taken. Their limits are `RecordVitalsRequestValidator`'s, run on the same request, and the flags `VitalSignsAssessor`'s,
   for the age on the camp's day. Each is optional, and the screens count who has none. Pain score, GCS and the early warning
   scores belong to a bed or an emergency and are not asked.
-* **Aadhaar.** Optional: nobody is refused for not giving it. As for a registered patient, only the last four digits and a
-  keyed blind index (`FixedBlindIndex`) are kept, never the number, so it finds a person but cannot be read back. Both are
-  left out of the audit trail, and no error, log line or report repeats the number. A correction that leaves it out keeps
+* **Aadhaar.** Optional: nobody is refused for not giving it. As for a registered patient, the number is
+  kept encrypted with its last four digits and a keyed blind index (`AadhaarCustody`; SECURITY.md, "Aadhaar numbers"). The
+  screens show the last four digits; `aadhaar.open` beside `camps.records.manage` opens the number, with a reason. All of it
+  is left out of the audit trail, and no error, log line or report repeats the number. A correction that leaves it out keeps
   what is on record; `removeAadhaar` takes it off. HC360 does not record the person's consent to giving it: the hospital
   settles the wording and keeps the record.
 * **Who.** Every staff role records people, by default; the hospital administrator alone sees them. `camps.records.enter`
@@ -718,6 +719,7 @@ It follows the pharmacy feature's switch, as the camps do.
 | GET | `/api/v1/camp-records/visitors?page&search&camp&withoutVitals&pastPeriod` | `camps.records.manage` | → paged `CampVisitorListItem` with the camp, the flags and `keepUntil`, latest camp first |
 | GET | `/api/v1/camp-records/visitors/{id}` | `camps.records.manage` | → `CampVisitorDetail`, with the phone numbers in full |
 | PUT | `/api/v1/camp-records/visitors/{id}` | either | `SaveCampVisitorRequest` with `version` (required) → `CampVisitorSaved`; with `camps.records.enter` alone only one's own and only while the camp is open (403 `camp_visitor.not_yours`); an administrator's is allowed after the camp is closed, since it changes no count; 422 `camp_visitor.voided` |
+| POST | `/api/v1/camp-records/visitors/{id}/aadhaar/open` | `camps.records.manage` and `aadhaar.open` | `OpenAadhaarRequest` (reason, 10 to 300 characters) → `OpenedAadhaar` (number); audited `aadhaar.opened`; 422 `aadhaar.not_kept` when only the last four digits are on record |
 | POST | `/api/v1/camp-records/visitors/{id}/entered-in-error` | `camps.records.manage` | `CampVisitorErrorRequest` (reason, version) → 204; 422 `camp.closed`, `camp_visitor.voided` |
 
 The medicines given at a camp are not tied to a person: the pharmacy issues a kit to the camp and takes back what is

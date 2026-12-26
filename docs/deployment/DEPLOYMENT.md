@@ -584,7 +584,7 @@ have been exposed.
   the current key has been current for a day, **Retire** deletes the key from the server, after you give your password
   again. Backups made before keep their own copy of it, so they still restore, and restoring one puts it back (retire
   it again once its data has moved; if the restore made it the current key, rotate first). The original key is never
-  retired: searching by Aadhaar number depends on it.
+  retired: searching by Aadhaar number depends on it (the numbers themselves move to the new key).
 - **Rotate sign-in key.** New sign-in tokens are signed with a new key. Tokens already issued stay valid until they
   expire, within minutes, so nobody is signed out. It can be rotated again once those have expired.
 
