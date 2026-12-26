@@ -61,7 +61,9 @@ internal sealed class PatientConfiguration : IEntityTypeConfiguration<Patient>
         b.Property(x => x.AbhaNumberMasked).HasMaxLength(20);
         b.Property(x => x.AbhaAddress).HasMaxLength(128);
         b.Property(x => x.AadhaarLast4).HasMaxLength(4);
-        // On the original key for good (FixedBlindIndex): only the last four digits are kept, so it cannot be computed again.
+        b.Property(x => x.AadhaarCipher).HasMaxLength(256).IsProtectedValue();
+        // On the original key for good (FixedBlindIndex): the numbers linked before the number was kept in full have only this and
+        // the last four digits, so theirs cannot be computed again, and every number is looked for the same way.
         b.Property(x => x.AadhaarIndex).HasMaxLength(64);
         b.Property(x => x.Notes).HasMaxLength(2000);
         b.ComplexProperty(x => x.Address, a =>
@@ -220,11 +222,17 @@ internal sealed class VisitorPassConfiguration : IEntityTypeConfiguration<Visito
         b.Property(x => x.Relation).HasMaxLength(64);
         b.Property(x => x.IdProofType).HasMaxLength(64);
         b.Property(x => x.IdProofLast4).HasMaxLength(4);
+        b.Property(x => x.AadhaarCipher).HasMaxLength(256).IsProtectedValue();
+        b.Property(x => x.AadhaarIndex).HasMaxLength(64);
         b.Property(x => x.Purpose).HasMaxLength(200);
         b.Property(x => x.Location).HasMaxLength(128);
+        b.Property(x => x.Organisation).HasMaxLength(200);
+        b.Property(x => x.PersonToMeet).HasMaxLength(200);
+        b.Property(x => x.WorkDone).HasMaxLength(1000);
         b.HasIndex(x => x.PassNumber).IsUnique();
         b.HasIndex(x => new { x.Status, x.ValidUntil });
         b.HasIndex(x => x.PatientId);
+        b.HasIndex(x => x.AadhaarIndex).HasFilter("aadhaar_index IS NOT NULL");
     }
 }
 

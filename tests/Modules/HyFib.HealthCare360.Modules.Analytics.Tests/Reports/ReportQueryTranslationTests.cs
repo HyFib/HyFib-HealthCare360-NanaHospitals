@@ -144,10 +144,29 @@ public sealed class ReportQueryTranslationTests
         System.Text.RegularExpressions.Regex.Count(sql, @"NOT \(?\w+\.is_deleted").ShouldBe(1, sql);
     }
 
-    private static async Task<List<string>> SqlOfAsync(string reportId)
+    [Fact]
+    public async Task The_near_expiry_report_leaves_out_what_has_expired_and_other_stores_only_when_asked()
+    {
+        const string NotExpired = "expiry_date >= ";
+        const string Pharmacies = "FROM supplychain.stores";
+        var usual = (await SqlOfAsync("near-expiry-stock"))[0];
+        usual.ShouldNotContain(NotExpired);
+        usual.ShouldNotContain(Pharmacies);
+
+        var overview = (await SqlOfAsync("near-expiry-stock", new() { ["show"] = "notYetExpired", ["storeType"] = "pharmacy" }))[0];
+        overview.ShouldContain(NotExpired);
+        overview.ShouldContain(Pharmacies);
+
+        // A store named wins over the kind of store.
+        var one = (await SqlOfAsync("near-expiry-stock", new() { ["storeId"] = FilterId.ToString(), ["storeType"] = "pharmacy" }))[0];
+        one.ShouldContain("store_id = ");
+        one.ShouldNotContain(Pharmacies);
+    }
+
+    private static async Task<List<string>> SqlOfAsync(string reportId, Dictionary<string, string?>? inputs = null)
     {
         var definition = new ReportCatalog().Find(reportId)!;
-        var arguments = ReportParameterBinder.Bind(definition.Descriptor, null, ReportTestHarness.Today).Value;
+        var arguments = ReportParameterBinder.Bind(definition.Descriptor, inputs, ReportTestHarness.Today).Value;
         using var db = ReportTestHarness.CreateContext(ReportTestHarness.FacilityId);
         var executor = new SqlCapturingExecutor();
         await definition.RunAsync(new ReportContext(db, arguments, ReportTestHarness.Now, executor, 100), TestContext.Current.CancellationToken);

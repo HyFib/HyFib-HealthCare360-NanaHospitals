@@ -584,7 +584,7 @@ have been exposed.
   the current key has been current for a day, **Retire** deletes the key from the server, after you give your password
   again. Backups made before keep their own copy of it, so they still restore, and restoring one puts it back (retire
   it again once its data has moved; if the restore made it the current key, rotate first). The original key is never
-  retired: searching by Aadhaar number depends on it.
+  retired: searching by Aadhaar number depends on it (the numbers themselves move to the new key).
 - **Rotate sign-in key.** New sign-in tokens are signed with a new key. Tokens already issued stay valid until they
   expire, within minutes, so nobody is signed out. It can be rotated again once those have expired.
 
@@ -1417,9 +1417,10 @@ same shared folder, as a UNC path such as `\\NAS\HC360-BI`, on every server, and
 ### The executive dashboard from outside the hospital
 
 The hospital's leaders can see the Executive dashboard's figures on their own phone or computer, wherever they are.
-HC360 serves them from the hospital's server as a small web app of its own: the KPIs of a period and a facility, with
-their targets and daily trends, to read only. It shows no patient, no report, and nothing else of HC360. It is off until
-the hospital turns it on.
+HC360 serves them from the hospital's server as a small web app of its own, to read only: the KPIs of a period and a
+facility with their targets and daily trends, the MIS reports with their filters, and a monthly report of out-patients,
+in-patients and discharges. Each person sees the parts they are given (step 6). It names no patient: the reports that list
+patients, and what staff typed in their own words, stay at the hospital. It is off until the hospital turns it on.
 
 **How it is reached.** HC360 answers it on a port of its own, 7363, on the server machine alone
 (`https://localhost:7363/executive/`). A tunnel's agent on the same machine reaches out to its provider, and visitors
@@ -1506,17 +1507,23 @@ never the staff app (7360), PostgreSQL or Remote Desktop. Where HC360 uses a cer
 name on the certificate.
 
 **6. Who may sign in**, in HC360 at the hospital:
-1. In Administration › Roles and permissions, the Super Administrator makes a role, such as *Executive dashboard
-   outside*, with `analytics.executive.remote`, and with `analytics.mis.read` for the KPIs and `analytics.finance.read`
-   for revenue and collections. Someone who has those two already, as a hospital administrator does, needs the first
-   alone.
+1. In Administration › Roles and permissions, the Super Administrator makes a role for each kind of reader. Every one has
+   `analytics.executive.remote`, which signs in and shows nothing by itself.
+   - *Dashboard outside: all reports*: add `analytics.executive.reports`, with `analytics.mis.read` for the KPIs, the
+     operational reports and the monthly report, `analytics.finance.read` for revenue, collections and accounts, and
+     `analytics.pharmacy.read` for the pharmacy's. Someone who has those three already, as a hospital administrator does,
+     needs only the two `executive` permissions.
+   - *Dashboard outside: monthly report*: add `analytics.executive.monthly` and nothing else. That person sees the monthly
+     report of OPD, IPD and discharges alone, whatever their other roles open at the hospital, as long as none of them has
+     `analytics.executive.reports`.
 2. Give it to each person in Administration › Users. As with any access, a hospital administrator gives it alone
    (section 4, step 6).
 3. **Each person signs in once more at the hospital**, in the staff app: HC360 asks them to set up an authenticator app
    if they have none, and to replace a temporary password. Neither can be done from outside.
 
 **7. Check it from outside**, on a phone on mobile data and not on the hospital's WiFi:
-- a person let in by both gets Cloudflare's sign-in, then HC360's, then the same figures as at the hospital;
+- a person let in by both gets Cloudflare's sign-in, then HC360's, then the same figures as at the hospital, and only the
+  parts of the dashboard they were given;
 - an e-mail address that is not in the policy gets no further than Cloudflare;
 - an HC360 account without the permission is refused, with its right password too.
 
@@ -3528,7 +3535,7 @@ they keep the audit trail for a period (8 years at the least), after it exports 
 | The executive dashboard outside the hospital shows Cloudflare's *Error 1033* | The tunnel's agent is not connected: on the server, `Get-Service Cloudflared`, and start it. Is the internet up, and port 7844 open going out? Networking › Tunnels says whether the tunnel is healthy |
 | It shows Cloudflare's *502 Bad Gateway* | The agent runs and cannot reach HC360: is `HC360Server` running, and is the route's Service URL `https://localhost:7363`? Otherwise the certificate: run `Enable-HC360ExecutiveDashboard.ps1` without parameters, which says whether HC360's checks against the route's CA Pool file. After a switch of the hospital CA, restart `Cloudflared`. Never turn on *Disable TLS certificate verification* to get past it |
 | The browser shows *HTTP ERROR 403* there, or an empty page | HC360 turned the request away because it did not pass Cloudflare Access; the server log says why ("Refused a request to the executive dashboard"). "It carried no Access token": the route's hostname is not the Access application's. "Its Access token was not valid": the audience tag is another application's, as after it was deleted and made again: run the script with the new one |
-| Someone gets past Cloudflare, and HC360's sign-in on the dashboard refuses the right password | Their account lacks `analytics.executive.remote`, by name (a Super Administrator's too), or waits for a second administrator's approval; or it has no authenticator app or a temporary password: they sign in at the hospital once first. A role IT limited to enrolled workstations (`Security:EnrolledDeviceRequiredRoles`) cannot sign in there at all. The audit log has the reason (`auth.executive_refused`) |
+| Someone gets past Cloudflare, and HC360's sign-in on the dashboard refuses the right password | Their account lacks `analytics.executive.remote`, by name (a Super Administrator's too), or waits for a second administrator's approval; or it has no authenticator app or a temporary password: they sign in at the hospital once first. Signed in, and *Nothing to show for your account*: it has neither `analytics.executive.reports` nor `analytics.executive.monthly`. A role IT limited to enrolled workstations (`Security:EnrolledDeviceRequiredRoles`) cannot sign in there at all. The audit log has the reason (`auth.executive_refused`) |
 | "The Cloudflare Access keys cannot be read from …" (System health, `executive.access_keys_unread`) | Let the server reach that address over HTTPS (port 443), and check that the team domain is right. Nobody opens the dashboard until the keys have been read once |
 | "HC360 cannot write the extract folder" (Analytics › BI extracts), or an extract is "Not refreshing" | The message gives the Windows error. Does the folder set as `HealthCare360:Analytics:ExtractDirectory` in `hc360.settings.json` exist (a machine environment variable `HC360_HealthCare360__Analytics__ExtractDirectory` overrides it), and does `NT SERVICE\HC360Server` (or the server's computer account, for a share) have *Modify* on it? Is the disk full? A file the BI tool keeps open can also stop a refresh: close Power BI Desktop and press *Refresh now* |
 | Images are not linked with PACS | Press "Link images from PACS" on the study: the message says why. "Under another patient ID", "without a patient ID" or "several studies" must be corrected in PACS; "not reached PACS yet" usually means the modality has not sent the images, or sent them without the worklist's accession number |

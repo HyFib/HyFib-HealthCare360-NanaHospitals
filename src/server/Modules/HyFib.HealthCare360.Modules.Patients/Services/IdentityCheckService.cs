@@ -112,6 +112,8 @@ public sealed class IdentityCheckService(
         // another record while UIDAI answered: the database keeps one record per Aadhaar number.
         if (check.Outcome == IdentityCheckOutcome.Verified && index is not null && patient.AadhaarIndex is null)
         {
+            // Its last four digits and index only. A number used for a UIDAI check may be kept in full only in a vault with a hardware
+            // key store (UIDAI's Aadhaar Data Vault rules for those who ask it to authenticate; SECURITY.md, "Aadhaar numbers").
             patient.AadhaarLast4 = check.AadhaarLast4;
             patient.AadhaarIndex = index;
             check.LinkedAadhaar = true;

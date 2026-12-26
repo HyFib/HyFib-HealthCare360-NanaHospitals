@@ -7,7 +7,7 @@ namespace HyFib.HealthCare360.Modules.Patients.Services;
 /// <summary>
 /// Who the patient is, as the record says: what identifies them on every wristband, label, report, bill, ABDM record and
 /// FHIR resource. The national identifiers are kept as the record keeps them: the ABHA number masked (and, in
-/// <see cref="PatientIdentifiers"/>, encrypted with its blind index), Aadhaar by its last four digits.
+/// <see cref="PatientIdentifiers"/>, encrypted with its blind index), and Aadhaar by its last four digits likewise.
 /// </summary>
 public sealed record PatientIdentity(
     string? Title, string FirstName, string? MiddleName, string? LastName, Gender Gender, DateOnly? DateOfBirth, bool IsDateOfBirthEstimated,
@@ -90,11 +90,32 @@ public sealed record PatientIdentity(
 }
 
 /// <summary>The stored (encrypted or indexed) form of the national identifiers asked for; never the numbers themselves.</summary>
-public sealed record PatientIdentifiers(string? AbhaNumberCipher, string? AbhaNumberIndex, string? AadhaarIndex);
+/// <param name="AadhaarCipher">The Aadhaar number asked for, encrypted; null when it does not change, is removed, or was asked for before HC360 kept it in full.</param>
+/// <param name="AadhaarConsentAt">When the desk ticked that the patient agreed to give it.</param>
+/// <param name="AadhaarConsentBy">The member of staff who ticked it.</param>
+public sealed record PatientIdentifiers(
+    string? AbhaNumberCipher, string? AbhaNumberIndex, string? AadhaarIndex, string? AadhaarCipher = null, DateTimeOffset? AadhaarConsentAt = null,
+    Guid? AadhaarConsentBy = null);
 
 /// <summary>An identity change as asked, the identity it replaces, and the identifiers it sets (when they change).</summary>
 public sealed record PatientIdentityPayload(
-    Guid PatientId, PatientIdentity Before, PatientIdentity Asked, PatientIdentifiers Identifiers, bool AbhaNumberChanged, bool AadhaarChanged);
+    Guid PatientId, PatientIdentity Before, PatientIdentity Asked, PatientIdentifiers Identifiers, bool AbhaNumberChanged, bool AadhaarChanged)
+{
+    /// <summary>
+    /// Whether this request, still waiting, asks for the identity a later save asks for. An Aadhaar number it does not change is
+    /// left out: a first number may have been added at another desk since, which needs nobody's approval.
+    /// </summary>
+    internal bool AsksFor(PatientIdentity asked, string? abhaNumberIndex, bool aadhaarChanged, string? aadhaarIndex) =>
+        WithoutAadhaar(Asked) == WithoutAadhaar(asked)
+        && Identifiers.AbhaNumberIndex == abhaNumberIndex
+        && AadhaarChanged == aadhaarChanged
+        && (!aadhaarChanged || Identifiers.AadhaarIndex == aadhaarIndex);
+
+    /// <summary>Whether the record still has the identity this request would replace (an Aadhaar number only when it changes it).</summary>
+    internal bool StandsOver(PatientIdentity now) => AadhaarChanged ? now == Before : WithoutAadhaar(now) == WithoutAadhaar(Before);
+
+    private static PatientIdentity WithoutAadhaar(PatientIdentity identity) => identity with { AadhaarLast4 = null };
+}
 
 /// <summary>A patient's deceased status as asked, and the status it replaces.</summary>
 public sealed record PatientDeceasedPayload(Guid PatientId, bool WasDeceased, DateTimeOffset? WasDeceasedAt, bool Deceased, DateTimeOffset? DeceasedAt);
@@ -320,7 +341,7 @@ public sealed class PatientRecordApprovals(
 
         var p = patient.Value;
         var now = PatientIdentity.Of(p);
-        if (now != asked.Before)
+        if (!asked.StandsOver(now))
         {
             return Error.Rule("approval.stale",
                 $"{p.Uhid}'s identity changed after this was asked for ({PatientIdentity.Describe(asked.Before, now, p.IsVip)}), so nothing was changed. Ask again.");
@@ -354,7 +375,8 @@ public sealed class PatientRecordApprovals(
 
         if (asked.AadhaarChanged)
         {
-            (p.AadhaarLast4, p.AadhaarIndex) = (a.AadhaarLast4, asked.Identifiers.AadhaarIndex);
+            (p.AadhaarLast4, p.AadhaarIndex, p.AadhaarCipher) = (a.AadhaarLast4, asked.Identifiers.AadhaarIndex, asked.Identifiers.AadhaarCipher);
+            (p.AadhaarConsentAt, p.AadhaarConsentBy) = (asked.Identifiers.AadhaarConsentAt, asked.Identifiers.AadhaarConsentBy);
         }
 
         var words = PatientIdentity.Describe(asked.Before, a, p.IsVip);

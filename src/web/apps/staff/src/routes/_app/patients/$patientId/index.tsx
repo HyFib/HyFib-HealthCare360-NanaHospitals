@@ -46,11 +46,13 @@ import { guardianRelationLabel, patientApi, patientQueries, type PatientDetail }
 import { AbdmConsentRequestsPanel } from '@/modules/patients/AbdmConsentRequestsPanel';
 import { AbdmLinkRequestsPanel } from '@/modules/patients/AbdmLinkRequestsPanel';
 import { AbhaChecksPanel } from '@/modules/patients/AbhaChecksPanel';
+import { maskedAadhaar, openPath } from '@/modules/patients/aadhaar';
 import { ConsentsPanel } from '@/modules/patients/ConsentsPanel';
 import { DocumentsPanel } from '@/modules/patients/DocumentsPanel';
 import { IdentityChecksPanel } from '@/modules/patients/IdentityChecksPanel';
 import { MergePatientDialog } from '@/modules/patients/MergePatientDialog';
 import { MobileVerification } from '@/modules/patients/MobileVerification';
+import { AadhaarStatus, OpenAadhaarButton } from '@/modules/patients/PatientAadhaar';
 import { PatientChangesWaiting } from '@/modules/patients/PatientChangesWaiting';
 import { PortalAccessPanel } from '@/modules/patients/PortalAccessPanel';
 import { GuardianConsentCard } from '@/modules/privacy/GuardianConsentCard';
@@ -362,7 +364,16 @@ function Overview({
       </Detail>
       <Detail label="ABHA number">{p.abhaNumberMasked}</Detail>
       <Detail label="ABHA address">{p.abhaAddress}</Detail>
-      <Detail label="Aadhaar">{p.aadhaarLast4 ? `XXXX XXXX ${p.aadhaarLast4}` : null}</Detail>
+      <Detail label="Aadhaar">
+        {p.mergedIntoPatientId ? (
+          p.aadhaarLast4 && maskedAadhaar(p.aadhaarLast4)
+        ) : (
+          <>
+            <AadhaarStatus patientId={p.id} aadhaar={{ last4: p.aadhaarLast4, inFull: p.aadhaarInFull ?? false }} />{' '}
+            {p.aadhaarInFull && <OpenAadhaarButton path={openPath.patient(p.id)} whose={p.fullName} />}
+          </>
+        )}
+      </Detail>
       <Detail label="Category">{humanize(p.category)}</Detail>
       <Detail label="Occupation">{p.occupation}</Detail>
       <Detail label="Religion / nationality">{[p.religion, p.nationality].filter(Boolean).join(' / ')}</Detail>

@@ -33,6 +33,7 @@ import { z } from 'zod';
 import { enumOptions, toOptions, useDepartments, usePractitioners } from '@/lib/lookups';
 import { printTokenSlip } from '@/lib/print';
 import { patientApi, patientKeys, type VisitDetail } from '@/modules/patients/api';
+import { PatientAadhaarLine } from '@/modules/patients/PatientAadhaar';
 import { OutpatientStepStatus } from './OutpatientStepStatus';
 
 const schema = z
@@ -252,6 +253,7 @@ export function CheckInDialog({
                 </Caption1>
               </DialogTitle>
               <DialogContent>
+                <PatientAadhaarLine patientId={patient.id} />
                 <FormGrid columns={2}>
                   <SelectField
                     control={form.control}

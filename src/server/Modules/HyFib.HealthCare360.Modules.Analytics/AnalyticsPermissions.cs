@@ -32,6 +32,19 @@ public static class AnalyticsPermissions
     public const string SchedulesManage = "analytics.schedules.manage";
     public const string KpiTargetsManage = "analytics.kpi_targets.manage";
 
+    /// <summary>
+    /// On the executive dashboard outside the hospital (<see cref="PlatformPermissions.ExecutiveDashboard"/>, which only signs in
+    /// there): the headline figures and the reports, those the person may open at the hospital and that name no patient. It
+    /// opens no report by itself.
+    /// </summary>
+    public const string ExecutiveReports = "analytics.executive.reports";
+
+    /// <summary>
+    /// On the executive dashboard outside the hospital: the monthly report (out-patients, in-patients and discharges), and by
+    /// itself nothing else there, whatever the person may read at the hospital.
+    /// </summary>
+    public const string ExecutiveMonthly = "analytics.executive.monthly";
+
     /// <summary>Any analytics reader (the catalogue and dashboards are filtered per report afterwards).</summary>
     public static readonly string[] AnyRead = [MisRead, FinanceRead, ClinicalRead, PharmacyRead, PharmacyPatientsRead, ConsumablesRead];
 
@@ -40,6 +53,9 @@ public static class AnalyticsPermissions
     /// figures each sees is <c>KpiService</c>'s; a reader of the pharmacy's reports, or of the consumables report, alone is given none.
     /// </summary>
     public static readonly string[] KpiRead = [MisRead, ClinicalRead, FinanceRead];
+
+    /// <summary>Those the executive dashboard shows anything to, once signed in there.</summary>
+    public static readonly string[] ExecutiveRead = [ExecutiveReports, ExecutiveMonthly];
 
     internal static IEnumerable<PermissionDefinition> All { get; } =
     [
@@ -55,5 +71,7 @@ public static class AnalyticsPermissions
         new(DashboardsManage, "Analytics", "Build, share and edit BI dashboards", [SystemRoles.HospitalAdmin, SystemRoles.MisAnalyst]),
         new(SchedulesManage, "Analytics", "Schedule reports to be e-mailed as Excel, CSV or PDF files, and BI extracts for tools such as Power BI", [SystemRoles.HospitalAdmin, SystemRoles.MisAnalyst]),
         new(KpiTargetsManage, "Analytics", "Set each KPI's target and amber and red thresholds for the facility, and who is told when it is missed", [SystemRoles.HospitalAdmin]),
+        new(ExecutiveReports, "Analytics", "On the executive dashboard outside the hospital: see the headline figures and open the reports the person may open at the hospital, except those that list patients"),
+        new(ExecutiveMonthly, "Analytics", "On the executive dashboard outside the hospital: see the monthly report of out-patients, in-patients and discharges (alone, nothing else there)"),
     ];
 }

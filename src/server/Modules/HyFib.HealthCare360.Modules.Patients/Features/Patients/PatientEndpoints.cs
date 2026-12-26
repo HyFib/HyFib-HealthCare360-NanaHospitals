@@ -89,9 +89,9 @@ internal static class PatientEndpoints
 
         // A search shows names, UHIDs and ages: who searched for what, and whom they were shown, is PHI access (A-1).
         await audit.WriteAsync(new AuditEntry(AuditCategories.PhiAccess, "patient.searched",
-            page.SearchTerm is null ? "Listed patients" : $"Searched patients for \"{page.SearchTerm}\"")
+            page.SearchTerm is null ? "Listed patients" : $"Searched patients for \"{AadhaarCustody.AuditedTerm(page.SearchTerm)}\"")
         {
-            Details = new { term = page.SearchTerm, gender, category, includeInactive, page = page.Page, matched = result.TotalCount, shown = result.Items.Select(p => p.Id) },
+            Details = new { term = AadhaarCustody.AuditedTerm(page.SearchTerm), gender, category, includeInactive, page = page.Page, matched = result.TotalCount, shown = result.Items.Select(p => p.Id) },
         }, ct);
 
         // A restricted (VIP) patient's name shows only to those who may open the record (R-3).
@@ -139,7 +139,8 @@ internal static class PatientEndpoints
             ContactsMasked: !full,
             PendingChanges: pending.Count == 0 ? null : pending,
             IdentityCorrectableUntil: await records.CorrectableUntilAsync(p, ct),
-            PhoneVerifiedAt: p.IsPhoneVerified ? p.PhoneVerifiedAt : null));
+            PhoneVerifiedAt: p.IsPhoneVerified ? p.PhoneVerifiedAt : null,
+            AadhaarInFull: p.AadhaarCipher is not null));
     }
 
     private static Task<IResult> GetSummary(

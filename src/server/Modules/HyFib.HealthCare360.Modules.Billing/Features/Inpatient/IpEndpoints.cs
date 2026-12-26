@@ -98,11 +98,11 @@ internal static class IpEndpoints
 
         // A list of stays shows names and UHIDs: who listed or searched them, and whom they were shown, is PHI access.
         await audit.WriteAsync(new AuditEntry(AuditCategories.PhiAccess, "ip_account.searched",
-            page.SearchTerm is null ? "Listed in-patient accounts" : $"Searched in-patient accounts for \"{page.SearchTerm}\"")
+            page.SearchTerm is null ? "Listed in-patient accounts" : $"Searched in-patient accounts for \"{AadhaarCustody.AuditedTerm(page.SearchTerm)}\"")
         {
             Details = new
             {
-                term = page.SearchTerm,
+                term = AadhaarCustody.AuditedTerm(page.SearchTerm),
                 status,
                 page = page.Page,
                 matched = result.TotalCount,

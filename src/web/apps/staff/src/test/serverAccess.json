@@ -15,7 +15,6 @@
       "billing.shifts",
       "billing.tally.configure",
       "billing.tally.export",
-      "camps.records.enter",
       "canteen.cancellations.approve",
       "canteen.reports.read",
       "doctorfees.payouts.manage",
@@ -48,7 +47,6 @@
       "billing.refunds.request",
       "billing.shifts",
       "billing.tariffs.manage",
-      "camps.records.enter",
       "dietary.orders.read",
       "files.read",
       "files.write",
@@ -58,6 +56,7 @@
       "insurance.policies.manage",
       "integrations.labels.print",
       "masters.read",
+      "patients.aadhaar.record",
       "patients.back_entry",
       "patients.contact.read",
       "patients.read",
@@ -72,7 +71,6 @@
       "assets.maintenance",
       "assets.manage",
       "assets.read",
-      "camps.records.enter",
       "files.read",
       "files.write",
       "hr.self",
@@ -92,7 +90,6 @@
       "bloodbank.read",
       "bloodbank.requests.create",
       "bloodbank.units.issue",
-      "camps.records.enter",
       "clinical.flags.read",
       "files.read",
       "files.write",
@@ -107,7 +104,6 @@
       "visits.read"
     ],
     "CanteenManager": [
-      "camps.records.enter",
       "canteen.cancellations.approve",
       "canteen.credit.manage",
       "canteen.menu.manage",
@@ -128,7 +124,6 @@
       "tasks.work"
     ],
     "Cardiologist": [
-      "camps.records.enter",
       "cardiology.reports.verify",
       "cardiology.studies.read",
       "clinical.flags.read",
@@ -145,7 +140,6 @@
       "visits.read"
     ],
     "CardiologyTechnician": [
-      "camps.records.enter",
       "cardiology.studies.manage",
       "cardiology.studies.read",
       "clinical.flags.read",
@@ -169,7 +163,6 @@
       "billing.payments.collect",
       "billing.refunds.request",
       "billing.shifts",
-      "camps.records.enter",
       "files.read",
       "files.write",
       "hr.self",
@@ -188,7 +181,6 @@
     ],
     "CrmExecutive": [
       "admin.notifications.manage",
-      "camps.records.enter",
       "crm.campaigns.manage",
       "crm.campaigns.send",
       "crm.followups.manage",
@@ -217,7 +209,6 @@
     ],
     "CssdTechnician": [
       "bmw.record",
-      "camps.records.enter",
       "cssd.masters.manage",
       "cssd.process",
       "cssd.read",
@@ -235,7 +226,6 @@
       "tasks.work"
     ],
     "DialysisTechnician": [
-      "camps.records.enter",
       "clinical.flags.read",
       "dialysis.machines.manage",
       "dialysis.patients.manage",
@@ -254,7 +244,6 @@
       "visits.read"
     ],
     "Dietitian": [
-      "camps.records.enter",
       "clinical.flags.read",
       "dietary.masters.manage",
       "dietary.meals.manage",
@@ -282,7 +271,6 @@
       "bloodbank.read",
       "bloodbank.requests.create",
       "bloodbank.transfuse",
-      "camps.records.enter",
       "cardiology.studies.read",
       "clinical.alerts.manage",
       "clinical.allergies.manage",
@@ -377,7 +365,6 @@
       "billing.op.create",
       "billing.payments.collect",
       "billing.shifts",
-      "camps.records.enter",
       "clinical.er.board",
       "crm.leads.manage",
       "files.read",
@@ -393,6 +380,7 @@
       "integrations.labels.print",
       "lab.orders.create",
       "masters.read",
+      "patients.aadhaar.record",
       "patients.back_entry",
       "patients.consents",
       "patients.contact.read",
@@ -417,6 +405,7 @@
       "visits.read"
     ],
     "HospitalAdmin": [
+      "aadhaar.open",
       "abdm.export",
       "admin.audit.read",
       "admin.devices.manage",
@@ -576,6 +565,7 @@
       "ot.read",
       "ot.reports.read",
       "ot.theatres.manage",
+      "patients.aadhaar.record",
       "patients.back_entry",
       "patients.back_entry.approve",
       "patients.consents",
@@ -649,7 +639,6 @@
       "visits.read"
     ],
     "HrManager": [
-      "camps.records.enter",
       "canteen.credit.manage",
       "files.read",
       "files.write",
@@ -673,7 +662,6 @@
     "InsuranceDesk": [
       "billing.charges.read",
       "billing.ip.manage",
-      "camps.records.enter",
       "files.read",
       "files.write",
       "hr.self",
@@ -685,6 +673,7 @@
       "insurance.preauth.manage",
       "integrations.labels.print",
       "masters.read",
+      "patients.aadhaar.record",
       "patients.contact.read",
       "patients.documents",
       "patients.read",
@@ -697,7 +686,6 @@
     ],
     "LabTechnician": [
       "bmw.record",
-      "camps.records.enter",
       "clinical.flags.read",
       "files.read",
       "files.write",
@@ -711,6 +699,7 @@
       "lab.samples.collect",
       "lab.samples.receive",
       "masters.read",
+      "patients.aadhaar.record",
       "patients.read",
       "quality.incidents.report",
       "tasks.create",
@@ -722,7 +711,6 @@
       "analytics.dashboards.manage",
       "analytics.mis.read",
       "analytics.schedules.manage",
-      "camps.records.enter",
       "files.read",
       "files.write",
       "hr.self",
@@ -737,7 +725,6 @@
     "MrdOfficer": [
       "abdm.export",
       "analytics.clinical.read",
-      "camps.records.enter",
       "clinical.emr.read",
       "clinical.flags.read",
       "files.read",
@@ -788,7 +775,6 @@
       "bloodbank.requests.create",
       "bloodbank.transfuse",
       "bmw.record",
-      "camps.records.enter",
       "cardiology.studies.read",
       "clinical.alerts.manage",
       "clinical.allergies.manage",
@@ -835,6 +821,7 @@
       "ot.checklists.record",
       "ot.materials.record",
       "ot.read",
+      "patients.aadhaar.record",
       "patients.back_entry",
       "patients.break_glass",
       "patients.consents",
@@ -870,7 +857,6 @@
     ],
     "OtCoordinator": [
       "bmw.record",
-      "camps.records.enter",
       "clinical.flags.read",
       "cssd.read",
       "cssd.recalls",
@@ -895,7 +881,6 @@
       "visits.read"
     ],
     "Pathologist": [
-      "camps.records.enter",
       "clinical.ams.approve",
       "clinical.ams.read",
       "clinical.flags.read",
@@ -925,7 +910,6 @@
       "analytics.pharmacy.patients.read",
       "analytics.pharmacy.read",
       "billing.einvoice",
-      "camps.records.enter",
       "clinical.ams.read",
       "clinical.drug_safety.approve",
       "clinical.flags.read",
@@ -966,7 +950,6 @@
       "visits.read"
     ],
     "Physiotherapist": [
-      "camps.records.enter",
       "clinical.flags.read",
       "files.read",
       "files.write",
@@ -985,7 +968,6 @@
     ],
     "PurchaseOfficer": [
       "assets.read",
-      "camps.records.enter",
       "files.read",
       "files.write",
       "hr.self",
@@ -1006,7 +988,6 @@
       "analytics.clinical.read",
       "bmw.manage",
       "bmw.record",
-      "camps.records.enter",
       "clinical.ams.read",
       "cssd.read",
       "cssd.recalls",
@@ -1045,7 +1026,6 @@
       "visits.read"
     ],
     "Radiographer": [
-      "camps.records.enter",
       "clinical.flags.read",
       "files.read",
       "files.write",
@@ -1064,7 +1044,6 @@
       "visits.read"
     ],
     "Radiologist": [
-      "camps.records.enter",
       "clinical.flags.read",
       "files.read",
       "files.write",
@@ -1088,7 +1067,6 @@
     ],
     "StoreKeeper": [
       "assets.read",
-      "camps.records.enter",
       "files.read",
       "files.write",
       "hr.self",
@@ -1330,6 +1308,7 @@
     "/api/v1/bmw/register/export bmw.manage",
     "/api/v1/camp-records/camps camps.records.enter|camps.records.manage",
     "/api/v1/camp-records/camps/{campId:guid} camps.records.enter|camps.records.manage",
+    "/api/v1/camp-records/camps/{campId:guid}/format camps.records.manage",
     "/api/v1/camp-records/visitors camps.records.manage",
     "/api/v1/camp-records/visitors/{id:guid} camps.records.manage",
     "/api/v1/canteen/menu canteen.sales.create|canteen.menu.manage",
@@ -1459,8 +1438,13 @@
     "/api/v1/emr/templates/{id:guid} clinical.emr.read|clinical.templates.manage",
     "/api/v1/emr/vaccines clinical.immunizations.record",
     "/api/v1/emr/worklist clinical.emr.read",
-    "/api/v1/executive/facilities analytics.executive.remote,analytics.mis.read|analytics.clinical.read|analytics.finance.read",
-    "/api/v1/executive/kpis analytics.executive.remote,analytics.mis.read|analytics.clinical.read|analytics.finance.read",
+    "/api/v1/executive/access analytics.executive.remote",
+    "/api/v1/executive/facilities analytics.executive.remote,analytics.executive.reports|analytics.executive.monthly",
+    "/api/v1/executive/kpis analytics.executive.remote,analytics.executive.reports,analytics.mis.read|analytics.clinical.read|analytics.finance.read",
+    "/api/v1/executive/lookups/{kind} analytics.executive.remote,analytics.executive.reports|analytics.executive.monthly",
+    "/api/v1/executive/monthly analytics.executive.remote,analytics.executive.reports|analytics.executive.monthly",
+    "/api/v1/executive/reports analytics.executive.remote,analytics.executive.reports,analytics.mis.read|analytics.finance.read|analytics.clinical.read|analytics.pharmacy.read|analytics.pharmacy.patients.read|analytics.consumables.read",
+    "/api/v1/executive/reports/{id}/run analytics.executive.remote,analytics.executive.reports,analytics.mis.read|analytics.finance.read|analytics.clinical.read|analytics.pharmacy.read|analytics.pharmacy.patients.read|analytics.consumables.read",
     "/api/v1/feedback/analytics feedback.read",
     "/api/v1/feedback/complaints feedback.complaints.manage",
     "/api/v1/feedback/complaints/{id:guid} feedback.complaints.manage",
@@ -1771,6 +1755,7 @@
     "/api/v1/patients/{id:guid}/phone-verification patients.register,patients.contact.read",
     "/api/v1/patients/{id:guid}/sensitive-categories patients.sensitive.manage",
     "/api/v1/patients/{id:guid}/summary patients.read",
+    "/api/v1/patients/{patientId:guid}/aadhaar patients.read",
     "/api/v1/patients/{patientId:guid}/admissions inpatient.admissions.read",
     "/api/v1/patients/{patientId:guid}/consents patients.read",
     "/api/v1/patients/{patientId:guid}/documents patients.documents",
@@ -2272,7 +2257,9 @@
     "POST /api/v1/bmw/bags bmw.record",
     "POST /api/v1/bmw/bags/{id:guid}/void bmw.record|bmw.manage",
     "POST /api/v1/bmw/handovers bmw.manage",
+    "POST /api/v1/camp-records/camps/{campId:guid}/uploads camps.records.manage",
     "POST /api/v1/camp-records/camps/{campId:guid}/visitors camps.records.enter",
+    "POST /api/v1/camp-records/visitors/{id:guid}/aadhaar/open camps.records.manage,aadhaar.open",
     "POST /api/v1/camp-records/visitors/{id:guid}/entered-in-error camps.records.manage",
     "POST /api/v1/canteen/menu canteen.menu.manage",
     "POST /api/v1/canteen/menu/{id:guid}/stock canteen.menu.manage",
@@ -2326,6 +2313,7 @@
     "POST /api/v1/crm/follow-ups/{id:guid}/cancel crm.followups.manage",
     "POST /api/v1/crm/follow-ups/{id:guid}/remind crm.followups.manage",
     "POST /api/v1/crm/leads crm.leads.manage",
+    "POST /api/v1/crm/leads/from-camp/{campId:guid} crm.leads.manage,camps.records.manage",
     "POST /api/v1/crm/leads/{id:guid}/activities crm.leads.manage",
     "POST /api/v1/crm/leads/{id:guid}/convert crm.leads.manage",
     "POST /api/v1/crm/leads/{id:guid}/status crm.leads.manage",
@@ -2423,7 +2411,10 @@
     "POST /api/v1/feedback/responses feedback.manage|crm.followups.manage",
     "POST /api/v1/files files.write",
     "POST /api/v1/front-office/enquiries frontoffice.enquiries",
+    "POST /api/v1/front-office/hospital-visits frontoffice.visitors",
+    "POST /api/v1/front-office/hospital-visits/{id:guid}/repair-done frontoffice.visitors",
     "POST /api/v1/front-office/visitor-passes frontoffice.visitors",
+    "POST /api/v1/front-office/visitor-passes/{id:guid}/aadhaar/open aadhaar.open",
     "POST /api/v1/front-office/visitor-passes/{id:guid}/checkout frontoffice.visitors",
     "POST /api/v1/front-office/visitor-passes/{id:guid}/revoke frontoffice.visitors",
     "POST /api/v1/health-checkups/bookings healthcheck.manage",
@@ -2513,6 +2504,7 @@
     "POST /api/v1/idsp/cases/{id:guid}/nikshay mrd.idsp.report",
     "POST /api/v1/inpatient/admissions inpatient.admissions.admit",
     "POST /api/v1/inpatient/admissions/consultant-visits/{visitId:guid}/cancel nursing.chart",
+    "POST /api/v1/inpatient/admissions/{id:guid}/attendant-aadhaar/open aadhaar.open",
     "POST /api/v1/inpatient/admissions/{id:guid}/cancel inpatient.admissions.admit",
     "POST /api/v1/inpatient/admissions/{id:guid}/consultant-visits nursing.chart",
     "POST /api/v1/inpatient/admissions/{id:guid}/discharge/complete inpatient.admissions.discharge",
@@ -2725,6 +2717,8 @@
     "POST /api/v1/patients/{id:guid}/phone-change/{changeId:guid}/confirm patients.register,patients.contact.read",
     "POST /api/v1/patients/{id:guid}/phone-verification patients.register,patients.contact.read",
     "POST /api/v1/patients/{id:guid}/phone-verification/{verificationId:guid}/confirm patients.register,patients.contact.read",
+    "POST /api/v1/patients/{patientId:guid}/aadhaar patients.aadhaar.record",
+    "POST /api/v1/patients/{patientId:guid}/aadhaar/open aadhaar.open",
     "POST /api/v1/patients/{patientId:guid}/consents patients.consents",
     "POST /api/v1/patients/{patientId:guid}/documents patients.documents",
     "POST /api/v1/patients/{patientId:guid}/identity-checks patients.identity.verify",

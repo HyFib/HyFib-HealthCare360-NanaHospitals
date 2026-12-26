@@ -138,6 +138,7 @@ public sealed partial class DepartmentSwitchTests
         ["Platform.SystemEndpoints /api/v1/admin/system"] = SystemHealth,
         ["Patients.DowntimeUhidEndpoints /api/v1/patients/downtime-blocks"] = PatientRegister,
         ["Patients.IdentityCheckEndpoints /api/v1/patients"] = PatientRegister,
+        ["Patients.PatientAadhaarEndpoints /api/v1/patients/{patientId:guid}/aadhaar"] = PatientRegister,
         ["Patients.PatientEndpoints /api/v1/patients"] = PatientRegister,
         ["Patients.PatientPhoneChangeEndpoints /api/v1/patients"] = PatientRegister,
         ["Patients.PatientPhoneVerificationEndpoints /api/v1/patients"] = PatientRegister,

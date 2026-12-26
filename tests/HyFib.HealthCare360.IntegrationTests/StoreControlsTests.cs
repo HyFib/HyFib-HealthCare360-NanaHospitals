@@ -149,6 +149,17 @@ public sealed class StoreControlsTests(HospitalServer server)
 
         (await pharmacist.GetAsync<TransferDetail>($"/api/v1/inventory/transfers/{full}")).Status.ShouldBe(TransferStatus.Received);
 
+        // The stores see what moved and how much, never what it is worth: no amount leaves the server, in the list or the detail.
+        foreach (var path in new[] { "/api/v1/inventory/transfers?pageSize=1", $"/api/v1/inventory/transfers/{full}" })
+        {
+            var sent = (await pharmacist.GetAsync<JsonElement>(path)).GetRawText();
+            sent.ShouldContain("\"fromStoreName\"");
+            foreach (var amount in new[] { "value", "mrp", "rate", "cost" })
+            {
+                sent.ShouldNotContain($"{amount}\":", Case.Insensitive, path);
+            }
+        }
+
         // Counted short: nothing moves until someone who approves adjustments, and did not send it, decides.
         var shortTransfer = await DispatchAsync(store, central, op, item, 10m);
         var line = (await pharmacist.GetAsync<TransferDetail>($"/api/v1/inventory/transfers/{shortTransfer}")).Lines.ShouldHaveSingleItem();

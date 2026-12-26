@@ -43,8 +43,8 @@ proves them on stock received with chosen batches and expiry dates.
 | `pharmacy.refills` | Authorise refills; approve/reject refill requests | Pharmacist, HospitalAdmin |
 | `pharmacy.gst.configure` | Set the pharmacy's own GST registration (`/gst-registration`) | HospitalAdmin |
 | `pharmacy.camps` | Record medical camps, issue medicines to them free of cost (no bill) and take back what comes back unused (`/camps`) | Pharmacist, HospitalAdmin |
-| `camps.records.enter` | Record the people seen at medical camps, without opening those already saved (`/api/v1/camp-records`) | Every staff role |
-| `camps.records.manage` | See, search and correct the people recorded at medical camps | HospitalAdmin |
+| `camps.records.enter` | Record the people seen at medical camps, without opening those already saved (`/api/v1/camp-records`) | HospitalAdmin |
+| `camps.records.manage` | See, search, correct and upload from Excel the people recorded at medical camps | HospitalAdmin |
 
 **Counter staff** below means any of `pharmacy.queue.read`, `pharmacy.dispense`, `pharmacy.sales`, `pharmacy.ip.issue`.
 Detail views that show a patient (`/queue/{id}`, `/sales/{id}`, `/ward-indents/{id}`, `/ip-issues/{id}`) go through
@@ -682,18 +682,32 @@ It follows the pharmacy feature's switch, as the camps do.
   taken. Their limits are `RecordVitalsRequestValidator`'s, run on the same request, and the flags `VitalSignsAssessor`'s,
   for the age on the camp's day. Each is optional, and the screens count who has none. Pain score, GCS and the early warning
   scores belong to a bed or an emergency and are not asked.
-* **Aadhaar.** Optional: nobody is refused for not giving it. As for a registered patient, only the last four digits and a
-  keyed blind index (`FixedBlindIndex`) are kept, never the number, so it finds a person but cannot be read back. Both are
-  left out of the audit trail, and no error, log line or report repeats the number. A correction that leaves it out keeps
-  what is on record; `removeAadhaar` takes it off. HC360 does not record the person's consent to giving it: the hospital
-  settles the wording and keeps the record.
-* **Who.** Every staff role records people, by default; the hospital administrator alone sees them. `camps.records.enter`
+* **Aadhaar.** Optional: nobody is refused for not giving it. As for a registered patient, the number is
+  kept encrypted with its last four digits and a keyed blind index (`AadhaarCustody`; SECURITY.md, "Aadhaar numbers"). The
+  screens show the last four digits; `aadhaar.open` beside `camps.records.manage` opens the number, with a reason. All of it
+  is left out of the audit trail, and no error, log line or report repeats the number. A correction that leaves it out keeps
+  what is on record; `removeAadhaar` takes it off. `aadhaarConsent` is the tick *The person agreed*, kept with who
+  ticked it and when; the wording is the hospital's.
+* **Who.** The hospital administrator alone records people and sees them, by default. The two permissions stay apart, so a
+  hospital can give a role of its own the entering without the seeing. `camps.records.enter`
   is answered with a number and the vital-sign flags, never with a saved person, and shows the open camps with their number,
   day, name and place, to choose one. `camps.records.manage` lists, searches, opens and corrects the people, and sees every
   camp with its doctor and how many are recorded. With the entering alone, whoever recorded a person can correct that one
   while the camp is open, from what they typed (`CampVisitorService.CorrectAsync`); anyone else's is refused with 403
   `camp_visitor.not_yours`. Vital signs taken after that are added by an administrator. `pharmacy.camps` shows only how many
-  were recorded. A role the hospital made itself is given the entering by an administrator, like any permission.
+  were recorded. The version before gave every staff role the entering. The next start takes those defaults back
+  (`IdentitySeeder`); a role an administrator gave it to by hand keeps it until an administrator takes it away.
+* **From Excel.** `GET …/format` makes the empty workbook for one camp (`CampVisitorFile`): the sheet to fill, with lists for
+  Yes and No, and a sheet that says what goes in each column and names the camp. `POST …/uploads` reads the filled one, first
+  with `dryRun` to say what is in it. Columns are found by their headings, in any order. Each row keeps the entry screen's
+  rules (`SaveCampVisitorRequestValidator`). One row to correct saves nobody, and each problem names its row and column. The
+  same person twice in the file is a problem; one already at the camp is left as they are and listed with their number, so a
+  file that grew can be uploaded whole. An Aadhaar number needs Yes under *Agreed to give Aadhaar*. A file made for another
+  camp, an old .xls, a file with a password and anything else are refused with what to do. At most 2,000 people and 5 MB. The
+  file is not kept; the upload is audited as `camps.records.uploaded`, with counts and no names.
+* **A call afterwards.** `mayContact` says that the person agreed to be called. Only those can be added to the CRM
+  ([engagement.md](engagement.md#leads-apiv1crmleads-crmleadsmanage)), and only by someone who holds both `camps.records.manage`
+  and `crm.leads.manage`.
 * **Tracing a person.** One list over every camp. A search matches either phone number in full, the name, the full Aadhaar
   number, and within one camp the No. The screen keeps what is typed out of the page's address.
 * **How long.** 5 years from the camp's day (`records.camps` in the retention schedule, at least 3; see
@@ -715,9 +729,12 @@ It follows the pharmacy feature's switch, as the camps do.
 | GET | `/api/v1/camp-records/camps?page` | either | → paged `CampForVisitors` (number, name, day, place, doctor, state, people recorded, without vital signs), newest camp day first; cancelled camps left out. With `camps.records.enter` alone: the open camps, with doctor and counts null |
 | GET | `/api/v1/camp-records/camps/{campId}` | either | → `CampForVisitors` |
 | POST | `/api/v1/camp-records/camps/{campId}/visitors` | `camps.records.enter` | `SaveCampVisitorRequest` → 201 `CampVisitorSaved` (id, serialNumber, flags, version); 409 `camp_visitor.repeated` for the same name on one of the same phone numbers, or the same Aadhaar number, at the camp, until `confirmedNotRepeated`; 422 `camp.closed` |
+| GET | `/api/v1/camp-records/camps/{campId}/format` | `camps.records.manage` | → the empty Excel file for the camp (.xlsx) |
+| POST | `/api/v1/camp-records/camps/{campId}/uploads` | `camps.records.manage` | multipart `file`, `dryRun` → `CampFileResult` (checked, people, added, mayContact, alreadyRecorded, problems, critical); `checked` is true when nothing was saved; 400 with why the file is not this camp's format; 422 `camp.closed` |
 | GET | `/api/v1/camp-records/visitors?page&search&camp&withoutVitals&pastPeriod` | `camps.records.manage` | → paged `CampVisitorListItem` with the camp, the flags and `keepUntil`, latest camp first |
 | GET | `/api/v1/camp-records/visitors/{id}` | `camps.records.manage` | → `CampVisitorDetail`, with the phone numbers in full |
 | PUT | `/api/v1/camp-records/visitors/{id}` | either | `SaveCampVisitorRequest` with `version` (required) → `CampVisitorSaved`; with `camps.records.enter` alone only one's own and only while the camp is open (403 `camp_visitor.not_yours`); an administrator's is allowed after the camp is closed, since it changes no count; 422 `camp_visitor.voided` |
+| POST | `/api/v1/camp-records/visitors/{id}/aadhaar/open` | `camps.records.manage` and `aadhaar.open` | `OpenAadhaarRequest` (reason, 10 to 300 characters) → `OpenedAadhaar` (number); audited `aadhaar.opened`; 422 `aadhaar.not_kept` when only the last four digits are on record |
 | POST | `/api/v1/camp-records/visitors/{id}/entered-in-error` | `camps.records.manage` | `CampVisitorErrorRequest` (reason, version) → 204; 422 `camp.closed`, `camp_visitor.voided` |
 
 The medicines given at a camp are not tied to a person: the pharmacy issues a kit to the camp and takes back what is

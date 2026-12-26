@@ -57,13 +57,18 @@ public sealed class MergeCarryOverTests
             AbhaNumberMasked = "XX-XXXX-XXXX-1234",
             AadhaarLast4 = "9012",
             AadhaarIndex = "aadhaar",
+            AadhaarCipher = "aadhaar-cipher",
+            AadhaarConsentAt = new DateTimeOffset(2026, 12, 26, 5, 0, 0, TimeSpan.Zero),
+            AadhaarConsentBy = Guid.CreateVersion7(),
         };
 
         var carried = MergeCarryOver.Apply(duplicate, kept);
 
         carried.AbhaNumber.ShouldBeTrue("a national health ID linked by the merge is audited");
         (kept.AbhaNumberCipher, kept.AbhaNumberIndex, kept.AbhaNumberMasked).ShouldBe(("cipher", "index", "XX-XXXX-XXXX-1234"));
-        (kept.AadhaarLast4, kept.AadhaarIndex).ShouldBe(("9012", "aadhaar"));
+        (kept.AadhaarLast4, kept.AadhaarIndex, kept.AadhaarCipher).ShouldBe(("9012", "aadhaar", "aadhaar-cipher"));
+        (kept.AadhaarConsentAt, kept.AadhaarConsentBy).ShouldBe((duplicate.AadhaarConsentAt, duplicate.AadhaarConsentBy));
+        duplicate.AadhaarCipher.ShouldBeNull("the full number is kept once, on the record kept");
     }
 
     [Fact]

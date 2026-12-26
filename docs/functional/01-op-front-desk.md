@@ -45,6 +45,7 @@ The Front office role uses most of these screens. Nurses, doctors, CRM executive
   - Each station: pending → **Done**, or **Not done** with a reason.
 - Enquiry: **Open** → **In progress** → **Resolved** or **Converted**.
 - Visitor pass: **Active** → **Checked out**, **Expired** or **Revoked**.
+  - Repair work: **Active** or **Expired** → **Checked out**, only once what was done is recorded.
 - ABHA share: **Waiting** → **Registered** or **Dismissed**.
 - Downtime UHID: **Not entered** → **Entered** or **Voided**.
 
@@ -103,7 +104,7 @@ The Front office role uses most of these screens. Nurses, doctors, CRM executive
 **Health IDs**
 - ABHA number (14 digits), stored encrypted.
 - ABHA address (name@abdm).
-- Aadhaar (optional). It is used only to find duplicates, and only the last 4 digits are kept.
+- Aadhaar (optional). It is kept encrypted, and staff see its last 4 digits. When you type a number, tick **The person agreed** beside it. Your name and the time are kept with it.
 
 **Other**
 - Occupation, Religion, Nationality (Indian unless changed).
@@ -147,6 +148,7 @@ The Front office role uses most of these screens. Nurses, doctors, CRM executive
 Opened from **Check in** on the patient profile and from **Check in now** after registration. Used by Doctor, Nurse and Front office (`visits.manage`). Title: "Check in *name*".
 
 **Fields**
+- **Aadhaar**: the last 4 digits of the number on record, or **Add Aadhaar** when there is none (Nurse, Front office). It is optional, with the tick **The person agreed**.
 - **Department** (required: "Choose a department.").
 - Doctor ("Any available doctor").
 - Visit type: **Out-patient (OP)**, **Emergency**, **Day care**, **Health check-up**.
@@ -307,7 +309,8 @@ These are covered in → see 09-people-insights-admin.md, Privacy.
   - A change still waiting for its code carries on at the code step when the dialog is opened again.
 
 **Rules and checks.**
-- **Name, sex, date of birth, ABHA number or address, and Aadhaar.** The desk that registered the patient can correct these at once, within a day and before the patient is seen. After that the change waits for someone who approves identity changes: the MRD officer or the hospital administrator (`patients.identity.approve`).
+- **A first Aadhaar number** saves at once. So does the full number of a patient whose record has only its last 4 digits.
+- **Name, sex, date of birth, ABHA number or address, and another Aadhaar number.** The desk that registered the patient can correct these at once, within a day and before the patient is seen. After that the change waits for someone who approves identity changes: the MRD officer or the hospital administrator (`patients.identity.approve`).
 - **Lifting the VIP restriction** waits for someone else who may open restricted records.
 - **Marking the patient as died, or taking it back,** waits for someone who approves identity changes. A death certified by a doctor is taken back only by marking the certificate as entered in error.
 - Everything else saves at once ("Another person decides it; until then the record keeps its present details. The rest is saved.").
@@ -792,11 +795,13 @@ These are covered in → see 09-people-insights-admin.md, Privacy.
 ### 19. Visitor passes
 **Where:** Patient services › Front office › **Visitor passes** · **Route:** `/front-office/visitors` · **Used by:** Nurse, Front office (`frontoffice.visitors`)
 
-**Purpose.** "Controls who can enter the wards. Passes expire on their own."
+**Purpose.** "Who is let in: patients' visitors, people who come to meet the management, and repair work." Passes expire on their own.
 
 **What it shows.**
-- Search ("Pass number, visitor or patient") and **Active passes only**.
-- Columns: Pass, Visitor, Kind (Visitor / Attendant), Patient, Ward / bed, Valid until, Status.
+- Search ("Pass number, visitor or an attendant's Aadhaar"), **Kind** (Patients' visitors, Management visitors, Repair work) and **Active passes only**. A search also finds a management or repair visit by the company, by whom they came to meet, and by the purpose or the repair.
+- With **Active passes only** off: **Came in from** and **Came in until**, to look back over days.
+- Columns: Pass; Visitor, with the kind (Visitor, Attendant, Management visitor or Repair work) and the company under the name; Visiting, place (the patient and ward / bed; whom a management visitor came to meet and why; or what needs repair, where, and what was done); Valid until; Status.
+- Repair work stays on the active list, as **Expired**, after its pass runs out, until what was done is recorded.
 - Status is one of **Active**, **Checked out**, **Expired** or **Revoked**.
 
 **What you can do.**
@@ -807,15 +812,32 @@ These are covered in → see 09-people-insights-admin.md, Privacy.
   - Relation to patient;
   - Ward / bed;
   - ID proof: Aadhaar, Driving licence, Voter ID, PAN card, Passport, Employee ID, Other, or none;
-  - ID number ("Only the last 4 characters are kept");
+  - ID number ("Only the last 4 characters are kept"). For an attendant who shows Aadhaar the full number is kept, encrypted, with the tick **The person agreed**;
   - Purpose;
   - **Valid for**: 2, 4, 8 or 12 hours, or 1, 2, 3 or 7 days. The default is 4 hours, or 24 hours for an attendant;
   - "Attendant (stays with the in-patient)".
+- **Management or repair visit** opens "Record a management or repair visit". Fields:
+  - They came for: **Meeting the management** or **Repair work**. For someone who meets the management about repair work, choose Repair work and enter whom they met;
+  - **Visitor name** (required);
+  - Company or organisation;
+  - Phone;
+  - **Came to meet** (required for the management), or Called or met by (repair work);
+  - **Purpose**, or **What needs repair** (required);
+  - Place, or **Place of work** (required for repair work);
+  - ID proof: Driving licence, Voter ID, PAN card, Company ID, Other, or none, and its number ("Only the last 4 characters are kept");
+  - **Valid for**: as for a pass. The default is 4 hours, or 8 hours for repair work.
+  - **Save and print** gives the visit a pass number and prints a slip headed "MANAGEMENT VISITOR" or "REPAIR WORK".
 - **Issue and print** prints the pass on an 80 mm slip. The slip shows "VISITOR PASS" or "ATTENDANT PASS", the patient visited, the ward / bed and the time it is valid until.
 - On each pass:
+  - **Show in full** (`aadhaar.open`, the hospital administrator), for an attendant's Aadhaar number: say why; it is recorded with your name;
   - print it again;
   - **Check out**;
+  - **Work done**, for repair work, in place of Check out. Enter **What was done** and whether the work is finished, or someone has to come again. **Save and check out** records when they left;
+  - **Visit details**, for a management or repair visit: everything recorded, with the times in and out and who recorded it;
   - **Revoke**. This asks "Revoke this pass? *visitor* will no longer be allowed into the ward with pass *number*."
+
+**Rules and checks.**
+- Repairs to equipment are also followed as breakdown tickets under Equipment and assets, which are for the equipment and not for who came.
 
 ### 20. Today's check-ups
 **Where:** Patient services › Health check-ups › **Today's check-ups** · **Route:** `/health-checkups` · **Used by:** Front office runs the desk (`healthcheck.manage`); Doctor, Nurse and MRD officer can view it (`clinical.emr.read`)

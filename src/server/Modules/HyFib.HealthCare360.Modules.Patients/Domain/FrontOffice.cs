@@ -54,7 +54,23 @@ public enum VisitorPassStatus
     Revoked,
 }
 
-/// <summary>Pass for attendants/visitors of in-patients (ward access control).</summary>
+/// <summary>Why someone who is not a patient is let into the hospital.</summary>
+public enum VisitorKind
+{
+    /// <summary>To see or stay with a patient, or a general visitor.</summary>
+    Patient = 0,
+
+    /// <summary>To meet the management: an owner, a director, an administrator or a department head.</summary>
+    Management,
+
+    /// <summary>For repair or maintenance work in the hospital: the building, its services or its equipment.</summary>
+    Repair,
+}
+
+/// <summary>
+/// Everyone let into the hospital who is not a patient: attendants and visitors of in-patients (ward access control),
+/// people who come to meet the management, and people who come for repair work, with what they did.
+/// </summary>
 public sealed class VisitorPass : AuditableEntity, IFacilityScoped
 {
     public Guid FacilityId { get; set; }
@@ -64,7 +80,21 @@ public sealed class VisitorPass : AuditableEntity, IFacilityScoped
     public string? Phone { get; set; }
     public string? Relation { get; set; }
     public string? IdProofType { get; set; }
+
+    /// <summary>The last four characters of the ID shown, all that is kept of it, but for an attendant's Aadhaar number.</summary>
     public string? IdProofLast4 { get; set; }
+
+    /// <summary>The Aadhaar number an attendant gave as their ID, encrypted (<see cref="KeptAadhaar"/>); null for any other ID or visitor.</summary>
+    [SensitiveData]
+    public string? AadhaarCipher { get; set; }
+
+    /// <summary>Blind index of the attendant's Aadhaar number, to find their passes by it.</summary>
+    [SensitiveData]
+    public string? AadhaarIndex { get; set; }
+
+    /// <summary>When the desk ticked that the attendant agreed to give it; whoever issued the pass ticked it.</summary>
+    public DateTimeOffset? AadhaarConsentAt { get; set; }
+
     public string? Purpose { get; set; }
     public string? Location { get; set; }
     public bool IsAttendant { get; set; }
@@ -73,6 +103,61 @@ public sealed class VisitorPass : AuditableEntity, IFacilityScoped
     public VisitorPassStatus Status { get; set; }
     public DateTimeOffset? CheckedOutAt { get; set; }
     public Guid? PhotoFileId { get; set; }
+
+    public VisitorKind Kind { get; set; }
+
+    /// <summary>The company or organisation a management or repair visitor comes from.</summary>
+    public string? Organisation { get; set; }
+
+    /// <summary>Whom a management visitor came to meet, or who a repair person met or was called by.</summary>
+    public string? PersonToMeet { get; set; }
+
+    /// <summary>Repair only: what was done, recorded when the person leaves. What needed repair is <see cref="Purpose"/>.</summary>
+    public string? WorkDone { get; private set; }
+
+    /// <summary>Repair only: whether the work is finished. False when someone has to come again; null until they leave.</summary>
+    public bool? WorkFinished { get; private set; }
+
+    /// <summary>
+    /// The visitor leaves, or the pass is revoked. A repair person is checked out with what they did
+    /// (<see cref="FinishRepair"/>), so that no repair leaves the hospital without its record.
+    /// </summary>
+    public Result Close(VisitorPassStatus status, DateTimeOffset at)
+    {
+        if (Status != VisitorPassStatus.Active)
+        {
+            return Error.Rule("visitor.closed", "This pass is already closed.");
+        }
+
+        if (Kind == VisitorKind.Repair && status == VisitorPassStatus.CheckedOut)
+        {
+            return Error.Rule("visitor.work_needed", "Record what was done before checking this person out.");
+        }
+
+        Status = status;
+        CheckedOutAt = at;
+        return Result.Success();
+    }
+
+    /// <summary>The repair person leaves: what they did, and whether the work is finished.</summary>
+    public Result FinishRepair(string workDone, bool finished, DateTimeOffset at)
+    {
+        if (Kind != VisitorKind.Repair)
+        {
+            return Error.Rule("visitor.not_repair", "This pass is not for repair work.");
+        }
+
+        if (Status != VisitorPassStatus.Active)
+        {
+            return Error.Rule("visitor.closed", "This pass is already closed.");
+        }
+
+        WorkDone = workDone.Trim();
+        WorkFinished = finished;
+        Status = VisitorPassStatus.CheckedOut;
+        CheckedOutAt = at;
+        return Result.Success();
+    }
 }
 
 public enum ConsentType

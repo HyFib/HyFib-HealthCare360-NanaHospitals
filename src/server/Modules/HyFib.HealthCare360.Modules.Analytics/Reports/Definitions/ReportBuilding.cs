@@ -134,6 +134,9 @@ internal static class C
 
     public static ReportColumn DateTime(string key, string label) => new(key, label, ReportValueType.DateTime);
 
+    /// <summary>What staff typed in their own words (a reason, a remark): never shown outside the hospital.</summary>
+    public static ReportColumn Note(string key, string label) => new(key, label, ReportValueType.Text, IsNote: true);
+
     /// <summary>A column that identifies a patient (UHID, name) — only in patient-level reports.</summary>
     public static ReportColumn Patient(string key, string label) => new(key, label, ReportValueType.Text, IsPatientIdentifier: true);
 }

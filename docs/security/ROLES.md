@@ -69,41 +69,41 @@ all-access); the table shows the defaults.
 
 ### The 32 built-in roles
 
-316 permissions are declared. 1922 of the API's endpoints ask for one or more of them; the column *Endpoints* counts those the role's default permissions open.
+320 permissions are declared. 1938 of the API's endpoints ask for one or more of them; the column *Endpoints* counts those the role's default permissions open.
 
 | Role | Responsibility | Default permissions | Endpoints | Two-step verification | Can be turned off |
 |---|---|---:|---:|---|---|
-| `SuperAdmin` | Full access to everything, including security settings | all (`*`) | 1922 | Required (role) | No, always in use |
-| `HospitalAdmin` | Hospital administration, masters, users and reports | 230 | 1411 | Required (role) | Yes |
-| `Doctor` | Consultants and residents: EMR, orders, e-prescriptions | 92 | 555 | If the user sets it up | Yes |
+| `SuperAdmin` | Full access to everything, including security settings | all (`*`) | 1938 | Required (role) | No, always in use |
+| `HospitalAdmin` | Hospital administration, masters, users and reports | 232 | 1422 | Required (role) | Yes |
+| `Doctor` | Consultants and residents: EMR, orders, e-prescriptions | 91 | 552 | If the user sets it up | Yes |
 | `Nurse` | Nursing care, vitals, ward operations | 89 | 589 | If the user sets it up | Yes |
 | `FrontOffice` | Registration, visits, queue and enquiries | 46 | 357 | If the user sets it up | Yes |
-| `Billing` | OP/IP billing and charge management | 30 | 264 | If the user sets it up | Yes |
-| `Cashier` | Payments, receipts and day-end closing | 23 | 210 | If the user sets it up | Yes |
-| `InsuranceDesk` | Insurance verification, pre-authorisation and claims | 23 | 236 | If the user sets it up | Yes |
-| `Pharmacist` | OP/IP pharmacy dispensing and pharmacy stock | 42 | 278 | If the user sets it up | Yes |
-| `LabTechnician` | Sample collection, processing and result entry | 21 | 167 | If the user sets it up | Yes |
-| `Pathologist` | Laboratory result verification and sign-off | 22 | 178 | If the user sets it up | Yes |
-| `Radiographer` | Imaging acquisition and modality worklist | 17 | 138 | If the user sets it up | Yes |
-| `Radiologist` | Imaging reporting and sign-off | 21 | 154 | If the user sets it up | Yes |
-| `CardiologyTechnician` | ECG/Echo/TMT acquisition | 15 | 125 | If the user sets it up | Yes |
-| `Cardiologist` | Cardiology reporting and sign-off (give cardiologists the Doctor role as well) | 15 | 122 | If the user sets it up | Yes |
-| `StoreKeeper` | Stores, stock issues and receipts | 23 | 211 | If the user sets it up | Yes |
-| `PurchaseOfficer` | Purchase requisitions, orders and vendors | 16 | 179 | If the user sets it up | Yes |
-| `MrdOfficer` | Medical records, coding and record requests | 41 | 314 | If the user sets it up | Yes |
-| `OtCoordinator` | Operation theatre scheduling and records | 24 | 165 | If the user sets it up | Yes |
-| `DialysisTechnician` | Dialysis sessions and machines | 17 | 133 | If the user sets it up | Yes |
-| `Physiotherapist` | Physiotherapy assessment and sessions | 16 | 122 | If the user sets it up | Yes |
-| `BloodBankOfficer` | Blood donors, inventory and issue | 21 | 145 | If the user sets it up | Yes |
-| `Dietitian` | Diet orders and meal planning | 19 | 144 | If the user sets it up | Yes |
-| `CanteenManager` | Canteen menu and sales | 19 | 123 | If the user sets it up | Yes |
-| `CssdTechnician` | Sterilisation cycles and instrument sets | 17 | 127 | If the user sets it up | Yes |
-| `BiomedicalEngineer` | Assets, maintenance and calibration | 13 | 124 | If the user sets it up | Yes |
-| `HrManager` | Employees, attendance, leave and payroll | 20 | 232 | Required (role) | Yes |
-| `CrmExecutive` | Leads, follow-ups, campaigns and feedback | 27 | 187 | Required (administers) | Yes |
-| `QualityManager` | Incidents, risk register and quality indicators | 41 | 314 | Required (administers) | Yes |
-| `Accountant` | Accounts hand-off, doctor fees and Tally | 34 | 286 | Required (role) | Yes |
-| `MisAnalyst` | MIS reports and BI dashboards | 14 | 116 | If the user sets it up | Yes |
+| `Billing` | OP/IP billing and charge management | 30 | 262 | If the user sets it up | Yes |
+| `Cashier` | Payments, receipts and day-end closing | 22 | 207 | If the user sets it up | Yes |
+| `InsuranceDesk` | Insurance verification, pre-authorisation and claims | 23 | 234 | If the user sets it up | Yes |
+| `Pharmacist` | OP/IP pharmacy dispensing and pharmacy stock | 41 | 275 | If the user sets it up | Yes |
+| `LabTechnician` | Sample collection, processing and result entry | 21 | 165 | If the user sets it up | Yes |
+| `Pathologist` | Laboratory result verification and sign-off | 21 | 175 | If the user sets it up | Yes |
+| `Radiographer` | Imaging acquisition and modality worklist | 16 | 135 | If the user sets it up | Yes |
+| `Radiologist` | Imaging reporting and sign-off | 20 | 151 | If the user sets it up | Yes |
+| `CardiologyTechnician` | ECG/Echo/TMT acquisition | 14 | 122 | If the user sets it up | Yes |
+| `Cardiologist` | Cardiology reporting and sign-off (give cardiologists the Doctor role as well) | 14 | 119 | If the user sets it up | Yes |
+| `StoreKeeper` | Stores, stock issues and receipts | 22 | 207 | If the user sets it up | Yes |
+| `PurchaseOfficer` | Purchase requisitions, orders and vendors | 15 | 175 | If the user sets it up | Yes |
+| `MrdOfficer` | Medical records, coding and record requests | 40 | 311 | If the user sets it up | Yes |
+| `OtCoordinator` | Operation theatre scheduling and records | 23 | 162 | If the user sets it up | Yes |
+| `DialysisTechnician` | Dialysis sessions and machines | 16 | 130 | If the user sets it up | Yes |
+| `Physiotherapist` | Physiotherapy assessment and sessions | 15 | 119 | If the user sets it up | Yes |
+| `BloodBankOfficer` | Blood donors, inventory and issue | 20 | 142 | If the user sets it up | Yes |
+| `Dietitian` | Diet orders and meal planning | 18 | 141 | If the user sets it up | Yes |
+| `CanteenManager` | Canteen menu and sales | 18 | 119 | If the user sets it up | Yes |
+| `CssdTechnician` | Sterilisation cycles and instrument sets | 16 | 123 | If the user sets it up | Yes |
+| `BiomedicalEngineer` | Assets, maintenance and calibration | 12 | 120 | If the user sets it up | Yes |
+| `HrManager` | Employees, attendance, leave and payroll | 19 | 228 | Required (role) | Yes |
+| `CrmExecutive` | Leads, follow-ups, campaigns and feedback | 26 | 184 | Required (administers) | Yes |
+| `QualityManager` | Incidents, risk register and quality indicators | 40 | 311 | Required (administers) | Yes |
+| `Accountant` | Accounts hand-off, doctor fees and Tally | 33 | 283 | Required (role) | Yes |
+| `MisAnalyst` | MIS reports and BI dashboards | 13 | 112 | If the user sets it up | Yes |
 | `Patient` | Patient portal user | 1 | 65 | If the user sets it up | No, always in use |
 
 ### What each role may do on a new installation
@@ -113,11 +113,12 @@ Each permission is listed with its name, by the area that declares it.
 - **`SuperAdmin`**: every permission (`*`), including those added by future updates.
 
 <details>
-<summary><strong>HospitalAdmin</strong>: Hospital administration, masters, users and reports (230 permissions)</summary>
+<summary><strong>HospitalAdmin</strong>: Hospital administration, masters, users and reports (232 permissions)</summary>
 
 | Area | May |
 |---|---|
 | AI assistant | Use voice or typed commands (open patients, appointments, follow-ups, notes) (`ai.assistant.use`); Dictate clinical notes and get AI-structured SOAP drafts for review (`ai.dictation.use`); View AI provider status and usage (`ai.settings.manage`) |
+| Aadhaar | See an Aadhaar number in full, with a reason (others see its last four digits); each opening is recorded (`aadhaar.open`) |
 | Administration | View and verify the audit trail (`admin.audit.read`); Enrol and revoke workstations (`admin.devices.manage`); Give users and roles access without a second person, and approve what waits for one (`admin.grants.approve`); Edit SMS/WhatsApp/e-mail templates (`admin.notifications.manage`); Configure number series (UHID, bill numbers) (`admin.numbering.manage`); Set up print templates (letterhead, logo, closing notes) (`admin.print.manage`); Create roles and assign permissions (`admin.roles.manage`); Change system settings (`admin.settings.manage`); View server health, WiFi link and backups (`admin.system.read`); Create, edit, lock and reset users (`admin.users.manage`); View users and their roles (`admin.users.read`) |
 | Ambulance | Take ambulance calls, send vehicles and record each trip (`ambulance.dispatch`); Keep the ambulance fleet and its certificates (`ambulance.fleet`); Approve the waiver of a completed trip's charge another asked for (`ambulance.waivers.approve`) |
 | Analytics | View clinical quality reports, including reports that list individual patients (audited) (`analytics.clinical.read`); View and download the consumables by department report: what the stores issued to each department (`analytics.consumables.read`); Build, share and edit BI dashboards (`analytics.dashboards.manage`); View revenue, collections, dues, discounts, refunds and doctor-fee reports (`analytics.finance.read`); Set each KPI's target and amber and red thresholds for the facility, and who is told when it is missed (`analytics.kpi_targets.manage`); View MIS reports: census, occupancy, diagnostics, pharmacy stock, quality and HR (`analytics.mis.read`); View and download the pharmacy reports that list individual patients: the patient-wise sales report and the Schedule H register (audited) (`analytics.pharmacy.patients.read`); View and download the pharmacy purchase, sales, margin, tax, MIS, indent and stock reports (`analytics.pharmacy.read`); Schedule reports to be e-mailed as Excel, CSV or PDF files, and BI extracts for tools such as Power BI (`analytics.schedules.manage`) |
@@ -128,7 +129,7 @@ Each permission is listed with its name, by the area that declares it.
 | Blood Bank | Blood bank medical officer: approve a transfusion reaction's severity or imputability lowered (which can take it out of haemovigilance reporting) (`bloodbank.reactions.approve`); View blood stock, blood requests and transfusion records (`bloodbank.read`) |
 | CRM | Approve a bulk campaign someone else asked to schedule (never one's own) (`crm.campaigns.approve`); Draft SMS/WhatsApp campaigns, preview consented audiences and view delivery (`crm.campaigns.manage`); Ask to schedule campaigns, hold and cancel their sending (`crm.campaigns.send`); Follow-up call worklist: create, assign, record calls and send reminders (`crm.followups.manage`); Capture and work leads; convert them into patients and appointments (`crm.leads.manage`); Patient 360° view: visits, spend, feedback, complaints and communication consent (`crm.patient360.read`); Referring doctors and referral analytics (`crm.referrals.manage`) |
 | CSSD | Maintain instrument sets and count sheets (`cssd.masters.manage`); Receive soiled trays, run wash cycles and sterilizer loads, and issue sterile packs (`cssd.process`); View instrument sets, loads, packs, issues and CSSD reports (`cssd.read`); Receive CSSD recall and count-discrepancy alerts and acknowledge recalled packs (`cssd.recalls`); Release loads and record biological indicator results (triggers recalls) (`cssd.release`); Request sterile sets for a department and record packs used on patients (`cssd.requests`) |
-| Camp records | Record the people seen at medical camps (name, age, phone numbers, vital signs), without opening those already saved (`camps.records.enter`); See, search and correct the people recorded at medical camps, with their phone numbers and vital signs (`camps.records.manage`) |
+| Camp records | Record the people seen at medical camps (name, age, phone numbers, vital signs), without opening those already saved (`camps.records.enter`); See, search, correct and upload from Excel the people recorded at medical camps, with their phone numbers and vital signs (`camps.records.manage`) |
 | Canteen | Approve a canteen bill's cancellation another asked for, never one's own sale (the money goes back) (`canteen.cancellations.approve`); Staff credit balances, statements, payroll export and settlement (`canteen.credit.manage`); Maintain the canteen menu, prices and stock (`canteen.menu.manage`); View canteen sales reports (`canteen.reports.read`); Take food ordered from the rooms to the beds; delivering it charges the patient's stay (`canteen.roomorders.manage`); Make, print, renew and retire the food-ordering QR codes at the beds (`canteen.roomqr.manage`); Ask for today's canteen bills to be cancelled (`canteen.sales.cancel`) |
 | Dialysis | Add and edit dialysis machines and stations (`dialysis.machines.manage`); View the dialysis board, patients, machines and sessions (`dialysis.read`) |
 | Dietary | Maintain the diet master (`dietary.masters.manage`); Generate meal plans, view kitchen production lists and record meal deliveries (`dietary.meals.manage`); View diet orders and ward meal plans (`dietary.orders.read`) |
@@ -155,7 +156,7 @@ Each permission is listed with its name, by the area that declares it.
 | Mortuary | Set the mortuary's cold-storage slots (`mortuary.configure`); Receive bodies into the mortuary, release them and keep the register (`mortuary.manage`) |
 | Nursing | Ward nurse in charge: see the verbal and telephone medication orders and nurses' stops not countersigned in time, and be told of each (`nursing.in_charge`) |
 | Operation Theatre | OT in-charge: approve a correction of an implant or consumable line after the operation has started (its charge and stock follow) (`ot.materials.approve`); View theatres, the OT calendar and surgery records (`ot.read`); View OT utilisation reports (`ot.reports.read`); Add and edit operation theatres (`ot.theatres.manage`) |
-| Patients | Capture and revoke patient consents (`patients.consents`); See patients' phone numbers, email and address in full (others see them masked); needed to edit a patient (`patients.contact.read`); Attach and view patient documents (`patients.documents`); Issue downtime UHID, visit, bill and receipt blocks for paper work, follow their entry and return them (`patients.downtime`); Approve a change someone else asked for to a patient's name, sex, date of birth, ABHA, Aadhaar or deceased status (`patients.identity.approve`); Check a patient's identity with their Aadhaar fingerprint (UIDAI) or their ABHA (a code from ABDM) (`patients.identity.verify`); Merge duplicate patient records (`patients.merge`); Search and view patient demographics (`patients.read`); Register patients and edit demographics (`patients.register`); Open restricted (VIP/confidential) records without break-the-glass (`patients.restricted.read`) |
+| Patients | Add a patient's Aadhaar number at any desk when none is on record (only its last four digits then show) (`patients.aadhaar.record`); Capture and revoke patient consents (`patients.consents`); See patients' phone numbers, email and address in full (others see them masked); needed to edit a patient (`patients.contact.read`); Attach and view patient documents (`patients.documents`); Issue downtime UHID, visit, bill and receipt blocks for paper work, follow their entry and return them (`patients.downtime`); Approve a change someone else asked for to a patient's name, sex, date of birth, ABHA, Aadhaar or deceased status (`patients.identity.approve`); Check a patient's identity with their Aadhaar fingerprint (UIDAI) or their ABHA (a code from ABDM) (`patients.identity.verify`); Merge duplicate patient records (`patients.merge`); Search and view patient demographics (`patients.read`); Register patients and edit demographics (`patients.register`); Open restricted (VIP/confidential) records without break-the-glass (`patients.restricted.read`) |
 | Pharmacy | Pharmacovigilance: assess suspected adverse drug reactions and send them to the ADR monitoring centre (`pharmacy.adr.manage`); Record medical camps, issue medicines to them free of cost (no bill) and take back what comes back unused (`pharmacy.camps`); Dispense prescriptions (FEFO batches, substitution, counselling) (`pharmacy.dispense`); Set the pharmacy's own GSTIN, its legal name and the day the pharmacy bills under it from (`pharmacy.gst.configure`); Raise ward indents for admitted patients (`pharmacy.ip.indent`); Issue medicines to admitted patients, accept ward returns, and approve another pharmacist's ward return not restocked (`pharmacy.ip.issue`); Ask for a cash refund at the IP pharmacy counter of paid medicine returned from the ward (`pharmacy.ip.refund`); Approve a cash refund at the IP pharmacy counter that a pharmacist asked for (`pharmacy.ip.refund.approve`); View the e-prescription queue and pharmacy stock (`pharmacy.queue.read`); Authorise, approve and reject prescription refills (`pharmacy.refills`); View and export the Schedule H/H1/X and narcotic registers (`pharmacy.registers`); Sales returns and same-day invoice cancellation (a cancellation, and a return paying money out or writing stock off, waits for someone who approves refunds) (`pharmacy.returns`); Counter sales, GST invoices and collection of dues (`pharmacy.sales`) |
 | Physiotherapy | View physiotherapy referrals, plans and sessions (`physio.read`) |
 | Privacy | Approve closing a personal data breach and taking patients off its notification list, asked for by someone else (the Data Protection Officer) (`privacy.breaches.approve`); Record personal data breaches, report them to the Board and notify the people affected (`privacy.breaches.manage`); Register the consent managers the hospital accepts patients' consent from (`privacy.consent_managers.manage`); Record privacy requests and nominees for patients at the desk (`privacy.requests.log`); Verify requesters, answer privacy requests, and correct or erase data for them (`privacy.requests.manage`); View patients' privacy requests (access, correction, erasure, grievance) (`privacy.requests.read`); Set how long each kind of data is kept, and run the clean-up (`privacy.retention.manage`); Approve data protection impact assessments written by someone else (the Data Protection Officer) (`privacy.sdf.approve`); Keep the Significant Data Fiduciary records: the Data Protection Officer, impact assessments and data audits (`privacy.sdf.manage`); Set the grievance officer's contact details and the response period (`privacy.settings.manage`) |
@@ -171,14 +172,13 @@ Each permission is listed with its name, by the area that declares it.
 </details>
 
 <details>
-<summary><strong>Doctor</strong>: Consultants and residents: EMR, orders, e-prescriptions (92 permissions)</summary>
+<summary><strong>Doctor</strong>: Consultants and residents: EMR, orders, e-prescriptions (91 permissions)</summary>
 
 | Area | May |
 |---|---|
 | AI assistant | Use voice or typed commands (open patients, appointments, follow-ups, notes) (`ai.assistant.use`); Dictate clinical notes and get AI-structured SOAP drafts for review (`ai.dictation.use`) |
 | Antimicrobial Stewardship | The antimicrobial stewardship queue and report (`clinical.ams.read`) |
 | Blood Bank | Report transfusion reactions (`bloodbank.reactions.report`); View blood stock, blood requests and transfusion records (`bloodbank.read`); Request blood for a patient (`bloodbank.requests.create`); Check a unit of blood at the bedside, start and end its transfusion, and witness another's check (`bloodbank.transfuse`) |
-| Camp records | Record the people seen at medical camps (name, age, phone numbers, vital signs), without opening those already saved (`camps.records.enter`) |
 | Cardiology | View cardiology studies and released reports (`cardiology.studies.read`) |
 | Diagnostics | Receive critical lab value and critical finding alerts (`diagnostics.critical.alerts`) |
 | Dialysis | Approve a dialysis patient taken off a positive infection status (HBV, HCV, HIV) another asked for, on the lab result (`dialysis.infection_status.approve`); Enrol dialysis patients and edit their dialysis profile (`dialysis.patients.manage`); View the dialysis board, patients, machines and sessions (`dialysis.read`); Schedule and record dialysis sessions, dialyzers and machine disinfection (`dialysis.sessions.manage`) |
@@ -224,7 +224,6 @@ Each permission is listed with its name, by the area that declares it.
 | Bio-medical waste | Weigh and bar-code bags of bio-medical waste where it is generated (`bmw.record`) |
 | Blood Bank | Report transfusion reactions (`bloodbank.reactions.report`); View blood stock, blood requests and transfusion records (`bloodbank.read`); Request blood for a patient (`bloodbank.requests.create`); Check a unit of blood at the bedside, start and end its transfusion, and witness another's check (`bloodbank.transfuse`) |
 | CSSD | View instrument sets, loads, packs, issues and CSSD reports (`cssd.read`); Receive CSSD recall and count-discrepancy alerts and acknowledge recalled packs (`cssd.recalls`); Request sterile sets for a department and record packs used on patients (`cssd.requests`) |
-| Camp records | Record the people seen at medical camps (name, age, phone numbers, vital signs), without opening those already saved (`camps.records.enter`) |
 | Cardiology | View cardiology studies and released reports (`cardiology.studies.read`) |
 | Diagnostics | Receive critical lab value and critical finding alerts (`diagnostics.critical.alerts`) |
 | Dialysis | Enrol dialysis patients and edit their dialysis profile (`dialysis.patients.manage`); View the dialysis board, patients, machines and sessions (`dialysis.read`); Schedule and record dialysis sessions, dialyzers and machine disinfection (`dialysis.sessions.manage`) |
@@ -246,7 +245,7 @@ Each permission is listed with its name, by the area that declares it.
 | Mortuary | Receive bodies into the mortuary, release them and keep the register (`mortuary.manage`) |
 | Nursing | Nursing notes, handovers, intake/output, risk assessments and consultant visits (`nursing.chart`); Medication chart and medication administration record (MAR) (`nursing.mar`) |
 | Operation Theatre | Record the pre-operative and WHO surgical safety checklists (`ot.checklists.record`); Record implants and consumables used in surgery (billed to the patient) (`ot.materials.record`); View theatres, the OT calendar and surgery records (`ot.read`) |
-| Patients | Emergency access to restricted records (audited) (`patients.break_glass`); Capture and revoke patient consents (`patients.consents`); See patients' phone numbers, email and address in full (others see them masked); needed to edit a patient (`patients.contact.read`); Attach and view patient documents (`patients.documents`); Search and view patient demographics (`patients.read`); Register patients and edit demographics (`patients.register`); Open the clinical record of patients in the HIV category (`patients.sensitive.hiv`); Open the clinical record of patients in the mental health category (`patients.sensitive.mental_health`); Open the clinical record of patients in the sexual-violence category (`patients.sensitive.sexual_violence`) |
+| Patients | Add a patient's Aadhaar number at any desk when none is on record (only its last four digits then show) (`patients.aadhaar.record`); Emergency access to restricted records (audited) (`patients.break_glass`); Capture and revoke patient consents (`patients.consents`); See patients' phone numbers, email and address in full (others see them masked); needed to edit a patient (`patients.contact.read`); Attach and view patient documents (`patients.documents`); Search and view patient demographics (`patients.read`); Register patients and edit demographics (`patients.register`); Open the clinical record of patients in the HIV category (`patients.sensitive.hiv`); Open the clinical record of patients in the mental health category (`patients.sensitive.mental_health`); Open the clinical record of patients in the sexual-violence category (`patients.sensitive.sexual_violence`) |
 | Pharmacy | Report suspected adverse drug reactions (PvPI) (`pharmacy.adr.report`); Raise ward indents for admitted patients (`pharmacy.ip.indent`); Count the narcotic drugs at a change of shift, and witness another's count (`pharmacy.ndps.count`) |
 | Physiotherapy | View physiotherapy referrals, plans and sessions (`physio.read`) |
 | Quality | Record central lines, urinary catheters and ventilation put in and taken out (device days for infection surveillance) (`quality.hai.devices`); Report incidents and near misses (optionally anonymously); work on own corrective actions (`quality.incidents.report`) |
@@ -270,7 +269,6 @@ Each permission is listed with its name, by the area that declares it.
 | Beds | Reserve and block beds, send beds for maintenance or cleaning (`beds.manage`) |
 | Billing | Create and edit draft OP bills (services, discounts within the user's limit) (`billing.op.create`); Collect payments, POS and payment-link payments, pay out approved refunds (`billing.payments.collect`); Open and close cashier shifts; day-end collection report (`billing.shifts`) |
 | CRM | Capture and work leads; convert them into patients and appointments (`crm.leads.manage`) |
-| Camp records | Record the people seen at medical camps (name, age, phone numbers, vital signs), without opening those already saved (`camps.records.enter`) |
 | Documents | Download stored documents (`files.read`); Upload documents (`files.write`) |
 | Downtime | Ask for a late back-entry of paper records older than their window (`patients.back_entry`) |
 | Emergency | The ER board: patients in the emergency department, most urgent first, with their waits (`clinical.er.board`) |
@@ -281,7 +279,7 @@ Each permission is listed with its name, by the area that declares it.
 | Integrations | Print barcode/QR labels (UHID cards, wristbands, sample, pharmacy and asset tags) (`integrations.labels.print`) |
 | Laboratory | Register walk-in and outside-referral lab orders; cancel tests (`lab.orders.create`) |
 | Masters | View facilities, departments, doctors and services (`masters.read`) |
-| Patients | Capture and revoke patient consents (`patients.consents`); See patients' phone numbers, email and address in full (others see them masked); needed to edit a patient (`patients.contact.read`); Attach and view patient documents (`patients.documents`); Check a patient's identity with their Aadhaar fingerprint (UIDAI) or their ABHA (a code from ABDM) (`patients.identity.verify`); Search and view patient demographics (`patients.read`); Register patients and edit demographics (`patients.register`) |
+| Patients | Add a patient's Aadhaar number at any desk when none is on record (only its last four digits then show) (`patients.aadhaar.record`); Capture and revoke patient consents (`patients.consents`); See patients' phone numbers, email and address in full (others see them masked); needed to edit a patient (`patients.contact.read`); Attach and view patient documents (`patients.documents`); Check a patient's identity with their Aadhaar fingerprint (UIDAI) or their ABHA (a code from ABDM) (`patients.identity.verify`); Search and view patient demographics (`patients.read`); Register patients and edit demographics (`patients.register`) |
 | Privacy | Record privacy requests and nominees for patients at the desk (`privacy.requests.log`) |
 | Quality | Report incidents and near misses (optionally anonymously); work on own corrective actions (`quality.incidents.report`) |
 | Scheduling | Book appointments and add patients to a doctor's waitlist (`scheduling.appointments.book`); Confirm, reschedule, cancel, check in and mark no-shows; overbook full slots (`scheduling.appointments.manage`); View appointment calendars, slots and waitlists (`scheduling.appointments.read`); Set up doctor OPD sessions, leave, blocks and extra sessions (`scheduling.schedules.manage`) |
@@ -297,7 +295,6 @@ Each permission is listed with its name, by the area that declares it.
 | Area | May |
 |---|---|
 | Billing | Finalize bills (allocates the bill number) (`billing.bills.finalize`); Post manual charges and cancel unbilled charges (`billing.charges.manage`); View charges, bills, receipts, IP accounts and billing reports (`billing.charges.read`); Collect in-patient advances (deposits) (`billing.deposits`); Keep the GST e-invoice register: the e-invoice JSON of B2B invoices, their IRNs (asked of the portal or recorded), IRN cancellations and e-way bills (`billing.einvoice`); Manage IP accounts: packages, interim and final bills, settlement (`billing.ip.manage`); Create and edit draft OP bills (services, discounts within the user's limit) (`billing.op.create`); Collect payments, POS and payment-link payments, pay out approved refunds (`billing.payments.collect`); Request refunds, credit notes and write-offs, and ask to reverse money that did not move (a receipt not received, a refund not paid out) (`billing.refunds.request`); Open and close cashier shifts; day-end collection report (`billing.shifts`); Maintain tariff plans, prices and packages (`billing.tariffs.manage`) |
-| Camp records | Record the people seen at medical camps (name, age, phone numbers, vital signs), without opening those already saved (`camps.records.enter`) |
 | Dietary | View diet orders and ward meal plans (`dietary.orders.read`) |
 | Documents | Download stored documents (`files.read`); Upload documents (`files.write`) |
 | Downtime | Ask for a late back-entry of paper records older than their window (`patients.back_entry`) |
@@ -306,7 +303,7 @@ Each permission is listed with its name, by the area that declares it.
 | Insurance | Record and verify patient insurance policies (`insurance.policies.manage`) |
 | Integrations | Print barcode/QR labels (UHID cards, wristbands, sample, pharmacy and asset tags) (`integrations.labels.print`) |
 | Masters | View facilities, departments, doctors and services (`masters.read`) |
-| Patients | See patients' phone numbers, email and address in full (others see them masked); needed to edit a patient (`patients.contact.read`); Search and view patient demographics (`patients.read`); Register patients and edit demographics (`patients.register`) |
+| Patients | Add a patient's Aadhaar number at any desk when none is on record (only its last four digits then show) (`patients.aadhaar.record`); See patients' phone numbers, email and address in full (others see them masked); needed to edit a patient (`patients.contact.read`); Search and view patient demographics (`patients.read`); Register patients and edit demographics (`patients.register`) |
 | Quality | Report incidents and near misses (optionally anonymously); work on own corrective actions (`quality.incidents.report`) |
 | Tasks | Create manual tasks for a person, a role queue or a department (`tasks.create`); See own tasks and the queues of one's roles (`tasks.read`); Work own tasks and those waiting in one's roles' queues: take, start, block, complete, cancel, reopen and comment (`tasks.work`) |
 | Visits | View visits and queues (`visits.read`) |
@@ -314,12 +311,11 @@ Each permission is listed with its name, by the area that declares it.
 </details>
 
 <details>
-<summary><strong>Cashier</strong>: Payments, receipts and day-end closing (23 permissions)</summary>
+<summary><strong>Cashier</strong>: Payments, receipts and day-end closing (22 permissions)</summary>
 
 | Area | May |
 |---|---|
 | Billing | Finalize bills (allocates the bill number) (`billing.bills.finalize`); View charges, bills, receipts, IP accounts and billing reports (`billing.charges.read`); Collect in-patient advances (deposits) (`billing.deposits`); Create and edit draft OP bills (services, discounts within the user's limit) (`billing.op.create`); Collect payments, POS and payment-link payments, pay out approved refunds (`billing.payments.collect`); Request refunds, credit notes and write-offs, and ask to reverse money that did not move (a receipt not received, a refund not paid out) (`billing.refunds.request`); Open and close cashier shifts; day-end collection report (`billing.shifts`) |
-| Camp records | Record the people seen at medical camps (name, age, phone numbers, vital signs), without opening those already saved (`camps.records.enter`) |
 | Documents | Download stored documents (`files.read`); Upload documents (`files.write`) |
 | Downtime | Ask for a late back-entry of paper records older than their window (`patients.back_entry`) |
 | HR | Employee self-service: own profile, attendance, leave and payslips (`hr.self`) |
@@ -339,14 +335,13 @@ Each permission is listed with its name, by the area that declares it.
 | Area | May |
 |---|---|
 | Billing | View charges, bills, receipts, IP accounts and billing reports (`billing.charges.read`); Manage IP accounts: packages, interim and final bills, settlement (`billing.ip.manage`) |
-| Camp records | Record the people seen at medical camps (name, age, phone numbers, vital signs), without opening those already saved (`camps.records.enter`) |
 | Documents | Download stored documents (`files.read`); Upload documents (`files.write`) |
 | HR | Employee self-service: own profile, attendance, leave and payslips (`hr.self`) |
 | In-patients | View admissions, discharges and census statistics (`inpatient.admissions.read`); View the live bed board: every ward's beds, their state and who is in them (`inpatient.bedboard.read`) |
 | Insurance | Submit claims, record queries and settlements, view receivable ageing (`insurance.claims.manage`); Maintain insurers, TPAs, corporates, schemes and non-payable items (`insurance.payers.manage`); Record and verify patient insurance policies (`insurance.policies.manage`); Manage cashless pre-authorisations and enhancements (`insurance.preauth.manage`) |
 | Integrations | Print barcode/QR labels (UHID cards, wristbands, sample, pharmacy and asset tags) (`integrations.labels.print`) |
 | Masters | View facilities, departments, doctors and services (`masters.read`) |
-| Patients | See patients' phone numbers, email and address in full (others see them masked); needed to edit a patient (`patients.contact.read`); Attach and view patient documents (`patients.documents`); Search and view patient demographics (`patients.read`); Register patients and edit demographics (`patients.register`) |
+| Patients | Add a patient's Aadhaar number at any desk when none is on record (only its last four digits then show) (`patients.aadhaar.record`); See patients' phone numbers, email and address in full (others see them masked); needed to edit a patient (`patients.contact.read`); Attach and view patient documents (`patients.documents`); Search and view patient demographics (`patients.read`); Register patients and edit demographics (`patients.register`) |
 | Quality | Report incidents and near misses (optionally anonymously); work on own corrective actions (`quality.incidents.report`) |
 | Tasks | Create manual tasks for a person, a role queue or a department (`tasks.create`); See own tasks and the queues of one's roles (`tasks.read`); Work own tasks and those waiting in one's roles' queues: take, start, block, complete, cancel, reopen and comment (`tasks.work`) |
 | Visits | View visits and queues (`visits.read`) |
@@ -354,14 +349,13 @@ Each permission is listed with its name, by the area that declares it.
 </details>
 
 <details>
-<summary><strong>Pharmacist</strong>: OP/IP pharmacy dispensing and pharmacy stock (42 permissions)</summary>
+<summary><strong>Pharmacist</strong>: OP/IP pharmacy dispensing and pharmacy stock (41 permissions)</summary>
 
 | Area | May |
 |---|---|
 | Analytics | View and download the pharmacy reports that list individual patients: the patient-wise sales report and the Schedule H register (audited) (`analytics.pharmacy.patients.read`); View and download the pharmacy purchase, sales, margin, tax, MIS, indent and stock reports (`analytics.pharmacy.read`) |
 | Antimicrobial Stewardship | The antimicrobial stewardship queue and report (`clinical.ams.read`) |
 | Billing | Keep the GST e-invoice register: the e-invoice JSON of B2B invoices, their IRNs (asked of the portal or recorded), IRN cancellations and e-way bills (`billing.einvoice`) |
-| Camp records | Record the people seen at medical camps (name, age, phone numbers, vital signs), without opening those already saved (`camps.records.enter`) |
 | Documents | Download stored documents (`files.read`); Upload documents (`files.write`) |
 | E-Prescribing | Approve a drug interaction switched off or made less severe, or a maximum dose raised or switched off, that someone else asked for (pharmacy and therapeutics committee) (`clinical.drug_safety.approve`); Issue an authorised refill of a signed prescription (`clinical.prescriptions.refill`) |
 | EMR / Physician Desktop | See the patient's allergies and alerts (DNR, isolation, infection control…) on the patient banner (`clinical.flags.read`) |
@@ -385,14 +379,13 @@ Each permission is listed with its name, by the area that declares it.
 | Area | May |
 |---|---|
 | Bio-medical waste | Weigh and bar-code bags of bio-medical waste where it is generated (`bmw.record`) |
-| Camp records | Record the people seen at medical camps (name, age, phone numbers, vital signs), without opening those already saved (`camps.records.enter`) |
 | Documents | Download stored documents (`files.read`); Upload documents (`files.write`) |
 | EMR / Physician Desktop | See the patient's allergies and alerts (DNR, isolation, infection control…) on the patient banner (`clinical.flags.read`) |
 | HR | Employee self-service: own profile, attendance, leave and payslips (`hr.self`) |
 | Integrations | See whether lab analysers and their agents are connected (`integrations.lab.status`); Print barcode/QR labels (UHID cards, wristbands, sample, pharmacy and asset tags) (`integrations.labels.print`) |
 | Laboratory | Register walk-in and outside-referral lab orders; cancel tests (`lab.orders.create`); View lab orders, samples, results and reports (`lab.orders.read`); Manage QC lots, record and review QC runs (`lab.qc.manage`); Enter results and record external reports (`lab.results.enter`); Collect samples and print barcode labels (`lab.samples.collect`); Receive samples in the lab, reject them and send tests to reference labs (`lab.samples.receive`) |
 | Masters | View facilities, departments, doctors and services (`masters.read`) |
-| Patients | Search and view patient demographics (`patients.read`) |
+| Patients | Add a patient's Aadhaar number at any desk when none is on record (only its last four digits then show) (`patients.aadhaar.record`); Search and view patient demographics (`patients.read`) |
 | Quality | Report incidents and near misses (optionally anonymously); work on own corrective actions (`quality.incidents.report`) |
 | Tasks | Create manual tasks for a person, a role queue or a department (`tasks.create`); See own tasks and the queues of one's roles (`tasks.read`); Work own tasks and those waiting in one's roles' queues: take, start, block, complete, cancel, reopen and comment (`tasks.work`) |
 | Visits | View visits and queues (`visits.read`) |
@@ -400,12 +393,11 @@ Each permission is listed with its name, by the area that declares it.
 </details>
 
 <details>
-<summary><strong>Pathologist</strong>: Laboratory result verification and sign-off (22 permissions)</summary>
+<summary><strong>Pathologist</strong>: Laboratory result verification and sign-off (21 permissions)</summary>
 
 | Area | May |
 |---|---|
 | Antimicrobial Stewardship | Approve or reject restricted antibiotics and review antibiotic courses (`clinical.ams.approve`); The antimicrobial stewardship queue and report (`clinical.ams.read`) |
-| Camp records | Record the people seen at medical camps (name, age, phone numbers, vital signs), without opening those already saved (`camps.records.enter`) |
 | Documents | Download stored documents (`files.read`); Upload documents (`files.write`) |
 | EMR / Physician Desktop | See the patient's allergies and alerts (DNR, isolation, infection control…) on the patient banner (`clinical.flags.read`) |
 | HR | Employee self-service: own profile, attendance, leave and payslips (`hr.self`) |
@@ -420,11 +412,10 @@ Each permission is listed with its name, by the area that declares it.
 </details>
 
 <details>
-<summary><strong>Radiographer</strong>: Imaging acquisition and modality worklist (17 permissions)</summary>
+<summary><strong>Radiographer</strong>: Imaging acquisition and modality worklist (16 permissions)</summary>
 
 | Area | May |
 |---|---|
-| Camp records | Record the people seen at medical camps (name, age, phone numbers, vital signs), without opening those already saved (`camps.records.enter`) |
 | Documents | Download stored documents (`files.read`); Upload documents (`files.write`) |
 | EMR / Physician Desktop | See the patient's allergies and alerts (DNR, isolation, infection control…) on the patient banner (`clinical.flags.read`) |
 | HR | Employee self-service: own profile, attendance, leave and payslips (`hr.self`) |
@@ -439,11 +430,10 @@ Each permission is listed with its name, by the area that declares it.
 </details>
 
 <details>
-<summary><strong>Radiologist</strong>: Imaging reporting and sign-off (21 permissions)</summary>
+<summary><strong>Radiologist</strong>: Imaging reporting and sign-off (20 permissions)</summary>
 
 | Area | May |
 |---|---|
-| Camp records | Record the people seen at medical camps (name, age, phone numbers, vital signs), without opening those already saved (`camps.records.enter`) |
 | Documents | Download stored documents (`files.read`); Upload documents (`files.write`) |
 | EMR / Physician Desktop | See the patient's allergies and alerts (DNR, isolation, infection control…) on the patient banner (`clinical.flags.read`) |
 | HR | Employee self-service: own profile, attendance, leave and payslips (`hr.self`) |
@@ -458,11 +448,10 @@ Each permission is listed with its name, by the area that declares it.
 </details>
 
 <details>
-<summary><strong>CardiologyTechnician</strong>: ECG/Echo/TMT acquisition (15 permissions)</summary>
+<summary><strong>CardiologyTechnician</strong>: ECG/Echo/TMT acquisition (14 permissions)</summary>
 
 | Area | May |
 |---|---|
-| Camp records | Record the people seen at medical camps (name, age, phone numbers, vital signs), without opening those already saved (`camps.records.enter`) |
 | Cardiology | Perform ECG/Echo/TMT/Holter/ABPM studies and upload device output (`cardiology.studies.manage`); View cardiology studies and released reports (`cardiology.studies.read`) |
 | Documents | Download stored documents (`files.read`); Upload documents (`files.write`) |
 | EMR / Physician Desktop | See the patient's allergies and alerts (DNR, isolation, infection control…) on the patient banner (`clinical.flags.read`) |
@@ -477,11 +466,10 @@ Each permission is listed with its name, by the area that declares it.
 </details>
 
 <details>
-<summary><strong>Cardiologist</strong>: Cardiology reporting and sign-off (give cardiologists the Doctor role as well) (15 permissions)</summary>
+<summary><strong>Cardiologist</strong>: Cardiology reporting and sign-off (give cardiologists the Doctor role as well) (14 permissions)</summary>
 
 | Area | May |
 |---|---|
-| Camp records | Record the people seen at medical camps (name, age, phone numbers, vital signs), without opening those already saved (`camps.records.enter`) |
 | Cardiology | Report and sign off cardiology studies (`cardiology.reports.verify`); View cardiology studies and released reports (`cardiology.studies.read`) |
 | Documents | Download stored documents (`files.read`); Upload documents (`files.write`) |
 | EMR / Physician Desktop | See the patient's allergies and alerts (DNR, isolation, infection control…) on the patient banner (`clinical.flags.read`) |
@@ -496,12 +484,11 @@ Each permission is listed with its name, by the area that declares it.
 </details>
 
 <details>
-<summary><strong>StoreKeeper</strong>: Stores, stock issues and receipts (23 permissions)</summary>
+<summary><strong>StoreKeeper</strong>: Stores, stock issues and receipts (22 permissions)</summary>
 
 | Area | May |
 |---|---|
 | Assets | View the asset register and report equipment breakdowns (`assets.read`) |
-| Camp records | Record the people seen at medical camps (name, age, phone numbers, vital signs), without opening those already saved (`camps.records.enter`) |
 | Documents | Download stored documents (`files.read`); Upload documents (`files.write`) |
 | HR | Employee self-service: own profile, attendance, leave and payslips (`hr.self`) |
 | Integrations | Print barcode/QR labels (UHID cards, wristbands, sample, pharmacy and asset tags) (`integrations.labels.print`) |
@@ -515,12 +502,11 @@ Each permission is listed with its name, by the area that declares it.
 </details>
 
 <details>
-<summary><strong>PurchaseOfficer</strong>: Purchase requisitions, orders and vendors (16 permissions)</summary>
+<summary><strong>PurchaseOfficer</strong>: Purchase requisitions, orders and vendors (15 permissions)</summary>
 
 | Area | May |
 |---|---|
 | Assets | View the asset register and report equipment breakdowns (`assets.read`) |
-| Camp records | Record the people seen at medical camps (name, age, phone numbers, vital signs), without opening those already saved (`camps.records.enter`) |
 | Documents | Download stored documents (`files.read`); Upload documents (`files.write`) |
 | HR | Employee self-service: own profile, attendance, leave and payslips (`hr.self`) |
 | Integrations | Print barcode/QR labels (UHID cards, wristbands, sample, pharmacy and asset tags) (`integrations.labels.print`) |
@@ -533,12 +519,11 @@ Each permission is listed with its name, by the area that declares it.
 </details>
 
 <details>
-<summary><strong>MrdOfficer</strong>: Medical records, coding and record requests (41 permissions)</summary>
+<summary><strong>MrdOfficer</strong>: Medical records, coding and record requests (40 permissions)</summary>
 
 | Area | May |
 |---|---|
 | Analytics | View clinical quality reports, including reports that list individual patients (audited) (`analytics.clinical.read`) |
-| Camp records | Record the people seen at medical camps (name, age, phone numbers, vital signs), without opening those already saved (`camps.records.enter`) |
 | Disease Surveillance | Notifiable diseases (IDSP): the cases, the weekly P and L forms to IHIP, and the outbreak alerts (`mrd.idsp.report`) |
 | Documents | Download stored documents (`files.read`); Upload documents (`files.write`) |
 | Downtime | Ask for a late back-entry of paper records older than their window (`patients.back_entry`); Approve someone else's late back-entry of paper records (`patients.back_entry.approve`); Print the pre-downtime pack and read the nightly one (census, medication sheets, pending orders, OT list) (`patients.downtime_pack`) |
@@ -559,13 +544,12 @@ Each permission is listed with its name, by the area that declares it.
 </details>
 
 <details>
-<summary><strong>OtCoordinator</strong>: Operation theatre scheduling and records (24 permissions)</summary>
+<summary><strong>OtCoordinator</strong>: Operation theatre scheduling and records (23 permissions)</summary>
 
 | Area | May |
 |---|---|
 | Bio-medical waste | Weigh and bar-code bags of bio-medical waste where it is generated (`bmw.record`) |
 | CSSD | View instrument sets, loads, packs, issues and CSSD reports (`cssd.read`); Receive CSSD recall and count-discrepancy alerts and acknowledge recalled packs (`cssd.recalls`); Request sterile sets for a department and record packs used on patients (`cssd.requests`) |
-| Camp records | Record the people seen at medical camps (name, age, phone numbers, vital signs), without opening those already saved (`camps.records.enter`) |
 | Documents | Download stored documents (`files.read`); Upload documents (`files.write`) |
 | EMR / Physician Desktop | See the patient's allergies and alerts (DNR, isolation, infection control…) on the patient banner (`clinical.flags.read`) |
 | HR | Employee self-service: own profile, attendance, leave and payslips (`hr.self`) |
@@ -580,11 +564,10 @@ Each permission is listed with its name, by the area that declares it.
 </details>
 
 <details>
-<summary><strong>DialysisTechnician</strong>: Dialysis sessions and machines (17 permissions)</summary>
+<summary><strong>DialysisTechnician</strong>: Dialysis sessions and machines (16 permissions)</summary>
 
 | Area | May |
 |---|---|
-| Camp records | Record the people seen at medical camps (name, age, phone numbers, vital signs), without opening those already saved (`camps.records.enter`) |
 | Dialysis | Add and edit dialysis machines and stations (`dialysis.machines.manage`); Enrol dialysis patients and edit their dialysis profile (`dialysis.patients.manage`); View the dialysis board, patients, machines and sessions (`dialysis.read`); Schedule and record dialysis sessions, dialyzers and machine disinfection (`dialysis.sessions.manage`) |
 | Documents | Download stored documents (`files.read`); Upload documents (`files.write`) |
 | EMR / Physician Desktop | See the patient's allergies and alerts (DNR, isolation, infection control…) on the patient banner (`clinical.flags.read`) |
@@ -599,11 +582,10 @@ Each permission is listed with its name, by the area that declares it.
 </details>
 
 <details>
-<summary><strong>Physiotherapist</strong>: Physiotherapy assessment and sessions (16 permissions)</summary>
+<summary><strong>Physiotherapist</strong>: Physiotherapy assessment and sessions (15 permissions)</summary>
 
 | Area | May |
 |---|---|
-| Camp records | Record the people seen at medical camps (name, age, phone numbers, vital signs), without opening those already saved (`camps.records.enter`) |
 | Documents | Download stored documents (`files.read`); Upload documents (`files.write`) |
 | EMR / Physician Desktop | See the patient's allergies and alerts (DNR, isolation, infection control…) on the patient banner (`clinical.flags.read`) |
 | HR | Employee self-service: own profile, attendance, leave and payslips (`hr.self`) |
@@ -618,12 +600,11 @@ Each permission is listed with its name, by the area that declares it.
 </details>
 
 <details>
-<summary><strong>BloodBankOfficer</strong>: Blood donors, inventory and issue (21 permissions)</summary>
+<summary><strong>BloodBankOfficer</strong>: Blood donors, inventory and issue (20 permissions)</summary>
 
 | Area | May |
 |---|---|
 | Blood Bank | Group patient samples and record cross-matches (`bloodbank.crossmatch.perform`); Register and screen blood donors and record donations (donor data is confidential) (`bloodbank.donors.manage`); Prepare components, record grouping/TTI results and discard units (`bloodbank.inventory.manage`); Investigate and close transfusion reaction reports (`bloodbank.reactions.investigate`); Report transfusion reactions (`bloodbank.reactions.report`); View blood stock, blood requests and transfusion records (`bloodbank.read`); Request blood for a patient (`bloodbank.requests.create`); Issue blood units and accept returns (`bloodbank.units.issue`) |
-| Camp records | Record the people seen at medical camps (name, age, phone numbers, vital signs), without opening those already saved (`camps.records.enter`) |
 | Documents | Download stored documents (`files.read`); Upload documents (`files.write`) |
 | EMR / Physician Desktop | See the patient's allergies and alerts (DNR, isolation, infection control…) on the patient banner (`clinical.flags.read`) |
 | HR | Employee self-service: own profile, attendance, leave and payslips (`hr.self`) |
@@ -637,11 +618,10 @@ Each permission is listed with its name, by the area that declares it.
 </details>
 
 <details>
-<summary><strong>Dietitian</strong>: Diet orders and meal planning (19 permissions)</summary>
+<summary><strong>Dietitian</strong>: Diet orders and meal planning (18 permissions)</summary>
 
 | Area | May |
 |---|---|
-| Camp records | Record the people seen at medical camps (name, age, phone numbers, vital signs), without opening those already saved (`camps.records.enter`) |
 | Dietary | Maintain the diet master (`dietary.masters.manage`); Generate meal plans, view kitchen production lists and record meal deliveries (`dietary.meals.manage`); Write, stop and review diet orders (`dietary.orders.manage`); View diet orders and ward meal plans (`dietary.orders.read`) |
 | Documents | Download stored documents (`files.read`); Upload documents (`files.write`) |
 | EMR / Physician Desktop | See the patient's allergies and alerts (DNR, isolation, infection control…) on the patient banner (`clinical.flags.read`) |
@@ -657,11 +637,10 @@ Each permission is listed with its name, by the area that declares it.
 </details>
 
 <details>
-<summary><strong>CanteenManager</strong>: Canteen menu and sales (19 permissions)</summary>
+<summary><strong>CanteenManager</strong>: Canteen menu and sales (18 permissions)</summary>
 
 | Area | May |
 |---|---|
-| Camp records | Record the people seen at medical camps (name, age, phone numbers, vital signs), without opening those already saved (`camps.records.enter`) |
 | Canteen | Approve a canteen bill's cancellation another asked for, never one's own sale (the money goes back) (`canteen.cancellations.approve`); Staff credit balances, statements, payroll export and settlement (`canteen.credit.manage`); Maintain the canteen menu, prices and stock (`canteen.menu.manage`); View canteen sales reports (`canteen.reports.read`); Take food ordered from the rooms to the beds; delivering it charges the patient's stay (`canteen.roomorders.manage`); Ask for today's canteen bills to be cancelled (`canteen.sales.cancel`); Bill canteen sales (POS) and take staff credit repayments (`canteen.sales.create`) |
 | Dietary | Generate meal plans, view kitchen production lists and record meal deliveries (`dietary.meals.manage`); View diet orders and ward meal plans (`dietary.orders.read`) |
 | Documents | Download stored documents (`files.read`); Upload documents (`files.write`) |
@@ -674,13 +653,12 @@ Each permission is listed with its name, by the area that declares it.
 </details>
 
 <details>
-<summary><strong>CssdTechnician</strong>: Sterilisation cycles and instrument sets (17 permissions)</summary>
+<summary><strong>CssdTechnician</strong>: Sterilisation cycles and instrument sets (16 permissions)</summary>
 
 | Area | May |
 |---|---|
 | Bio-medical waste | Weigh and bar-code bags of bio-medical waste where it is generated (`bmw.record`) |
 | CSSD | Maintain instrument sets and count sheets (`cssd.masters.manage`); Receive soiled trays, run wash cycles and sterilizer loads, and issue sterile packs (`cssd.process`); View instrument sets, loads, packs, issues and CSSD reports (`cssd.read`); Receive CSSD recall and count-discrepancy alerts and acknowledge recalled packs (`cssd.recalls`); Release loads and record biological indicator results (triggers recalls) (`cssd.release`); Request sterile sets for a department and record packs used on patients (`cssd.requests`) |
-| Camp records | Record the people seen at medical camps (name, age, phone numbers, vital signs), without opening those already saved (`camps.records.enter`) |
 | Documents | Download stored documents (`files.read`); Upload documents (`files.write`) |
 | HR | Employee self-service: own profile, attendance, leave and payslips (`hr.self`) |
 | Integrations | Print barcode/QR labels (UHID cards, wristbands, sample, pharmacy and asset tags) (`integrations.labels.print`) |
@@ -691,12 +669,11 @@ Each permission is listed with its name, by the area that declares it.
 </details>
 
 <details>
-<summary><strong>BiomedicalEngineer</strong>: Assets, maintenance and calibration (13 permissions)</summary>
+<summary><strong>BiomedicalEngineer</strong>: Assets, maintenance and calibration (12 permissions)</summary>
 
 | Area | May |
 |---|---|
 | Assets | Preventive maintenance, breakdown tickets and calibration (`assets.maintenance`); Register assets and contracts; decide condemnation and disposal (`assets.manage`); View the asset register and report equipment breakdowns (`assets.read`) |
-| Camp records | Record the people seen at medical camps (name, age, phone numbers, vital signs), without opening those already saved (`camps.records.enter`) |
 | Documents | Download stored documents (`files.read`); Upload documents (`files.write`) |
 | HR | Employee self-service: own profile, attendance, leave and payslips (`hr.self`) |
 | Integrations | Print barcode/QR labels (UHID cards, wristbands, sample, pharmacy and asset tags) (`integrations.labels.print`) |
@@ -707,11 +684,10 @@ Each permission is listed with its name, by the area that declares it.
 </details>
 
 <details>
-<summary><strong>HrManager</strong>: Employees, attendance, leave and payroll (20 permissions)</summary>
+<summary><strong>HrManager</strong>: Employees, attendance, leave and payroll (19 permissions)</summary>
 
 | Area | May |
 |---|---|
-| Camp records | Record the people seen at medical camps (name, age, phone numbers, vital signs), without opening those already saved (`camps.records.enter`) |
 | Canteen | Staff credit balances, statements, payroll export and settlement (`canteen.credit.manage`) |
 | Documents | Download stored documents (`files.read`); Upload documents (`files.write`) |
 | HR | Biometric terminals, attendance, holidays and regularisation approvals (`hr.attendance.manage`); Maintain staff licences and certifications; receives expiry alerts (`hr.credentials.manage`); Add and edit employees, bank details, designations, leave policies; separate employees (`hr.employees.manage`); View the employee master and credentials (`hr.employees.read`); Approve leave for any employee; credit and adjust leave balances (`hr.leave.approve`); Approve overtime for HR: the second and final approval (`hr.overtime.approve`); Approve payroll, export the bank transfer file and edit professional-tax slabs (`hr.payroll.approve`); Prepare payroll: salary structures, inputs and processing (`hr.payroll.process`); Shifts and duty rosters (`hr.roster.manage`); Employee self-service: own profile, attendance, leave and payslips (`hr.self`) |
@@ -723,13 +699,12 @@ Each permission is listed with its name, by the area that declares it.
 </details>
 
 <details>
-<summary><strong>CrmExecutive</strong>: Leads, follow-ups, campaigns and feedback (27 permissions)</summary>
+<summary><strong>CrmExecutive</strong>: Leads, follow-ups, campaigns and feedback (26 permissions)</summary>
 
 | Area | May |
 |---|---|
 | Administration | Edit SMS/WhatsApp/e-mail templates (`admin.notifications.manage`) |
 | CRM | Draft SMS/WhatsApp campaigns, preview consented audiences and view delivery (`crm.campaigns.manage`); Ask to schedule campaigns, hold and cancel their sending (`crm.campaigns.send`); Follow-up call worklist: create, assign, record calls and send reminders (`crm.followups.manage`); Capture and work leads; convert them into patients and appointments (`crm.leads.manage`); Patient 360° view: visits, spend, feedback, complaints and communication consent (`crm.patient360.read`); Referring doctors and referral analytics (`crm.referrals.manage`) |
-| Camp records | Record the people seen at medical camps (name, age, phone numbers, vital signs), without opening those already saved (`camps.records.enter`) |
 | Documents | Download stored documents (`files.read`); Upload documents (`files.write`) |
 | Feedback | Handle patient complaints; receives new-complaint alerts (`feedback.complaints.manage`); Maintain feedback forms and QR codes, record feedback and send feedback links (`feedback.manage`); View feedback responses and analytics (`feedback.read`) |
 | Front Office | Record and resolve enquiries (`frontoffice.enquiries`) |
@@ -745,7 +720,7 @@ Each permission is listed with its name, by the area that declares it.
 </details>
 
 <details>
-<summary><strong>QualityManager</strong>: Incidents, risk register and quality indicators (41 permissions)</summary>
+<summary><strong>QualityManager</strong>: Incidents, risk register and quality indicators (40 permissions)</summary>
 
 | Area | May |
 |---|---|
@@ -754,7 +729,6 @@ Each permission is listed with its name, by the area that declares it.
 | Antimicrobial Stewardship | The antimicrobial stewardship queue and report (`clinical.ams.read`) |
 | Bio-medical waste | Hand waste over to the treatment facility, the register and the annual report (Form IV) (`bmw.manage`); Weigh and bar-code bags of bio-medical waste where it is generated (`bmw.record`) |
 | CSSD | View instrument sets, loads, packs, issues and CSSD reports (`cssd.read`); Receive CSSD recall and count-discrepancy alerts and acknowledge recalled packs (`cssd.recalls`) |
-| Camp records | Record the people seen at medical camps (name, age, phone numbers, vital signs), without opening those already saved (`camps.records.enter`) |
 | Disease Surveillance | Notifiable diseases (IDSP): the cases, the weekly P and L forms to IHIP, and the outbreak alerts (`mrd.idsp.report`) |
 | Documents | Download stored documents (`files.read`); Upload documents (`files.write`) |
 | Feedback | Receive the alert when a complaint passes its resolution deadline unresolved (`feedback.complaints.escalations`); Handle patient complaints; receives new-complaint alerts (`feedback.complaints.manage`); Maintain feedback forms and QR codes, record feedback and send feedback links (`feedback.manage`); View feedback responses and analytics (`feedback.read`) |
@@ -772,14 +746,13 @@ Each permission is listed with its name, by the area that declares it.
 </details>
 
 <details>
-<summary><strong>Accountant</strong>: Accounts hand-off, doctor fees and Tally (34 permissions)</summary>
+<summary><strong>Accountant</strong>: Accounts hand-off, doctor fees and Tally (33 permissions)</summary>
 
 | Area | May |
 |---|---|
 | Ambulance | Approve the waiver of a completed trip's charge another asked for (`ambulance.waivers.approve`) |
 | Analytics | View revenue, collections, dues, discounts, refunds and doctor-fee reports (`analytics.finance.read`); View MIS reports: census, occupancy, diagnostics, pharmacy stock, quality and HR (`analytics.mis.read`) |
 | Billing | Check the receipts of in-patient advances someone else took, and send them to patients on WhatsApp or hold them back (`billing.advances.send`); Approve and perform the cancellation of finalized bills (`billing.bills.cancel`); View charges, bills, receipts, IP accounts and billing reports (`billing.charges.read`); Approve discounts above a user's limit, a stay moved to another kind of payer or billed on another plan than its payer's, a stay or an out-patient bill billed at a package, a visit's payer changed to another kind or a lower price, and discharges with dues; set discount limits (`billing.discounts.approve`); Keep the GST e-invoice register: the e-invoice JSON of B2B invoices, their IRNs (asked of the portal or recorded), IRN cancellations and e-way bills (`billing.einvoice`); Reconcile online, card and UPI payments with the gateway's and the acquirer's settlements: record missed receipts, send failed refunds again, resolve exceptions (`billing.gateway.reconcile`); Read the GST returns of the facility's GSTIN: GSTR-1 with its GSTN offline-tool JSON, and GSTR-3B (`billing.gst.returns`); Approve refunds (the pharmacy's invoice cancellations and returns paying money out or writing stock off included), credit notes, write-offs, reversals of money that did not move, and card and UPI settlement reports withdrawn as imported in error, someone else asked for (`billing.refunds.approve`); Open and close cashier shifts; day-end collection report (`billing.shifts`); Set the Tally ledger names the day book posts to (`billing.tally.configure`); Post and export the Tally day book, mark it imported and reconcile it with Tally (`billing.tally.export`) |
-| Camp records | Record the people seen at medical camps (name, age, phone numbers, vital signs), without opening those already saved (`camps.records.enter`) |
 | Canteen | Approve a canteen bill's cancellation another asked for, never one's own sale (the money goes back) (`canteen.cancellations.approve`); View canteen sales reports (`canteen.reports.read`) |
 | Doctor fees | View accruals and statements; prepare, approve and pay doctor payouts (`doctorfees.payouts.manage`); Maintain doctor revenue-sharing rules (`doctorfees.rules.manage`) |
 | Documents | Download stored documents (`files.read`); Upload documents (`files.write`) |
@@ -796,12 +769,11 @@ Each permission is listed with its name, by the area that declares it.
 </details>
 
 <details>
-<summary><strong>MisAnalyst</strong>: MIS reports and BI dashboards (14 permissions)</summary>
+<summary><strong>MisAnalyst</strong>: MIS reports and BI dashboards (13 permissions)</summary>
 
 | Area | May |
 |---|---|
 | Analytics | Build, share and edit BI dashboards (`analytics.dashboards.manage`); View MIS reports: census, occupancy, diagnostics, pharmacy stock, quality and HR (`analytics.mis.read`); Schedule reports to be e-mailed as Excel, CSV or PDF files, and BI extracts for tools such as Power BI (`analytics.schedules.manage`) |
-| Camp records | Record the people seen at medical camps (name, age, phone numbers, vital signs), without opening those already saved (`camps.records.enter`) |
 | Documents | Download stored documents (`files.read`); Upload documents (`files.write`) |
 | HR | Employee self-service: own profile, attendance, leave and payslips (`hr.self`) |
 | Integrations | Print barcode/QR labels (UHID cards, wristbands, sample, pharmacy and asset tags) (`integrations.labels.print`) |
@@ -821,7 +793,7 @@ Each permission is listed with its name, by the area that declares it.
 
 </details>
 
-### The 5 permissions no built-in role holds by default
+### The 7 permissions no built-in role holds by default
 
 Only the Super Administrator has them on a new installation, until an administrator who holds them gives them to a role.
 
@@ -830,7 +802,9 @@ Only the Super Administrator has them on a new installation, until an administra
 | `admin.backups.manage` | Administration | Run backups and see which recovery key opens each | 7 |
 | `admin.integrations.manage` | Administration | Configure integrations and credentials | 15 |
 | `admin.system.manage` | Administration | Change the server's database password and keys, make backup recovery keys, sign everybody out, and set how long the audit trail is kept and purge it (with a second person) | 15 |
-| `analytics.executive.remote` | Analytics | Sign in to the executive dashboard from outside the hospital, over the internet (an authenticator code every time; a Super Admin needs this too) | 2 |
+| `analytics.executive.monthly` | Analytics | On the executive dashboard outside the hospital: see the monthly report of out-patients, in-patients and discharges (alone, nothing else there) | 3 |
+| `analytics.executive.remote` | Analytics | Sign in to the executive dashboard from outside the hospital, over the internet (an authenticator code every time; a Super Admin needs this too) | 7 |
+| `analytics.executive.reports` | Analytics | On the executive dashboard outside the hospital: see the headline figures and open the reports the person may open at the hospital, except those that list patients | 6 |
 | `mtp.certify` | Termination of pregnancy | Record the woman's consent (Form C), the doctors' opinion (Form I) and the termination (Form III) | 9 |
 
 <!-- roles-inventory:end -->

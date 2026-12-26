@@ -177,9 +177,9 @@ public sealed class PatientDuplicateTests(HospitalServer server)
         var frontOffice = await server.SignInAsync(HospitalServer.Users.FrontOffice);
         var aadhaar = NewAadhaar();
         var holder = await frontOffice.PostAsync<PatientCreated>("/api/v1/patients",
-            Registration(NewFirstName(), NewDateOfBirth(), NewMobile()) with { AadhaarNumber = $"{aadhaar[..4]} {aadhaar[4..8]} {aadhaar[8..]}" });
+            Registration(NewFirstName(), NewDateOfBirth(), NewMobile()) with { AadhaarNumber = $"{aadhaar[..4]} {aadhaar[4..8]} {aadhaar[8..]}", AadhaarConsent = true });
 
-        var other = Registration(NewFirstName(), NewDateOfBirth(), NewMobile()) with { AadhaarNumber = aadhaar };
+        var other = Registration(NewFirstName(), NewDateOfBirth(), NewMobile()) with { AadhaarNumber = aadhaar, AadhaarConsent = true };
         var matches = await frontOffice.PostAsync<List<DuplicateCandidate>>("/api/v1/patients/duplicates",
             new DuplicateCheckRequest(other.FirstName, other.LastName, other.DateOfBirth, other.Phone, null, aadhaar));
 

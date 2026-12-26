@@ -186,7 +186,11 @@ function EditForm({ patient }: { patient: PatientDetail }) {
         busy={save.isPending}
         submitLabel={asks ? 'Ask for approval' : 'Save changes'}
         onFormReady={setForm}
-        identifierHints={{ abha: patient.abhaNumberMasked, aadhaarLast4: patient.aadhaarLast4 }}
+        identifierHints={{
+          abha: patient.abhaNumberMasked,
+          aadhaarLast4: patient.aadhaarLast4,
+          aadhaarInFull: patient.aadhaarInFull,
+        }}
         changePhone={{
           patientId: patient.id,
           otherChanges:

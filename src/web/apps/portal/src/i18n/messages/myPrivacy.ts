@@ -60,7 +60,7 @@ export const myPrivacyMessages = defineMessages({
     'myPrivacy.data.item.on': 'On {date}',
     'myPrivacy.data.person.abha': 'ABHA number',
     'myPrivacy.data.person.abhaAddress': 'ABHA address',
-    'myPrivacy.data.person.aadhaar': 'Aadhaar (last 4 digits only)',
+    'myPrivacy.data.person.aadhaar': 'Aadhaar (last 4 digits shown)',
     'myPrivacy.data.person.photo': 'Photo for identification',
     'myPrivacy.data.person.photo.yes': 'On file',
     'myPrivacy.data.person.photo.no': 'None',
@@ -99,7 +99,7 @@ export const myPrivacyMessages = defineMessages({
     'myPrivacy.basis.records': 'Needed for your care; medical records must be kept by law.',
     'myPrivacy.category.registration.title': 'Registration details',
     'myPrivacy.category.registration.description':
-      'Your name, date of birth, contact details, address, emergency contact, and your ABHA and Aadhaar details (Aadhaar only the last 4 digits).',
+      'Your name, date of birth, contact details, address, emergency contact, and your ABHA and Aadhaar details (an Aadhaar number you chose to give is kept encrypted, and staff see its last 4 digits).',
     'myPrivacy.category.registration.purpose': 'To identify you and keep all your records together.',
     'myPrivacy.category.registration.basis': 'Needed to care for you; hospitals must keep patient records by law.',
     'myPrivacy.category.visits.title': 'Visits and appointments',
@@ -557,7 +557,7 @@ export const myPrivacyMessages = defineMessages({
     'myPrivacy.data.item.on': '{date} को',
     'myPrivacy.data.person.abha': 'ABHA नंबर',
     'myPrivacy.data.person.abhaAddress': 'ABHA पता',
-    'myPrivacy.data.person.aadhaar': 'आधार (केवल आख़िरी 4 अंक)',
+    'myPrivacy.data.person.aadhaar': 'आधार (आख़िरी 4 अंक दिखाए गए हैं)',
     'myPrivacy.data.person.photo': 'पहचान के लिए फ़ोटो',
     'myPrivacy.data.person.photo.yes': 'रिकॉर्ड में है',
     'myPrivacy.data.person.photo.no': 'नहीं है',
@@ -596,7 +596,7 @@ export const myPrivacyMessages = defineMessages({
     'myPrivacy.basis.records': 'आपकी देखभाल के लिए ज़रूरी; कानून के अनुसार मेडिकल रिकॉर्ड रखने होते हैं।',
     'myPrivacy.category.registration.title': 'पंजीकरण विवरण',
     'myPrivacy.category.registration.description':
-      'आपका नाम, जन्म तिथि, संपर्क विवरण, पता, आपातकालीन संपर्क, और आपके ABHA व आधार का विवरण (आधार के केवल आख़िरी 4 अंक)।',
+      'आपका नाम, जन्म तिथि, संपर्क विवरण, पता, आपातकालीन संपर्क, और आपके ABHA व आधार का विवरण (आपकी इच्छा से दिया गया आधार नंबर एन्क्रिप्ट करके रखा जाता है, और स्टाफ़ को उसके आख़िरी 4 अंक दिखते हैं)।',
     'myPrivacy.category.registration.purpose': 'आपकी पहचान करने और आपके सभी रिकॉर्ड एक साथ रखने के लिए।',
     'myPrivacy.category.registration.basis': 'आपकी देखभाल के लिए ज़रूरी; कानून के अनुसार अस्पतालों को मरीज़ों के रिकॉर्ड रखने होते हैं।',
     'myPrivacy.category.visits.title': 'मुलाक़ातें और अपॉइंटमेंट',
@@ -1047,7 +1047,7 @@ export const myPrivacyMessages = defineMessages({
     'myPrivacy.data.item.on': '{date} அன்று',
     'myPrivacy.data.person.abha': 'ABHA எண்',
     'myPrivacy.data.person.abhaAddress': 'ABHA முகவரி',
-    'myPrivacy.data.person.aadhaar': 'ஆதார் (கடைசி 4 இலக்கங்கள் மட்டும்)',
+    'myPrivacy.data.person.aadhaar': 'ஆதார் (கடைசி 4 இலக்கங்கள் காட்டப்படுகின்றன)',
     'myPrivacy.data.person.photo': 'அடையாளத்திற்கான புகைப்படம்',
     'myPrivacy.data.person.photo.yes': 'பதிவில் உள்ளது',
     'myPrivacy.data.person.photo.no': 'இல்லை',
@@ -1088,7 +1088,7 @@ export const myPrivacyMessages = defineMessages({
     'myPrivacy.basis.records': 'உங்கள் சிகிச்சைக்குத் தேவை; மருத்துவப் பதிவுகளைச் சட்டப்படி வைத்திருக்க வேண்டும்.',
     'myPrivacy.category.registration.title': 'பதிவு விவரங்கள்',
     'myPrivacy.category.registration.description':
-      'உங்கள் பெயர், பிறந்த தேதி, தொடர்பு விவரங்கள், முகவரி, அவசரகாலத் தொடர்பு, மேலும் உங்கள் ABHA மற்றும் ஆதார் விவரங்கள் (ஆதாரின் கடைசி 4 இலக்கங்கள் மட்டும்).',
+      'உங்கள் பெயர், பிறந்த தேதி, தொடர்பு விவரங்கள், முகவரி, அவசரகாலத் தொடர்பு, மேலும் உங்கள் ABHA மற்றும் ஆதார் விவரங்கள் (நீங்கள் விரும்பித் தந்த ஆதார் எண் மறையாக்கம் செய்து வைக்கப்படும்; அதன் கடைசி 4 இலக்கங்கள் மட்டுமே ஊழியர்களுக்குத் தெரியும்).',
     'myPrivacy.category.registration.purpose': 'உங்களை அடையாளம் காணவும், உங்கள் எல்லாப் பதிவுகளையும் ஒன்றாக வைத்திருக்கவும்.',
     'myPrivacy.category.registration.basis':
       'உங்களுக்குச் சிகிச்சை அளிக்கத் தேவை; மருத்துவமனைகள் நோயாளிகளின் பதிவுகளைச் சட்டப்படி வைத்திருக்க வேண்டும்.',

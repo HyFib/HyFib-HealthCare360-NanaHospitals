@@ -31,6 +31,7 @@ internal sealed class CampVisitorConfiguration : IEntityTypeConfiguration<CampVi
         b.Property(x => x.Phone).HasMaxLength(20);
         b.Property(x => x.AlternatePhone).HasMaxLength(20);
         b.Property(x => x.AadhaarLast4).HasMaxLength(4);
+        b.Property(x => x.AadhaarCipher).HasMaxLength(256).IsProtectedValue();
         b.Property(x => x.AadhaarIndex).HasMaxLength(64);
 
         // As the chart's vital signs are kept (clinical.vital_signs).

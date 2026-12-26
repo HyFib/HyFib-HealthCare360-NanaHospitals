@@ -46,6 +46,21 @@ public sealed class SecurityHeadersTests
         headers["Cross-Origin-Opener-Policy"].ToString().ShouldBe("same-origin");
     }
 
+    // The integration tests' server runs without these headers (Program.cs adds them), so the answers that hold a whole
+    // Aadhaar number are checked here.
+    [Theory]
+    [InlineData("/api/v1/patients/3f0c6c0e-8a52-4a53-9a0e-5b1f6f1f2a01/aadhaar/open")]
+    [InlineData("/api/v1/inpatient/admissions/3f0c6c0e-8a52-4a53-9a0e-5b1f6f1f2a01/attendant-aadhaar/open")]
+    [InlineData("/api/v1/front-office/visitor-passes/3f0c6c0e-8a52-4a53-9a0e-5b1f6f1f2a01/aadhaar/open")]
+    [InlineData("/api/v1/camp-records/visitors/3f0c6c0e-8a52-4a53-9a0e-5b1f6f1f2a01/aadhaar/open")]
+    public async Task No_browser_or_proxy_keeps_an_Aadhaar_number_opened_in_full(string path)
+    {
+        var headers = await HeadersFor(path);
+
+        headers.CacheControl.ToString().ShouldBe("no-store");
+        headers.Pragma.ToString().ShouldBe("no-cache");
+    }
+
     // Published to the internet: figures and a sign-in form, and nothing a page there could be made to reach.
     [Fact]
     public async Task The_executive_dashboard_may_use_nothing_but_the_server()

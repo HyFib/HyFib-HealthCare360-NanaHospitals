@@ -1,7 +1,7 @@
 import { formatDateOnly, type PagedResult } from '@hc360/core';
 import { keepPreviousData, queryOptions } from '@tanstack/react-query';
 import { api } from '@/lib/api';
-import { isValidAadhaar } from '@/modules/patients/validation';
+import { AADHAAR_CONSENT_NEEDED, isValidAadhaar } from '@/modules/patients/validation';
 import {
   emptyVitals,
   vitalChips,
@@ -14,8 +14,8 @@ import {
 import { campKeys, campStatusLabel, type MedicalCampStatus } from '@/modules/pharmacy/camps';
 
 // The people seen at a medical camp: name, age, phone numbers and vital signs (docs/modules/pharmacy.md, "Camp records").
-// Health details of people who are not registered patients. Every staff role enters them, and is told only the number each
-// was saved under. The administration finds and corrects them.
+// Health details of people who are not registered patients. The administration enters them, one by one or from an Excel
+// file, finds and corrects them. A role the hospital gives the entering alone is told only the number each was saved under.
 
 export interface CampForVisitors {
   id: string;
@@ -60,12 +60,15 @@ export interface CampVisitorListItem extends CampVitals, SeenAt {
   /** Masked, like the alternate number; opening the person shows both in full. */
   phone: string | null;
   alternatePhone: string | null;
-  /** All that is kept of the Aadhaar number; null when none was given. */
+  /** All that is shown of the Aadhaar number; null when none was given. */
   aadhaarLast4: string | null;
+  /** The full number is on record, for those who may open it. */
+  aadhaarInFull?: boolean;
   hasVitals: boolean;
   temperatureCelsius: number | null;
   bmi: number | null;
   flags: VitalFlag[];
+  mayContact: boolean;
   recordedAt: string;
   recordedBy: string | null;
 }
@@ -84,6 +87,7 @@ export interface CampVisitorDetail extends CampVitals, SeenAt {
   temperatureUnit: TemperatureUnit;
   bmi: number | null;
   flags: VitalFlag[];
+  mayContact: boolean;
   isEnteredInError: boolean;
   enteredInErrorReason: string | null;
   version: number;
@@ -99,6 +103,9 @@ export interface SaveCampVisitorRequest extends CampVitals {
   /** Left out of a correction, what is on record stays. */
   aadhaarNumber: string | null;
   removeAadhaar: boolean;
+  /** Ticked that the person agreed to give the Aadhaar number; a number without it is refused. */
+  aadhaarConsent: boolean;
+  mayContact: boolean;
   temperature: number | null;
   temperatureUnit: TemperatureUnit;
   confirmedNotRepeated: boolean;
@@ -111,6 +118,27 @@ export interface CampVisitorSaved {
   flags: VitalFlag[];
   /** To correct a slip in what was just saved. */
   version: number;
+}
+
+/** What a filled Excel file holds for a camp, and what was or would be saved. */
+export interface CampFileResult {
+  /** Nothing was saved: the file was only read, or a row needs correcting. */
+  checked: boolean;
+  people: number;
+  added: number;
+  /** Of those added, the ones who agreed to be called. */
+  mayContact: number;
+  alreadyRecorded: { row: number; name: string; serialNumber: number }[];
+  problems: { row: number; column: string; message: string }[];
+  critical: { row: number; name: string; serialNumber: number | null; messages: string[] }[];
+}
+
+/** What adding a camp's people to the CRM did. */
+export interface CampLeadsAdded {
+  added: number;
+  alreadyInCrm: number;
+  notAgreed: number;
+  withoutPhone: number;
 }
 
 export interface CampVisitorFilters {
@@ -173,6 +201,17 @@ export const campVisitorApi = {
   record: (campId: string, body: SaveCampVisitorRequest) =>
     api.post<CampVisitorSaved>(`${BASE}/camps/${campId}/visitors`, body),
   correct: (id: string, body: SaveCampVisitorRequest) => api.put<CampVisitorSaved>(`${BASE}/visitors/${id}`, body),
+  /** The empty Excel file to fill in for the camp. */
+  format: (campId: string) => api.download(`${BASE}/camps/${campId}/format`),
+  /** `dryRun` reads the file and says what would be saved. */
+  upload: (campId: string, file: File, dryRun: boolean) => {
+    const form = new FormData();
+    form.append('file', file, file.name);
+    form.append('dryRun', String(dryRun));
+    return api.post<CampFileResult>(`${BASE}/camps/${campId}/uploads`, form, { timeoutMs: 120_000 });
+  },
+  /** The camp's people who agreed to be called become leads, once each. */
+  addToCrm: (campId: string) => api.post<CampLeadsAdded>(`/api/v1/crm/leads/from-camp/${campId}`),
   enteredInError: (id: string, reason: string, version: number) =>
     api.post<void>(`${BASE}/visitors/${id}/entered-in-error`, { reason, version }),
 };
@@ -192,8 +231,12 @@ export interface PersonValues {
   noPhone: boolean;
   alternatePhone: string;
   aadhaar: string;
+  /** The person agreed to give the number typed. */
+  aadhaarConsent: boolean;
   /** Take the Aadhaar number on record off it. */
   removeAadhaar: boolean;
+  /** The person agreed that the hospital may call them. */
+  mayContact: boolean;
 }
 
 export const emptyPerson: PersonValues = {
@@ -204,7 +247,9 @@ export const emptyPerson: PersonValues = {
   noPhone: false,
   alternatePhone: '',
   aadhaar: '',
+  aadhaarConsent: false,
   removeAadhaar: false,
+  mayContact: false,
 };
 
 /** The form for one person. */
@@ -247,8 +292,11 @@ export function personProblems(person: PersonValues): Partial<Record<keyof Perso
       problems.alternatePhone = 'Enter a different number from the phone number, or leave it blank.';
     }
   }
-  if (person.aadhaar.trim() && !person.removeAadhaar && !isValidAadhaar(person.aadhaar)) {
-    problems.aadhaar = 'Enter a valid 12-digit Aadhaar number, or leave it blank.';
+  if (person.aadhaar.trim() && !person.removeAadhaar) {
+    if (!isValidAadhaar(person.aadhaar)) {
+      problems.aadhaar = 'Enter a valid 12-digit Aadhaar number, or leave it blank.';
+    }
+    if (!person.aadhaarConsent) problems.aadhaarConsent = AADHAAR_CONSENT_NEEDED;
   }
   return problems;
 }
@@ -258,6 +306,7 @@ export function toRequest(
   vitals: VitalsValues,
   options: { confirmedNotRepeated?: boolean; version?: number } = {},
 ): SaveCampVisitorRequest {
+  const aadhaarNumber = person.removeAadhaar ? null : person.aadhaar.trim() || null;
   return {
     name: person.name.trim(),
     ageYears: Number(person.ageYears),
@@ -265,8 +314,11 @@ export function toRequest(
     phone: person.noPhone ? null : person.phone.trim(),
     noPhone: person.noPhone,
     alternatePhone: person.alternatePhone.trim() || null,
-    aadhaarNumber: person.removeAadhaar ? null : person.aadhaar.trim() || null,
+    aadhaarNumber,
     removeAadhaar: person.removeAadhaar,
+    // The tick is about the number typed, so it goes with one only.
+    aadhaarConsent: aadhaarNumber !== null && person.aadhaarConsent,
+    mayContact: person.mayContact,
     temperature: vitals.temperature,
     temperatureUnit: vitals.temperatureUnit,
     pulse: vitals.pulse,
@@ -294,7 +346,9 @@ export function toValues(visitor: CampVisitorDetail): VisitorValues {
       noPhone: visitor.phone === null,
       alternatePhone: visitor.alternatePhone ?? '',
       aadhaar: '',
+      aadhaarConsent: false,
       removeAadhaar: false,
+      mayContact: visitor.mayContact,
     },
     vitals: {
       ...emptyVitals,
@@ -325,6 +379,31 @@ export function campVitalChips(visitor: CampVisitorListItem): VitalChip[] {
   return visitor.heightCm !== null && visitor.weightKg === null
     ? [...chips, { parameter: 'bmi', label: 'Height', value: `${visitor.heightCm} cm` }]
     : chips;
+}
+
+/** "1 person" or "42 people". */
+export const people = (count: number) => (count === 1 ? '1 person' : `${count.toLocaleString('en-IN')} people`);
+
+/** Why a chosen file is not worth sending; null when it is. */
+export function checkCampFile(file: { name: string; size: number }): string | null {
+  if (!file.name.toLowerCase().endsWith('.xlsx')) {
+    return 'Choose the filled Excel format, a file that ends in .xlsx.';
+  }
+  if (file.size === 0) return 'The file is empty.';
+  return file.size > 5 * 1024 * 1024
+    ? "The file is larger than 5 MB, more than a camp's list is. Use the format downloaded here, without pictures."
+    : null;
+}
+
+/** What adding to the CRM did, with why the others were left out. */
+export function leadsAddedText({ added, alreadyInCrm, notAgreed, withoutPhone }: CampLeadsAdded): string {
+  const left = [
+    alreadyInCrm > 0 && `${alreadyInCrm} already there`,
+    notAgreed > 0 && `${notAgreed} did not agree to a call`,
+    withoutPhone > 0 && `${withoutPhone} without a phone number`,
+  ].filter(Boolean);
+  const did = added === 0 ? 'Nobody new was added to the CRM' : `Added ${people(added)} to the CRM as leads`;
+  return `${did}${left.length > 0 ? ` (${left.join(', ')})` : ''}.`;
 }
 
 /** A camp as a choice in a list: its day, its name, and its state unless it is open. */
