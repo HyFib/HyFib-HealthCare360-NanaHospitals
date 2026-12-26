@@ -186,6 +186,30 @@ public sealed class PatientRecordApprovalTests(HospitalServer server)
         (await frontOffice.GetAsync<PatientDetail>($"{Patients}/{patient.Id}")).AbhaNumberMasked.ShouldBeNull("the number is the other patient's");
     }
 
+    [Fact]
+    public async Task An_abha_number_approved_after_the_data_key_changed_is_indexed_with_the_new_key()
+    {
+        var admin = await server.SignInAsync(Users.Admin);
+        var frontOffice = await server.SignInAsync(Users.FrontOffice);
+        var patient = await RegisterAsync(frontOffice);
+        await RegisteredLongAgoAsync(patient.Id);
+        var before = await frontOffice.GetAsync<PatientDetail>($"{Patients}/{patient.Id}");
+        var abha = "91" + Digits(12);
+        var asked = await AcceptedAsync(frontOffice, HttpMethod.Put, $"{Patients}/{patient.Id}", Edit(before) with { AbhaNumber = abha, ChangeReason = "ABHA card shown" });
+        var key = (await admin.PostAsync<EncryptionKeysStatus>("/api/v1/admin/system/keys/data/rotate")).DataKey.KeyId;
+
+        (await server.ApproveRecordChangeAsync(asked.Id)).Status.ShouldBe(ApprovalStatus.Approved);
+
+        // At once, so that the database itself refuses the number to a second record from then on.
+        await using (var scope = server.Services.CreateAsyncScope())
+        {
+            (await scope.ServiceProvider.GetRequiredService<HospitalDbContext>().Set<Patient>().Where(p => p.Id == patient.Id).Select(p => p.AbhaNumberIndex).SingleAsync(Ct))
+                .ShouldNotBeNull().ShouldStartWith(key + ".");
+        }
+
+        (await frontOffice.GetAsync<PagedResult<PatientListItem>>($"{Patients}?search={abha}")).Items.ShouldContain(p => p.Id == patient.Id);
+    }
+
     // ------------------------------------------------------------------ restriction
 
     [Fact]
