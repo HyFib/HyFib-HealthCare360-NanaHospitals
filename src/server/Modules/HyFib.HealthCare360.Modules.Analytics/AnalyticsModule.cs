@@ -37,6 +37,7 @@ public sealed class AnalyticsModule : IModule
         services.AddScoped<ReportFileWriter>();
         services.AddScoped<ReportAuditor>();
         services.AddScoped<KpiService>();
+        services.AddScoped<MonthlyReportService>();
         services.AddScoped<KpiTargetService>();
         services.AddScoped<KpiTargetMonitor>();
         services.AddScoped<IHealthWarningSource, ReportEmailHealthWarnings>();
