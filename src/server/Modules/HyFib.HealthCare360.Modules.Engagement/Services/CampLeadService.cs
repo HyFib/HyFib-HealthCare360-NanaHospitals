@@ -42,7 +42,7 @@ public sealed class CampLeadService(HospitalDbContext db, INumberSeries numbers)
             .Select(l => new { l.Phone, l.Name }).ToListAsync(ct);
 
         var fresh = reachable
-            .Where(v => !linked.Contains(v.Id) && !open.Any(l => l.Phone == (v.Phone ?? v.AlternatePhone) && LeadMatching.IsSamePerson(l.Name, v.Name)))
+            .Where(v => !linked.Contains(v.Id) && !open.Any(l => l.Phone == (v.Phone ?? v.AlternatePhone) && LeadMatching.IsSameFullName(l.Name, v.Name)))
             .ToList();
         var detail = string.Create(CultureInfo.InvariantCulture, $"{camp.Name}, {camp.Place}, {camp.CampDate:d MMM yyyy}");
         foreach (var visitor in fresh)
