@@ -97,19 +97,20 @@ internal static class ReportEndpoints
         string id, int? page, int? pageSize, string? sort, bool? desc, ReportChartType? chart, HttpContext http, ReportActors actors, ReportRunner runner,
         ReportPresenter presenter, ReportAuditor auditor, CancellationToken ct)
     {
-        var parameters = http.Request.Query
-            .Where(q => !RunControlKeys.Contains(q.Key))
-            .Take(30)
-            .ToDictionary(q => q.Key, q => (string?)q.Value.ToString(), StringComparer.Ordinal);
-        var request = new RunReportRequest(
-            parameters,
+        return RunAsync(id, FromQuery(http.Request.Query, page, pageSize, sort, desc, chart), actors, runner, presenter, auditor, ct);
+    }
+
+    /// <summary>A run whose inputs came in the query string, its paging and sorting within their limits.</summary>
+    internal static RunReportRequest FromQuery(IQueryCollection query, int? page, int? pageSize, string? sort, bool? desc, ReportChartType? chart) =>
+        new(
+            query.Where(q => !RunControlKeys.Contains(q.Key))
+                .Take(30)
+                .ToDictionary(q => q.Key, q => (string?)q.Value.ToString(), StringComparer.Ordinal),
             page is null ? null : Math.Clamp(page.Value, 1, 10_000),
             pageSize is null ? null : Math.Clamp(pageSize.Value, 1, ReportPresenter.MaxPageSize),
             sort is { Length: > 64 } ? null : sort,
             desc,
             chart is { } type && Enum.IsDefined(type) ? type : null);
-        return RunAsync(id, request, actors, runner, presenter, auditor, ct);
-    }
 
     private static async Task<IResult> RunAsync(
         string id, RunReportRequest request, ReportActors actors, ReportRunner runner, ReportPresenter presenter, ReportAuditor auditor, CancellationToken ct)
@@ -235,11 +236,13 @@ internal static class ReportEndpoints
     private static async Task<IResult> Lookups(
         string kind, string? search, string? facilityId, ReportActors actors, FacilityAccess facilities, ReportingDbContextFactory contexts, CancellationToken ct)
     {
-        if (await actors.CurrentAsync(ct) is not { } actor)
-        {
-            return SignInRequired();
-        }
+        return await actors.CurrentAsync(ct) is { } actor ? await LookupAsync(actor, kind, search, facilityId, facilities, contexts, ct) : SignInRequired();
+    }
 
+    /// <summary>The choices for one kind of report input (the executive dashboard's filters read them too).</summary>
+    internal static async Task<IResult> LookupAsync(
+        ReportActor actor, string kind, string? search, string? facilityId, FacilityAccess facilities, ReportingDbContextFactory contexts, CancellationToken ct)
+    {
         if (string.Equals(kind, "facilities", StringComparison.OrdinalIgnoreCase))
         {
             return TypedResults.Ok(await facilities.AllowedAsync(actor, ct));

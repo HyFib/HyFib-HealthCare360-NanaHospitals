@@ -118,8 +118,12 @@ public sealed record ReportParameter(
     int? Max = null,
     string? Hint = null);
 
-/// <summary>A result column. <see cref="IsPatientIdentifier"/> marks UHID/name columns of patient-level reports.</summary>
-public sealed record ReportColumn(string Key, string Label, ReportValueType Type, bool IsPatientIdentifier = false);
+/// <summary>
+/// A result column. <see cref="IsPatientIdentifier"/> marks UHID/name columns of patient-level reports, and
+/// <see cref="IsNote"/> what staff typed in their own words, which may say anything, a patient's name included: it stays at
+/// the hospital (<see cref="Features.Executive.ExecutiveReports"/>).
+/// </summary>
+public sealed record ReportColumn(string Key, string Label, ReportValueType Type, bool IsPatientIdentifier = false, bool IsNote = false);
 
 /// <summary>
 /// The default chart for a report: one category column (x axis or pie slices) and one or more numeric series.

@@ -26,7 +26,7 @@ import {
   MoreHorizontalRegular,
   OpenRegular,
 } from '@fluentui/react-icons';
-import { ErrorState } from '@hc360/ui';
+import { ErrorState, ReportTable, SummaryFigures } from '@hc360/ui';
 import { useQuery } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
 import {
@@ -38,8 +38,7 @@ import {
   type WidgetWidth,
 } from './api';
 import { describeRange } from './format';
-import { ReportTable } from './ReportTable';
-import { ReportChart, SummaryFigures } from './ReportView';
+import { ReportChart } from './ReportView';
 import { WIDGET_WIDTHS } from './labels';
 import { toSearchInputs } from './params';
 
