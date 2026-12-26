@@ -8,7 +8,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { App } from './App';
 import { gatewayFetch } from './lib/gateway';
 import { periodRange } from './lib/periods';
-import { FACILITIES, KPIS, signedIn } from './test/fixtures';
+import { ANSWERS, EVERYTHING, FACILITIES, KPIS, MONTHLY, MONTHLY_ONLY, signedIn } from './test/fixtures';
 
 /**
  * The dashboard end to end in jsdom (session, sign-in, queries, cards), with the server replaced by a fake fetch: it signs
@@ -65,6 +65,7 @@ function renderApp() {
 }
 
 beforeEach(() => {
+  window.location.hash = '';
   localStorage.clear();
   sessionStorage.clear();
   useSession.setState({
@@ -89,6 +90,7 @@ describe('executive dashboard', () => {
       'POST /api/v1/auth/refresh': refusal(401, 'auth.session_ended', 'Your session has ended. Please sign in again.'),
       'POST /api/v1/auth/login': { mfaRequired: true, challengeId: 'challenge-1' },
       'POST /api/v1/auth/mfa': signedIn(),
+      'GET /api/v1/executive/access': EVERYTHING,
       'GET /api/v1/executive/facilities': FACILITIES,
       'GET /api/v1/executive/kpis': KPIS,
     });
@@ -220,6 +222,7 @@ describe('executive dashboard', () => {
     const fake = serve({
       'POST /api/v1/auth/refresh': signedIn(),
       'POST /api/v1/auth/logout': null,
+      'GET /api/v1/executive/access': EVERYTHING,
       'GET /api/v1/executive/facilities': FACILITIES,
       'GET /api/v1/executive/kpis': KPIS,
     });
@@ -255,6 +258,7 @@ describe('executive dashboard', () => {
   it('says so when the session ends, and keeps none of the figures', async () => {
     serve({
       'POST /api/v1/auth/refresh': signedIn(),
+      'GET /api/v1/executive/access': EVERYTHING,
       'GET /api/v1/executive/facilities': FACILITIES,
       'GET /api/v1/executive/kpis': KPIS,
     });
@@ -273,6 +277,7 @@ describe('executive dashboard', () => {
     const fake = serve({
       'POST /api/v1/auth/refresh': () => signedIn(),
       'POST /api/v1/auth/logout': null,
+      'GET /api/v1/executive/access': EVERYTHING,
       'GET /api/v1/executive/facilities': FACILITIES,
       'GET /api/v1/executive/kpis': KPIS,
     });
@@ -303,6 +308,7 @@ describe('executive dashboard', () => {
     const fake = serve({
       'POST /api/v1/auth/refresh': () => signedIn(),
       'POST /api/v1/auth/logout': null,
+      'GET /api/v1/executive/access': EVERYTHING,
       'GET /api/v1/executive/facilities': FACILITIES,
       'GET /api/v1/executive/kpis': KPIS,
     });
@@ -322,6 +328,7 @@ describe('executive dashboard', () => {
   it('explains an account given none of the reports the figures come from', async () => {
     serve({
       'POST /api/v1/auth/refresh': signedIn(),
+      'GET /api/v1/executive/access': EVERYTHING,
       'GET /api/v1/executive/facilities': {
         ...FACILITIES,
         facilities: FACILITIES.facilities.slice(0, 1),
@@ -339,6 +346,7 @@ describe('executive dashboard', () => {
   it('keeps the figures it has when they cannot be read again, and says so', async () => {
     const answers: FakeAnswers = {
       'POST /api/v1/auth/refresh': signedIn(),
+      'GET /api/v1/executive/access': EVERYTHING,
       'GET /api/v1/executive/facilities': FACILITIES,
       'GET /api/v1/executive/kpis': KPIS,
     };
@@ -357,6 +365,7 @@ describe('executive dashboard', () => {
   it('takes the figures away once MIS is switched off at the hospital', async () => {
     const answers: FakeAnswers = {
       'POST /api/v1/auth/refresh': signedIn(),
+      'GET /api/v1/executive/access': EVERYTHING,
       'GET /api/v1/executive/facilities': FACILITIES,
       'GET /api/v1/executive/kpis': KPIS,
     };
@@ -379,6 +388,7 @@ describe('executive dashboard', () => {
   it('shows a figure with no daily trend, and says why', async () => {
     serve({
       'POST /api/v1/auth/refresh': signedIn(),
+      'GET /api/v1/executive/access': EVERYTHING,
       'GET /api/v1/executive/facilities': FACILITIES,
       'GET /api/v1/executive/kpis': KPIS,
     });
@@ -400,6 +410,7 @@ describe('executive dashboard', () => {
     const [first, ...others] = KPIS.kpis;
     serve({
       'POST /api/v1/auth/refresh': signedIn(),
+      'GET /api/v1/executive/access': EVERYTHING,
       'GET /api/v1/executive/facilities': FACILITIES,
       'GET /api/v1/executive/kpis': {
         ...KPIS,
@@ -416,6 +427,149 @@ describe('executive dashboard', () => {
     expect(visits).toHaveTextContent('Previous period 0');
     expect(visits).not.toHaveTextContent('No earlier figure');
     expect(screen.getByRole('button', { name: /^Revenue\s/ })).toHaveTextContent('No earlier figure');
+  });
+
+  it('opens a report from the list, narrows it with its filters, and goes back to the list', async () => {
+    const fake = serve({ 'POST /api/v1/auth/refresh': signedIn(), ...ANSWERS });
+    const user = userEvent.setup();
+    renderApp();
+    const run = (key: string) =>
+      fake.requests
+        .filter((r) => r.path.endsWith('/run'))
+        .at(-1)
+        ?.url.searchParams.get(key) ?? null;
+
+    await user.click(await screen.findByRole('tab', { name: 'Reports' }));
+    await user.type(await screen.findByLabelText('Find a report'), 'census');
+    expect(screen.queryByRole('button', { name: /^Daily revenue/ })).not.toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: /^OP census/ }));
+
+    expect(await screen.findByRole('heading', { name: 'OP census' })).toHaveFocus();
+    const table = await screen.findByRole('table', { name: 'OP census' });
+    expect(within(table).getByRole('row', { name: /^Total 2,480 37\.9%/ })).toBeInTheDocument();
+    expect(run('period')).toBe('thisMonth');
+    // The chart's figures are written beside its bars, one measure at a time.
+    const bars = screen.getByRole('list', { name: 'Visits by department' });
+    expect(within(bars).getAllByRole('listitem')[0]).toHaveTextContent('General Medicine1,480');
+    await user.selectOptions(screen.getByLabelText('Show in the chart'), 'New patients');
+    expect(screen.getByRole('list', { name: 'New patients by department' })).toHaveTextContent('42.5%');
+
+    await user.selectOptions(screen.getByLabelText('Period'), 'Last month');
+    await waitFor(() => expect(run('period')).toBe('lastMonth'));
+    await user.click(screen.getByRole('combobox', { name: 'Department' }));
+    await user.click(await screen.findByRole('option', { name: 'Orthopaedics' }));
+    await waitFor(() => expect(run('departmentId')).toBe('d-ort'));
+    await user.click(within(table).getByRole('button', { name: 'Visits' }));
+    await waitFor(() => expect([run('sort'), run('desc')]).toEqual(['visits', 'true']));
+
+    // Back, as a phone's own button does it: the list as it was left, and then the filters as they were.
+    act(() => window.history.back());
+    const item = await screen.findByRole('button', { name: /^OP census/ });
+    expect(item).toHaveFocus();
+    expect(screen.getByLabelText('Find a report')).toHaveValue('census');
+    await user.click(item);
+    expect(await screen.findByLabelText('Period')).toHaveValue('lastMonth');
+    await user.click(screen.getByRole('button', { name: 'Clear the filters' }));
+    expect(screen.getByLabelText('Period')).toHaveValue('thisMonth');
+    expect(fake.unanswered).toEqual([]);
+  });
+
+  it('opens the report a row leads to, for that row', async () => {
+    const fake = serve({ 'POST /api/v1/auth/refresh': signedIn(), ...ANSWERS });
+    const user = userEvent.setup();
+    window.location.hash = '#reports/op-census';
+    renderApp();
+
+    await user.click(await screen.findByRole('row', { name: 'Orthopaedics: Open its days' }));
+
+    expect(await screen.findByRole('heading', { name: 'Daily revenue' })).toBeInTheDocument();
+    expect(await screen.findByRole('img', { name: /^Net revenue by day/ })).toBeInTheDocument();
+    expect(fake.requests.some((r) => r.path === '/api/v1/executive/reports/daily-revenue/run')).toBe(true);
+  });
+
+  it("puts the server's message beside the filter it is about", async () => {
+    serve({
+      'POST /api/v1/auth/refresh': signedIn(),
+      ...ANSWERS,
+      'GET /api/v1/executive/reports/op-census/run': new Response(
+        JSON.stringify({ title: 'Check the inputs', status: 400, errors: { period: ['Choose at most 366 days.'] } }),
+        { status: 400, headers: { 'content-type': 'application/problem+json' } },
+      ),
+    });
+    window.location.hash = '#reports/op-census';
+    renderApp();
+
+    expect(await screen.findByText('Choose at most 366 days.')).toBeInTheDocument();
+    expect(screen.queryByRole('table')).not.toBeInTheDocument();
+  });
+
+  it('says so when the address names a report that cannot be opened here', async () => {
+    serve({ 'POST /api/v1/auth/refresh': signedIn(), ...ANSWERS });
+    window.location.hash = '#reports/adverse-discharges';
+    renderApp();
+
+    expect(await screen.findByText(/That report is not one you can open here/)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /^OP census/ })).toBeInTheDocument();
+  });
+
+  it('shows someone given the monthly report that alone, and asks the server for nothing else', async () => {
+    const fake = serve({
+      'POST /api/v1/auth/refresh': signedIn(),
+      ...ANSWERS,
+      'GET /api/v1/executive/access': MONTHLY_ONLY,
+      'GET /api/v1/executive/monthly': ({ url }: { url: URL }) => ({
+        ...MONTHLY,
+        departmentName: url.searchParams.get('departmentId') ? 'Orthopaedics' : null,
+      }),
+    });
+    const user = userEvent.setup();
+    // Not even when the address asks for it.
+    window.location.hash = '#reports/op-census';
+    renderApp();
+    const asked = (key: string) =>
+      fake.requests
+        .filter((r) => r.path === '/api/v1/executive/monthly')
+        .at(-1)
+        ?.url.searchParams.get(key) ?? null;
+
+    expect(await screen.findByRole('button', { name: /^Discharges\s*61/ })).toHaveTextContent('−12.9%');
+    expect(screen.queryByRole('tab')).not.toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Out-patients (OPD)' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'In-patients (IPD)' })).toBeInTheDocument();
+    expect(screen.getByText(/01 Dec 2026 – 03 Dec 2026, compared with 01 Nov 2026 – 03 Nov 2026/)).toBeInTheDocument();
+    const today = todayIso();
+    expect(asked('month')).toBe(`${today.slice(0, 7)}-01`);
+
+    const months = screen.getByLabelText('Month');
+    const before = within(months).getAllByRole<HTMLOptionElement>('option')[1]!;
+    await user.selectOptions(months, before);
+    await waitFor(() => expect(asked('month')).toBe(before.value));
+    await user.click(screen.getByRole('combobox', { name: 'Department' }));
+    await user.click(await screen.findByRole('option', { name: 'Orthopaedics' }));
+    await waitFor(() => expect(asked('departmentId')).toBe('d-ort'));
+    expect(await screen.findByText(/^Nana Hospitals, Main · Orthopaedics · /)).toBeInTheDocument();
+    // A department belongs to a facility.
+    await user.selectOptions(screen.getByLabelText('Facility'), 'Nana Hospitals, East');
+    await waitFor(() => expect([asked('facilityId'), asked('departmentId')]).toEqual(['f-east', null]));
+
+    const paths = new Set(fake.requests.map((r) => r.path).filter((path) => path.startsWith('/api/v1/executive/')));
+    expect([...paths].sort()).toEqual([
+      '/api/v1/executive/access',
+      '/api/v1/executive/facilities',
+      '/api/v1/executive/lookups/departments',
+      '/api/v1/executive/monthly',
+    ]);
+  });
+
+  it('says so when the account was given the sign-in and nothing to see', async () => {
+    serve({
+      'POST /api/v1/auth/refresh': signedIn(),
+      'GET /api/v1/executive/access': { reports: false, monthly: false },
+    });
+    renderApp();
+
+    expect(await screen.findByText('Nothing to show for your account')).toBeInTheDocument();
+    expect(screen.queryByRole('tab')).not.toBeInTheDocument();
   });
 
   it("says so when HC360 did not take the token of the address's own sign-in", async () => {
@@ -454,6 +608,7 @@ describe('executive dashboard', () => {
   it('asks for the page to be opened again once the sign-in in front of the address has run out', async () => {
     const answers: FakeAnswers = {
       'POST /api/v1/auth/refresh': signedIn(),
+      'GET /api/v1/executive/access': EVERYTHING,
       'GET /api/v1/executive/facilities': FACILITIES,
       'GET /api/v1/executive/kpis': KPIS,
     };
@@ -474,6 +629,7 @@ describe('executive dashboard', () => {
   it('keeps a sign-out that the sign-in in front stopped, to tell HC360 later', async () => {
     const answers: FakeAnswers = {
       'POST /api/v1/auth/refresh': signedIn(),
+      'GET /api/v1/executive/access': EVERYTHING,
       'GET /api/v1/executive/facilities': FACILITIES,
       'GET /api/v1/executive/kpis': KPIS,
       'POST /api/v1/auth/logout': gatewayAnswer,
@@ -498,6 +654,7 @@ describe('executive dashboard', () => {
   it("does not take HC360's own refusals for the sign-in in front", async () => {
     const answers: FakeAnswers = {
       'POST /api/v1/auth/refresh': signedIn(),
+      'GET /api/v1/executive/access': EVERYTHING,
       'GET /api/v1/executive/facilities': FACILITIES,
       'GET /api/v1/executive/kpis': KPIS,
     };
