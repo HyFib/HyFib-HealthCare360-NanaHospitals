@@ -1,5 +1,6 @@
 using HyFib.HealthCare360.Modules.Engagement.Domain;
 using HyFib.HealthCare360.Modules.Patients.Domain;
+using HyFib.HealthCare360.Modules.Pharmacy.Domain;
 
 namespace HyFib.HealthCare360.Modules.Engagement.Persistence;
 
@@ -27,6 +28,8 @@ internal sealed class LeadConfiguration : IEntityTypeConfiguration<Lead>
         b.Property(x => x.LostReason).HasMaxLength(300);
         b.Ignore(x => x.IsOpen);
         b.HasOne<Patient>().WithMany().HasForeignKey(x => x.ConvertedPatientId).OnDelete(DeleteBehavior.Restrict);
+        b.HasOne<CampVisitor>().WithMany().HasForeignKey(x => x.CampVisitorId).OnDelete(DeleteBehavior.Restrict);
+        b.HasIndex(x => x.CampVisitorId).IsUnique().HasFilter("camp_visitor_id IS NOT NULL");
         b.HasIndex(x => x.LeadNumber).IsUnique();
         b.HasIndex(x => new { x.FacilityId, x.Status, x.NextFollowUpAt });
         b.HasIndex(x => x.Phone);
