@@ -1562,11 +1562,11 @@ attendant (on the admission, or as the ID shown for an attendant's pass) and of 
 December 2026 it kept only the last four digits, and records made before still have only those until the number is entered
 again. A visitor who is no attendant has only the last four characters of any ID kept, as before.
 
-- **Optional, and with the person's agreement.** No screen needs a number and nothing is refused without one. The desk
-  ticks that the person was told why it is asked for, that they need not give it, and agreed; the server refuses a number
-  without the tick, and keeps when it was given (`aadhaar_consent_at`). The camp screens have no tick yet: their hint says to
-  ask only if the person agrees. The words are HC360's own until the hospital's legal adviser approves the hospital's
-  (`AADHAAR_CONSENT_LABEL` in the staff app holds them for every screen).
+- **Optional, and with one tick.** No screen needs a number and nothing is refused without one. Beside each number is one
+  tick, *The person agreed*. The server refuses a number without it, and keeps who ticked it and when
+  (`aadhaar_consent_by`, `aadhaar_consent_at`; on an attendant's pass, whoever issued it). A medical
+  camp's record keeps the same two; the camp entry screens and the Excel upload bring the tick itself. HC360 has no
+  consent wording of its own: what a person is told, and how, is the hospital's (its decision, December 2026).
 - **How it is kept** (`AadhaarCustody`). The twelve digits are encrypted with AES-256-GCM under the current data key and move
   with it when the key is rotated. Beside them are the last four digits, to show, and a keyed blind index on the original
   key, to find the person by. The number is in no other table: a visit, a lab order or a bill reads the patient's. It is
@@ -2588,12 +2588,11 @@ CI runs these checks on every pull request and on main. A pull request cannot me
 18. Before the desks ask for Aadhaar numbers (section 2, *Aadhaar numbers*), have the hospital's legal adviser settle, and
     tell HyFib:
     - the lawful purpose the full number is kept for, and that it is used for nothing else;
-    - the words staff say and the tick confirms, in the languages patients speak: why, that it is optional, and which other
-      ID will do. Give the same in the privacy notice, and say how agreement at a medical camp is recorded;
+    - what the person is told, and how: HC360 only records the tick *The person agreed*, so the wording, the notices and any
+      signed form are the hospital's;
     - how long a number is kept once the purpose is over, and who takes it off a record when a person asks (Edit patient,
       with approval; the attendant's on the admission; a camp visitor's under Find camp visitors).
-    Then train the desks never to refuse or delay care for want of a number, not to photocopy or photograph the card, and not
-    to write the number in notes. Give `aadhaar.open` to as few people as possible and review the `aadhaar.opened` entries in
+    Then give `aadhaar.open` to as few people as possible and review the `aadhaar.opened` entries in
     the audit log every month. Never publish or send a number in full.
 
 ## 4. Reporting a vulnerability

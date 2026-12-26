@@ -264,7 +264,7 @@ This part follows an in-patient stay from the admission desk to the cleaned, emp
   - **Policy / TPA card number**: for Insurance, Corporate or Government. "Stored encrypted".
   - **Deposit note**: "Collected at the IP billing counter".
   - **Attendant name**, **Relation to patient**, **Attendant mobile**.
-  - **Attendant Aadhaar number** (optional). "Kept encrypted; staff see the last 4 digits." It needs the attendant's name, and the tick that they agreed.
+  - **Attendant Aadhaar number** (optional). "Kept encrypted; staff see the last 4 digits." It needs the attendant's name, and the tick **The person agreed**.
   - **Other notes**.
   - **Send the admission SMS (ward, bed and doctor) to the patient**: on by default.
 - **Summary panel**:

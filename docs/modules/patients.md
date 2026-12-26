@@ -250,8 +250,8 @@ refused, as before.
 
 ## Aadhaar numbers
 
-Optional at every desk, and kept in full, encrypted, with the patient's agreement (SECURITY.md, "Aadhaar numbers"). The
-number is on the patient's record alone (`Patient.AadhaarCipher`, `AadhaarLast4`, `AadhaarIndex`, `AadhaarConsentAt`):
+Optional at every desk, and kept in full, encrypted, once *The person agreed* is ticked beside it (SECURITY.md, "Aadhaar numbers"). The
+number is on the patient's record alone (`Patient.AadhaarCipher`, `AadhaarLast4`, `AadhaarIndex`, `AadhaarConsentAt`, `AadhaarConsentBy`):
 
 - **Registration and Edit patient** take it with `aadhaarConsent`. A first number is saved at once. Another number, or
   taking one off, is an identity change and waits for approval past the correction window (`patients.identity`).

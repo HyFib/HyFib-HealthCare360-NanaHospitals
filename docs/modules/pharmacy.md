@@ -686,8 +686,8 @@ It follows the pharmacy feature's switch, as the camps do.
   kept encrypted with its last four digits and a keyed blind index (`AadhaarCustody`; SECURITY.md, "Aadhaar numbers"). The
   screens show the last four digits; `aadhaar.open` beside `camps.records.manage` opens the number, with a reason. All of it
   is left out of the audit trail, and no error, log line or report repeats the number. A correction that leaves it out keeps
-  what is on record; `removeAadhaar` takes it off. HC360 does not record the person's consent to giving it: the hospital
-  settles the wording and keeps the record.
+  what is on record; `removeAadhaar` takes it off. `aadhaarConsent` is the tick *The person agreed*, kept with who
+  ticked it and when; the wording is the hospital's.
 * **Who.** Every staff role records people, by default; the hospital administrator alone sees them. `camps.records.enter`
   is answered with a number and the vital-sign flags, never with a saved person, and shows the open camps with their number,
   day, name and place, to choose one. `camps.records.manage` lists, searches, opens and corrects the people, and sees every
