@@ -4,7 +4,7 @@
   "totals": {
     "roles": 32,
     "permissions": 317,
-    "guardedEndpoints": 1935,
+    "guardedEndpoints": 1938,
     "approvalKinds": 96
   },
   "security": {
@@ -24,7 +24,7 @@
       "defaultPermissions": [
         "*"
       ],
-      "endpoints": 1935,
+      "endpoints": 1938,
       "mfa": "required-by-role",
       "canBeTurnedOff": false
     },
@@ -262,7 +262,7 @@
         "visits.manage",
         "visits.read"
       ],
-      "endpoints": 1419,
+      "endpoints": 1422,
       "mfa": "required-by-role",
       "canBeTurnedOff": true
     },
@@ -277,7 +277,6 @@
         "bloodbank.read",
         "bloodbank.requests.create",
         "bloodbank.transfuse",
-        "camps.records.enter",
         "cardiology.studies.read",
         "clinical.alerts.manage",
         "clinical.allergies.manage",
@@ -363,7 +362,7 @@
         "visits.manage",
         "visits.read"
       ],
-      "endpoints": 556,
+      "endpoints": 552,
       "mfa": "optional",
       "canBeTurnedOff": true
     },
@@ -381,7 +380,6 @@
         "bloodbank.requests.create",
         "bloodbank.transfuse",
         "bmw.record",
-        "camps.records.enter",
         "cardiology.studies.read",
         "clinical.alerts.manage",
         "clinical.allergies.manage",
@@ -462,7 +460,7 @@
         "visits.manage",
         "visits.read"
       ],
-      "endpoints": 593,
+      "endpoints": 589,
       "mfa": "optional",
       "canBeTurnedOff": true
     },
@@ -478,7 +476,6 @@
         "billing.op.create",
         "billing.payments.collect",
         "billing.shifts",
-        "camps.records.enter",
         "clinical.er.board",
         "crm.leads.manage",
         "files.read",
@@ -518,7 +515,7 @@
         "visits.manage",
         "visits.read"
       ],
-      "endpoints": 363,
+      "endpoints": 359,
       "mfa": "optional",
       "canBeTurnedOff": true
     },
@@ -537,7 +534,6 @@
         "billing.refunds.request",
         "billing.shifts",
         "billing.tariffs.manage",
-        "camps.records.enter",
         "dietary.orders.read",
         "files.read",
         "files.write",
@@ -558,7 +554,7 @@
         "tasks.work",
         "visits.read"
       ],
-      "endpoints": 266,
+      "endpoints": 262,
       "mfa": "optional",
       "canBeTurnedOff": true
     },
@@ -573,7 +569,6 @@
         "billing.payments.collect",
         "billing.refunds.request",
         "billing.shifts",
-        "camps.records.enter",
         "files.read",
         "files.write",
         "hr.self",
@@ -590,7 +585,7 @@
         "tasks.work",
         "visits.read"
       ],
-      "endpoints": 211,
+      "endpoints": 207,
       "mfa": "optional",
       "canBeTurnedOff": true
     },
@@ -600,7 +595,6 @@
       "defaultPermissions": [
         "billing.charges.read",
         "billing.ip.manage",
-        "camps.records.enter",
         "files.read",
         "files.write",
         "hr.self",
@@ -623,7 +617,7 @@
         "tasks.work",
         "visits.read"
       ],
-      "endpoints": 238,
+      "endpoints": 234,
       "mfa": "optional",
       "canBeTurnedOff": true
     },
@@ -634,7 +628,6 @@
         "analytics.pharmacy.patients.read",
         "analytics.pharmacy.read",
         "billing.einvoice",
-        "camps.records.enter",
         "clinical.ams.read",
         "clinical.drug_safety.approve",
         "clinical.flags.read",
@@ -674,7 +667,7 @@
         "tasks.work",
         "visits.read"
       ],
-      "endpoints": 279,
+      "endpoints": 275,
       "mfa": "optional",
       "canBeTurnedOff": true
     },
@@ -683,7 +676,6 @@
       "description": "Sample collection, processing and result entry",
       "defaultPermissions": [
         "bmw.record",
-        "camps.records.enter",
         "clinical.flags.read",
         "files.read",
         "files.write",
@@ -705,7 +697,7 @@
         "tasks.work",
         "visits.read"
       ],
-      "endpoints": 169,
+      "endpoints": 165,
       "mfa": "optional",
       "canBeTurnedOff": true
     },
@@ -713,7 +705,6 @@
       "name": "Pathologist",
       "description": "Laboratory result verification and sign-off",
       "defaultPermissions": [
-        "camps.records.enter",
         "clinical.ams.approve",
         "clinical.ams.read",
         "clinical.flags.read",
@@ -736,7 +727,7 @@
         "tasks.work",
         "visits.read"
       ],
-      "endpoints": 179,
+      "endpoints": 175,
       "mfa": "optional",
       "canBeTurnedOff": true
     },
@@ -744,7 +735,6 @@
       "name": "Radiographer",
       "description": "Imaging acquisition and modality worklist",
       "defaultPermissions": [
-        "camps.records.enter",
         "clinical.flags.read",
         "files.read",
         "files.write",
@@ -762,7 +752,7 @@
         "tasks.work",
         "visits.read"
       ],
-      "endpoints": 139,
+      "endpoints": 135,
       "mfa": "optional",
       "canBeTurnedOff": true
     },
@@ -770,7 +760,6 @@
       "name": "Radiologist",
       "description": "Imaging reporting and sign-off",
       "defaultPermissions": [
-        "camps.records.enter",
         "clinical.flags.read",
         "files.read",
         "files.write",
@@ -792,7 +781,7 @@
         "tasks.work",
         "visits.read"
       ],
-      "endpoints": 155,
+      "endpoints": 151,
       "mfa": "optional",
       "canBeTurnedOff": true
     },
@@ -800,7 +789,6 @@
       "name": "CardiologyTechnician",
       "description": "ECG/Echo/TMT acquisition",
       "defaultPermissions": [
-        "camps.records.enter",
         "cardiology.studies.manage",
         "cardiology.studies.read",
         "clinical.flags.read",
@@ -816,7 +804,7 @@
         "tasks.work",
         "visits.read"
       ],
-      "endpoints": 126,
+      "endpoints": 122,
       "mfa": "optional",
       "canBeTurnedOff": true
     },
@@ -824,7 +812,6 @@
       "name": "Cardiologist",
       "description": "Cardiology reporting and sign-off (give cardiologists the Doctor role as well)",
       "defaultPermissions": [
-        "camps.records.enter",
         "cardiology.reports.verify",
         "cardiology.studies.read",
         "clinical.flags.read",
@@ -840,7 +827,7 @@
         "tasks.work",
         "visits.read"
       ],
-      "endpoints": 123,
+      "endpoints": 119,
       "mfa": "optional",
       "canBeTurnedOff": true
     },
@@ -849,7 +836,6 @@
       "description": "Stores, stock issues and receipts",
       "defaultPermissions": [
         "assets.read",
-        "camps.records.enter",
         "files.read",
         "files.write",
         "hr.self",
@@ -871,7 +857,7 @@
         "tasks.read",
         "tasks.work"
       ],
-      "endpoints": 211,
+      "endpoints": 207,
       "mfa": "optional",
       "canBeTurnedOff": true
     },
@@ -880,7 +866,6 @@
       "description": "Purchase requisitions, orders and vendors",
       "defaultPermissions": [
         "assets.read",
-        "camps.records.enter",
         "files.read",
         "files.write",
         "hr.self",
@@ -896,7 +881,7 @@
         "tasks.read",
         "tasks.work"
       ],
-      "endpoints": 179,
+      "endpoints": 175,
       "mfa": "optional",
       "canBeTurnedOff": true
     },
@@ -906,7 +891,6 @@
       "defaultPermissions": [
         "abdm.export",
         "analytics.clinical.read",
-        "camps.records.enter",
         "clinical.emr.read",
         "clinical.flags.read",
         "files.read",
@@ -946,7 +930,7 @@
         "tasks.work",
         "visits.read"
       ],
-      "endpoints": 315,
+      "endpoints": 311,
       "mfa": "optional",
       "canBeTurnedOff": true
     },
@@ -955,7 +939,6 @@
       "description": "Operation theatre scheduling and records",
       "defaultPermissions": [
         "bmw.record",
-        "camps.records.enter",
         "clinical.flags.read",
         "cssd.read",
         "cssd.recalls",
@@ -979,7 +962,7 @@
         "tasks.work",
         "visits.read"
       ],
-      "endpoints": 166,
+      "endpoints": 162,
       "mfa": "optional",
       "canBeTurnedOff": true
     },
@@ -987,7 +970,6 @@
       "name": "DialysisTechnician",
       "description": "Dialysis sessions and machines",
       "defaultPermissions": [
-        "camps.records.enter",
         "clinical.flags.read",
         "dialysis.machines.manage",
         "dialysis.patients.manage",
@@ -1005,7 +987,7 @@
         "tasks.work",
         "visits.read"
       ],
-      "endpoints": 134,
+      "endpoints": 130,
       "mfa": "optional",
       "canBeTurnedOff": true
     },
@@ -1013,7 +995,6 @@
       "name": "Physiotherapist",
       "description": "Physiotherapy assessment and sessions",
       "defaultPermissions": [
-        "camps.records.enter",
         "clinical.flags.read",
         "files.read",
         "files.write",
@@ -1030,7 +1011,7 @@
         "tasks.work",
         "visits.read"
       ],
-      "endpoints": 123,
+      "endpoints": 119,
       "mfa": "optional",
       "canBeTurnedOff": true
     },
@@ -1046,7 +1027,6 @@
         "bloodbank.read",
         "bloodbank.requests.create",
         "bloodbank.units.issue",
-        "camps.records.enter",
         "clinical.flags.read",
         "files.read",
         "files.write",
@@ -1060,7 +1040,7 @@
         "tasks.work",
         "visits.read"
       ],
-      "endpoints": 146,
+      "endpoints": 142,
       "mfa": "optional",
       "canBeTurnedOff": true
     },
@@ -1068,7 +1048,6 @@
       "name": "Dietitian",
       "description": "Diet orders and meal planning",
       "defaultPermissions": [
-        "camps.records.enter",
         "clinical.flags.read",
         "dietary.masters.manage",
         "dietary.meals.manage",
@@ -1088,7 +1067,7 @@
         "tasks.work",
         "visits.read"
       ],
-      "endpoints": 145,
+      "endpoints": 141,
       "mfa": "optional",
       "canBeTurnedOff": true
     },
@@ -1096,7 +1075,6 @@
       "name": "CanteenManager",
       "description": "Canteen menu and sales",
       "defaultPermissions": [
-        "camps.records.enter",
         "canteen.cancellations.approve",
         "canteen.credit.manage",
         "canteen.menu.manage",
@@ -1116,7 +1094,7 @@
         "tasks.read",
         "tasks.work"
       ],
-      "endpoints": 123,
+      "endpoints": 119,
       "mfa": "optional",
       "canBeTurnedOff": true
     },
@@ -1125,7 +1103,6 @@
       "description": "Sterilisation cycles and instrument sets",
       "defaultPermissions": [
         "bmw.record",
-        "camps.records.enter",
         "cssd.masters.manage",
         "cssd.process",
         "cssd.read",
@@ -1142,7 +1119,7 @@
         "tasks.read",
         "tasks.work"
       ],
-      "endpoints": 127,
+      "endpoints": 123,
       "mfa": "optional",
       "canBeTurnedOff": true
     },
@@ -1153,7 +1130,6 @@
         "assets.maintenance",
         "assets.manage",
         "assets.read",
-        "camps.records.enter",
         "files.read",
         "files.write",
         "hr.self",
@@ -1164,7 +1140,7 @@
         "tasks.read",
         "tasks.work"
       ],
-      "endpoints": 124,
+      "endpoints": 120,
       "mfa": "optional",
       "canBeTurnedOff": true
     },
@@ -1172,7 +1148,6 @@
       "name": "HrManager",
       "description": "Employees, attendance, leave and payroll",
       "defaultPermissions": [
-        "camps.records.enter",
         "canteen.credit.manage",
         "files.read",
         "files.write",
@@ -1193,7 +1168,7 @@
         "tasks.read",
         "tasks.work"
       ],
-      "endpoints": 232,
+      "endpoints": 228,
       "mfa": "required-by-role",
       "canBeTurnedOff": true
     },
@@ -1202,7 +1177,6 @@
       "description": "Leads, follow-ups, campaigns and feedback",
       "defaultPermissions": [
         "admin.notifications.manage",
-        "camps.records.enter",
         "crm.campaigns.manage",
         "crm.campaigns.send",
         "crm.followups.manage",
@@ -1229,7 +1203,7 @@
         "tasks.work",
         "visits.read"
       ],
-      "endpoints": 188,
+      "endpoints": 184,
       "mfa": "required-to-administer",
       "canBeTurnedOff": true
     },
@@ -1241,7 +1215,6 @@
         "analytics.clinical.read",
         "bmw.manage",
         "bmw.record",
-        "camps.records.enter",
         "clinical.ams.read",
         "cssd.read",
         "cssd.recalls",
@@ -1279,7 +1252,7 @@
         "tasks.work",
         "visits.read"
       ],
-      "endpoints": 315,
+      "endpoints": 311,
       "mfa": "required-to-administer",
       "canBeTurnedOff": true
     },
@@ -1301,7 +1274,6 @@
         "billing.shifts",
         "billing.tally.configure",
         "billing.tally.export",
-        "camps.records.enter",
         "canteen.cancellations.approve",
         "canteen.reports.read",
         "doctorfees.payouts.manage",
@@ -1322,7 +1294,7 @@
         "tasks.work",
         "visits.read"
       ],
-      "endpoints": 287,
+      "endpoints": 283,
       "mfa": "required-by-role",
       "canBeTurnedOff": true
     },
@@ -1333,7 +1305,6 @@
         "analytics.dashboards.manage",
         "analytics.mis.read",
         "analytics.schedules.manage",
-        "camps.records.enter",
         "files.read",
         "files.write",
         "hr.self",
@@ -1345,7 +1316,7 @@
         "tasks.read",
         "tasks.work"
       ],
-      "endpoints": 116,
+      "endpoints": 112,
       "mfa": "optional",
       "canBeTurnedOff": true
     },
@@ -2133,36 +2104,7 @@
       "area": "Camp records",
       "description": "Record the people seen at medical camps (name, age, phone numbers, vital signs), without opening those already saved",
       "defaultRoles": [
-        "Accountant",
-        "Billing",
-        "BiomedicalEngineer",
-        "BloodBankOfficer",
-        "CanteenManager",
-        "Cardiologist",
-        "CardiologyTechnician",
-        "Cashier",
-        "CrmExecutive",
-        "CssdTechnician",
-        "DialysisTechnician",
-        "Dietitian",
-        "Doctor",
-        "FrontOffice",
-        "HospitalAdmin",
-        "HrManager",
-        "InsuranceDesk",
-        "LabTechnician",
-        "MisAnalyst",
-        "MrdOfficer",
-        "Nurse",
-        "OtCoordinator",
-        "Pathologist",
-        "Pharmacist",
-        "Physiotherapist",
-        "PurchaseOfficer",
-        "QualityManager",
-        "Radiographer",
-        "Radiologist",
-        "StoreKeeper"
+        "HospitalAdmin"
       ],
       "administrative": false,
       "endpoints": 4
@@ -2170,12 +2112,12 @@
     {
       "name": "camps.records.manage",
       "area": "Camp records",
-      "description": "See, search and correct the people recorded at medical camps, with their phone numbers and vital signs",
+      "description": "See, search, correct and upload from Excel the people recorded at medical camps, with their phone numbers and vital signs",
       "defaultRoles": [
         "HospitalAdmin"
       ],
       "administrative": false,
-      "endpoints": 7
+      "endpoints": 10
     },
     {
       "name": "canteen.cancellations.approve",
@@ -2593,7 +2535,7 @@
         "HospitalAdmin"
       ],
       "administrative": false,
-      "endpoints": 8
+      "endpoints": 9
     },
     {
       "name": "crm.patient360.read",

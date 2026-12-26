@@ -44,6 +44,7 @@ import {
 } from '@/modules/camp-records/campVisitors';
 import { CorrectVisitorDialog, type VisitorToCorrect } from '@/modules/camp-records/CorrectVisitorDialog';
 import { CAMP_RECORDS_PERMISSIONS as P } from '@/modules/camp-records/permissions';
+import { UploadVisitors } from '@/modules/camp-records/UploadVisitors';
 import { emptyVitals } from '@/modules/emr/vitals';
 import { campKeys, campStatusLabel } from '@/modules/pharmacy/camps';
 
@@ -64,8 +65,9 @@ const useStyles = makeStyles({
 });
 
 /**
- * The people seen at a medical camp, one short form each. Every staff role enters them, is told the number each was saved
- * under, and cannot open them again: only the administration can (Camp records), and it sees here how many there are.
+ * The people seen at a medical camp, from an Excel file or one short form each. The administration's, unless the hospital
+ * gives a role the entering alone: such a role has the form only, is told the number each was saved under, and cannot open
+ * them again.
  */
 function CampVisitorsPage() {
   const styles = useStyles();
@@ -135,6 +137,13 @@ function CampVisitorsPage() {
         </Section>
       )}
       {camp.error && <ErrorState error={camp.error} onRetry={() => void camp.refetch()} />}
+      {camp.data?.status === 'Open' && (
+        <Can permission={P.manage}>
+          <Section title="From an Excel file">
+            <UploadVisitors key={camp.data.id} camp={camp.data} />
+          </Section>
+        </Can>
+      )}
       {camp.data && (
         // Keyed by the camp: a person half typed belongs to the camp they were typed at.
         <NewVisitor key={camp.data.id} camp={camp.data} />
@@ -154,7 +163,7 @@ const toCorrect = (saved: CampVisitorSaved, typed: VisitorValues, onFile: string
     id: saved.id,
     serialNumber: saved.serialNumber,
     version: saved.version,
-    values: { ...typed, person: { ...typed.person, aadhaar: '', removeAadhaar: false } },
+    values: { ...typed, person: { ...typed.person, aadhaar: '', aadhaarConsent: false, removeAadhaar: false } },
     aadhaarLast4: typed.person.removeAadhaar ? null : last4 || onFile,
   };
 };
@@ -212,7 +221,7 @@ function NewVisitor({ camp }: { camp: CampForVisitors }) {
   }
 
   return (
-    <Section title="Next person">
+    <Section title="One person at a time">
       {last && (
         <MessageBar
           intent={last.critical.length > 0 ? 'error' : 'success'}

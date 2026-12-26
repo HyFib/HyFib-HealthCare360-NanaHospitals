@@ -27,6 +27,7 @@ import {
   type VitalField,
   type VitalsValues,
 } from '@/modules/emr/vitals';
+import { AADHAAR_CONSENT_LABEL } from '@/modules/patients/aadhaar';
 import { asksMonths, personProblems, type PersonValues, type VisitorValues } from './campVisitors';
 
 const useStyles = makeStyles({
@@ -239,6 +240,14 @@ export function CampVisitorForm({
               onChange={(_, d) => setPerson({ aadhaar: d.value })}
             />
           </Field>
+          <Field {...personState('aadhaarConsent')}>
+            <Checkbox
+              label={AADHAAR_CONSENT_LABEL}
+              disabled={busy || person.removeAadhaar}
+              checked={person.aadhaarConsent && !person.removeAadhaar}
+              onChange={(_, d) => setPerson({ aadhaarConsent: d.checked === true })}
+            />
+          </Field>
           {aadhaarOnFile && (
             <Checkbox
               label="Take it off the record"
@@ -249,6 +258,12 @@ export function CampVisitorForm({
           )}
         </div>
       </FormGrid>
+      <Checkbox
+        label="Agreed that the hospital may call them. Only then can they be added to the CRM."
+        disabled={busy}
+        checked={person.mayContact}
+        onChange={(_, d) => setPerson({ mayContact: d.checked === true })}
+      />
       <Subtitle2 as="h3">Vital signs</Subtitle2>
       <FormGrid columns={4} minColumnWidth={180}>
         <Field

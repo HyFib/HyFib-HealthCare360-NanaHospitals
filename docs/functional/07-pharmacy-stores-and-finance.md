@@ -227,17 +227,20 @@ Payout: **Awaiting approval** → **Approved, to pay** → **Paid**. Accrual: **
 **Rules and checks.** No invoice, sale or charge is made, and nothing goes to the GST returns or Tally. The reports show the GST paid on what was given (for the accountant). The stock ledger shows each issue and return under the camp issue's number.
 
 ### 9a. Record camp visitors
-**Where:** Patient services › Camp records › Record camp visitors · **Route:** `/camp-records/enter` · **Used by:** All staff roles (`camps.records.enter`)
+**Where:** Patient services › Camp records › Record camp visitors · **Route:** `/camp-records/enter` · **Used by:** Hospital admin (`camps.records.enter`; the Excel file needs `camps.records.manage`)
 
 **Purpose.** Keep everyone seen at a medical camp: name, age, phone numbers and vital signs.
 
-**What it shows.** The camp (the latest open one is chosen; pick another from the list) with its day, name and place, and the form for the next person. It never lists who was recorded. Administrators also see how many are recorded, how many have no vital signs, and closed camps.
+**What it shows.** The camp (the latest open one is chosen; pick another from the list) with its day, name and place, how many are recorded and how many have no vital signs. Under it, the Excel file and the form for one person at a time. It never lists who was recorded.
 
 **What you can do.**
-- **Save and next person** — or press Enter. Name, age and phone number are needed; tick **No phone** for a person who has none. **Alternate number** and **Aadhaar number** are optional. Vital signs taken later are added under **Find camp visitors** (below). The form empties for the next person.
+- **Download Excel format** — the empty file for this camp. Fill one person in each row. The second sheet says what goes in each column. Name, age, phone number (or None) and **May we call later** are needed for everyone.
+- **Choose filled file** — HC360 reads the file and shows how many people are in it, who is recorded already, and each cell to correct by its row and column. Nothing is saved yet.
+- **Save … people** — saves them all. While a cell needs correcting, nobody is saved: correct it in Excel and choose the file again. A file that grew can be uploaded again; people already recorded are not added twice. Leave the tick on to add those who agreed to a call to the CRM as leads.
+- **Save and next person** — for one person, or press Enter. Name, age and phone number are needed; tick **No phone** for a person who has none. **Alternate number** and **Aadhaar number** are optional. Tick **The person agreed** beside an Aadhaar number, and **Agreed that the hospital may call them** when they did. Vital signs taken later are added under **Find camp visitors** (below). The form empties for the next person.
 - **Correct this entry** — beside the message that the person was saved, to put right a slip in the last person you entered.
 
-**Rules and checks.** The same name and phone number twice at a camp is asked about first; a family can share a number. The same Aadhaar number twice is asked about too. A value that calls for a doctor at once is shown in red as the person is saved. A camp visitor is not a registered patient and has no UHID. Nobody is added once the camp is closed, so enter paper lists first.
+**Rules and checks.** The same name and phone number twice at a camp is asked about first; a family can share a number. The same Aadhaar number twice is asked about too. A value that calls for a doctor at once is shown in red as the person is saved. A camp visitor is not a registered patient and has no UHID. Nobody is added once the camp is closed, so enter paper lists and upload Excel files first. The Excel file is not kept in HC360. It holds health details, so delete it once it is uploaded.
 
 Ask for the Aadhaar number only if the person agrees, and never turn anyone away for not giving it. HC360 keeps the number encrypted; staff see its last 4 digits.
 
@@ -251,6 +254,7 @@ Ask for the Aadhaar number only if the person agrees, and never turn anyone away
 **What you can do.**
 - **Search** — by mobile number (the person's own or the alternate one), name or the full Aadhaar number.
 - **Camp**, **Without vital signs**, **Past the period kept** — narrow the list.
+- **Add to CRM** — with a camp chosen: those who agreed to a call become leads in Patient relations, once each, with name, age, phone numbers and the camp. CRM staff and the front office see leads; vital signs and Aadhaar numbers are not passed on.
 - **Edit** — click a person to see the numbers in full, correct details or add vital signs, also after the camp is closed.
 - **Show in full** (`aadhaar.open`) — opens a person's Aadhaar number. Say why; it is recorded with your name.
 - **Entered in error** — takes a person entered twice or by mistake off an open camp, with a reason.
