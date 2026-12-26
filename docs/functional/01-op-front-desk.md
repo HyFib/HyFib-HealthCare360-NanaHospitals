@@ -45,6 +45,7 @@ The Front office role uses most of these screens. Nurses, doctors, CRM executive
   - Each station: pending → **Done**, or **Not done** with a reason.
 - Enquiry: **Open** → **In progress** → **Resolved** or **Converted**.
 - Visitor pass: **Active** → **Checked out**, **Expired** or **Revoked**.
+  - Repair work: **Active** or **Expired** → **Checked out**, only once what was done is recorded.
 - ABHA share: **Waiting** → **Registered** or **Dismissed**.
 - Downtime UHID: **Not entered** → **Entered** or **Voided**.
 
@@ -792,11 +793,13 @@ These are covered in → see 09-people-insights-admin.md, Privacy.
 ### 19. Visitor passes
 **Where:** Patient services › Front office › **Visitor passes** · **Route:** `/front-office/visitors` · **Used by:** Nurse, Front office (`frontoffice.visitors`)
 
-**Purpose.** "Controls who can enter the wards. Passes expire on their own."
+**Purpose.** "Who is let in: patients' visitors, people who come to meet the management, and repair work." Passes expire on their own.
 
 **What it shows.**
-- Search ("Pass number, visitor or patient") and **Active passes only**.
-- Columns: Pass, Visitor, Kind (Visitor / Attendant), Patient, Ward / bed, Valid until, Status.
+- Search ("Pass number, visitor or patient"), **Kind** (Patients' visitors, Management visitors, Repair work) and **Active passes only**. A search also finds a management or repair visit by the company, by whom they came to meet, and by the purpose or the repair.
+- With **Active passes only** off: **Came in from** and **Came in until**, to look back over days.
+- Columns: Pass; Visitor, with the kind (Visitor, Attendant, Management visitor or Repair work) and the company under the name; Visiting, place (the patient and ward / bed; whom a management visitor came to meet and why; or what needs repair, where, and what was done); Valid until; Status.
+- Repair work stays on the active list, as **Expired**, after its pass runs out, until what was done is recorded.
 - Status is one of **Active**, **Checked out**, **Expired** or **Revoked**.
 
 **What you can do.**
@@ -811,11 +814,27 @@ These are covered in → see 09-people-insights-admin.md, Privacy.
   - Purpose;
   - **Valid for**: 2, 4, 8 or 12 hours, or 1, 2, 3 or 7 days. The default is 4 hours, or 24 hours for an attendant;
   - "Attendant (stays with the in-patient)".
+- **Management or repair visit** opens "Record a management or repair visit". Fields:
+  - They came for: **Meeting the management** or **Repair work**. For someone who meets the management about repair work, choose Repair work and enter whom they met;
+  - **Visitor name** (required);
+  - Company or organisation;
+  - Phone;
+  - **Came to meet** (required for the management), or Called or met by (repair work);
+  - **Purpose**, or **What needs repair** (required);
+  - Place, or **Place of work** (required for repair work);
+  - ID proof: Driving licence, Voter ID, PAN card, Company ID, Other, or none, and its number ("Only the last 4 characters are kept");
+  - **Valid for**: as for a pass. The default is 4 hours, or 8 hours for repair work.
+  - **Save and print** gives the visit a pass number and prints a slip headed "MANAGEMENT VISITOR" or "REPAIR WORK".
 - **Issue and print** prints the pass on an 80 mm slip. The slip shows "VISITOR PASS" or "ATTENDANT PASS", the patient visited, the ward / bed and the time it is valid until.
 - On each pass:
   - print it again;
   - **Check out**;
+  - **Work done**, for repair work, in place of Check out. Enter **What was done** and whether the work is finished, or someone has to come again. **Save and check out** records when they left;
+  - **Visit details**, for a management or repair visit: everything recorded, with the times in and out and who recorded it;
   - **Revoke**. This asks "Revoke this pass? *visitor* will no longer be allowed into the ward with pass *number*."
+
+**Rules and checks.**
+- Repairs to equipment are also followed as breakdown tickets under Equipment and assets, which are for the equipment and not for who came.
 
 ### 20. Today's check-ups
 **Where:** Patient services › Health check-ups › **Today's check-ups** · **Route:** `/health-checkups` · **Used by:** Front office runs the desk (`healthcheck.manage`); Doctor, Nurse and MRD officer can view it (`clinical.emr.read`)

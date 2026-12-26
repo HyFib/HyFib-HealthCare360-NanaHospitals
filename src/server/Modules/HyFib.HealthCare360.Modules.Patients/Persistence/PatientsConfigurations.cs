@@ -222,6 +222,9 @@ internal sealed class VisitorPassConfiguration : IEntityTypeConfiguration<Visito
         b.Property(x => x.IdProofLast4).HasMaxLength(4);
         b.Property(x => x.Purpose).HasMaxLength(200);
         b.Property(x => x.Location).HasMaxLength(128);
+        b.Property(x => x.Organisation).HasMaxLength(200);
+        b.Property(x => x.PersonToMeet).HasMaxLength(200);
+        b.Property(x => x.WorkDone).HasMaxLength(1000);
         b.HasIndex(x => x.PassNumber).IsUnique();
         b.HasIndex(x => new { x.Status, x.ValidUntil });
         b.HasIndex(x => x.PatientId);

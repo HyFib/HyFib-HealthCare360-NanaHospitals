@@ -19,7 +19,8 @@ public sealed record SaveEnquiryRequest(
 public sealed record VisitorPassDto(
     Guid Id, string PassNumber, Guid? PatientId, string? PatientName, string? PatientUhid, string VisitorName, string? Phone, string? Relation,
     string? IdProofType, string? IdProofLast4, string? Purpose, string? Location, bool IsAttendant, DateTimeOffset ValidFrom,
-    DateTimeOffset ValidUntil, VisitorPassStatus Status, DateTimeOffset? CheckedOutAt);
+    DateTimeOffset ValidUntil, VisitorPassStatus Status, DateTimeOffset? CheckedOutAt, VisitorKind Kind, string? Organisation,
+    string? PersonToMeet, string? WorkDone, bool? WorkFinished, string? IssuedBy);
 
 public sealed record IssueVisitorPassRequest(
     Guid? PatientId, string VisitorName, string? Phone, string? Relation, string? IdProofType, string? IdProofNumber, string? Purpose,
@@ -176,7 +177,7 @@ public sealed class AttachDocumentRequestValidator : AbstractValidator<AttachDoc
 }
 
 /// <summary>Enquiries, visitor passes, consents, documents and the front-office dashboard (FO-*, EHR-04/06).</summary>
-internal static class FrontOfficeEndpoints
+internal static partial class FrontOfficeEndpoints
 {
     public static void Map(IEndpointRouteBuilder app)
     {
@@ -196,6 +197,9 @@ internal static class FrontOfficeEndpoints
             .RequirePermission(PatientsPermissions.Visitors);
         office.MapPost("/visitor-passes/{id:guid}/revoke", (Guid id, HospitalDbContext db, TimeProvider t, CancellationToken ct) => CloseVisitorPass(id, VisitorPassStatus.Revoked, db, t, ct))
             .RequirePermission(PatientsPermissions.Visitors);
+
+        office.MapPost("/hospital-visits", RecordHospitalVisit).RequirePermission(PatientsPermissions.Visitors).WithValidation<RecordHospitalVisitRequest>();
+        office.MapPost("/hospital-visits/{id:guid}/repair-done", FinishRepair).RequirePermission(PatientsPermissions.Visitors).WithValidation<FinishRepairRequest>();
 
         var patients = app.MapGroup("/api/v1/patients").WithTags("Patients");
         patients.MapGet("/{patientId:guid}/consents", ListConsents).RequirePermission(PatientsPermissions.Read);
@@ -315,20 +319,47 @@ internal static class FrontOfficeEndpoints
 
     // ------------------------------------------------------------------ visitor passes
 
-    private static async Task<IResult> ListVisitorPasses([AsParameters] PageQuery query, bool? activeOnly, HospitalDbContext db, PatientAccessGuard guard, TimeProvider time, CancellationToken ct)
+    /// <summary>
+    /// The visitor register, latest first. The days are the hospital's, of when the person came in. A repair pass that ran
+    /// out stays among the active ones until what was done is recorded.
+    /// </summary>
+    private static async Task<IResult> ListVisitorPasses(
+        [AsParameters] PageQuery query, bool? activeOnly, VisitorKind? kind, DateOnly? from, DateOnly? to, HospitalDbContext db,
+        PatientAccessGuard guard, TimeProvider time, CancellationToken ct)
     {
         var page = query.ToRequest();
         var now = time.GetUtcNow();
         var passes = db.Set<VisitorPass>().AsNoTracking();
         if (activeOnly != false)
         {
-            passes = passes.Where(v => v.Status == VisitorPassStatus.Active && v.ValidUntil > now);
+            passes = passes.Where(v => v.Status == VisitorPassStatus.Active && (v.ValidUntil > now || v.Kind == VisitorKind.Repair));
+        }
+
+        if (kind is not null)
+        {
+            passes = passes.Where(v => v.Kind == kind);
+        }
+
+        if (from is { } first)
+        {
+            var start = StartOfHospitalDay(first);
+            passes = passes.Where(v => v.ValidFrom >= start);
+        }
+
+        if (to is { } last)
+        {
+            var end = StartOfHospitalDay(last.AddDays(1));
+            passes = passes.Where(v => v.ValidFrom < end);
         }
 
         if (page.SearchTerm is { } term)
         {
             var like = term.ToLikePattern();
-            passes = passes.Where(v => EF.Functions.ILike(v.VisitorName, like, QueryExtensions.LikeEscape) || v.PassNumber == term.ToUpper());
+            passes = passes.Where(v => EF.Functions.ILike(v.VisitorName, like, QueryExtensions.LikeEscape) || v.PassNumber == term.ToUpper()
+                || (v.Kind != VisitorKind.Patient
+                    && ((v.Organisation != null && EF.Functions.ILike(v.Organisation, like, QueryExtensions.LikeEscape))
+                        || (v.PersonToMeet != null && EF.Functions.ILike(v.PersonToMeet, like, QueryExtensions.LikeEscape))
+                        || (v.Purpose != null && EF.Functions.ILike(v.Purpose, like, QueryExtensions.LikeEscape)))));
         }
 
         var result = await (
@@ -339,7 +370,9 @@ internal static class FrontOfficeEndpoints
                 select new VisitorPassDto(
                     v.Id, v.PassNumber, v.PatientId, p != null ? p.FullName : null, p != null ? p.Uhid : null, v.VisitorName, v.Phone, v.Relation,
                     v.IdProofType, v.IdProofLast4, v.Purpose, v.Location, v.IsAttendant, v.ValidFrom, v.ValidUntil,
-                    v.Status == VisitorPassStatus.Active && v.ValidUntil <= now ? VisitorPassStatus.Expired : v.Status, v.CheckedOutAt))
+                    v.Status == VisitorPassStatus.Active && v.ValidUntil <= now ? VisitorPassStatus.Expired : v.Status, v.CheckedOutAt, v.Kind, v.Organisation,
+                    v.PersonToMeet, v.WorkDone, v.WorkFinished,
+                    db.Set<User>().Where(u => u.Id == v.CreatedBy).Select(u => u.DisplayName).FirstOrDefault()))
             .ToPagedResultAsync(page, ct);
 
         // A restricted (VIP) patient the user may not open shows as initials, as patient search does (R-3); the pass is printed from this.
@@ -400,13 +433,12 @@ internal static class FrontOfficeEndpoints
             return Error.NotFound(nameof(VisitorPass), id).ToProblem();
         }
 
-        if (pass.Status != VisitorPassStatus.Active)
+        var closed = pass.Close(status, time.GetUtcNow());
+        if (closed.IsFailure)
         {
-            return Error.Rule("visitor.closed", "This pass is already closed.").ToProblem();
+            return closed.Error!.ToProblem();
         }
 
-        pass.Status = status;
-        pass.CheckedOutAt = time.GetUtcNow();
         await db.SaveChangesAsync(ct);
         return TypedResults.NoContent();
     }

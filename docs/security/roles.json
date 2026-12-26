@@ -4,7 +4,7 @@
   "totals": {
     "roles": 32,
     "permissions": 315,
-    "guardedEndpoints": 1927,
+    "guardedEndpoints": 1929,
     "approvalKinds": 96
   },
   "security": {
@@ -24,7 +24,7 @@
       "defaultPermissions": [
         "*"
       ],
-      "endpoints": 1927,
+      "endpoints": 1929,
       "mfa": "required-by-role",
       "canBeTurnedOff": false
     },
@@ -260,7 +260,7 @@
         "visits.manage",
         "visits.read"
       ],
-      "endpoints": 1411,
+      "endpoints": 1413,
       "mfa": "required-by-role",
       "canBeTurnedOff": true
     },
@@ -459,7 +459,7 @@
         "visits.manage",
         "visits.read"
       ],
-      "endpoints": 589,
+      "endpoints": 591,
       "mfa": "optional",
       "canBeTurnedOff": true
     },
@@ -514,7 +514,7 @@
         "visits.manage",
         "visits.read"
       ],
-      "endpoints": 359,
+      "endpoints": 361,
       "mfa": "optional",
       "canBeTurnedOff": true
     },
@@ -2994,7 +2994,7 @@
         "Nurse"
       ],
       "administrative": false,
-      "endpoints": 4
+      "endpoints": 6
     },
     {
       "name": "healthcheck.manage",
