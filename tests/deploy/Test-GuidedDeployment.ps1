@@ -57,7 +57,7 @@ $functions = @('Get-DeploymentSteps', 'New-StepResult', 'New-DeploymentState', '
     'Get-CertificateFingerprint', 'Format-Fingerprint', 'Set-TestServerSettings', 'New-WorkstationKitText', 'New-KitAcl', 'Get-ReleaseFolderProblem', 'Get-FinalPath', 'Initialize-NativeCalls', 'Get-LongPath', 'Test-UnsplitAdministrator', 'Get-GivenFolderProblem',
     'Get-SecondCopyParameters', 'Get-SecondCopyProblem', 'Get-RolloutProfileParameters',
     'ConvertTo-ProductBuild', 'Compare-ProductBuild', 'Get-HC360Setting', 'Get-InstalledServerKind', 'Get-UpdateProblems', 'Wait-UpdatedServer', 'Get-RunningBuildProblem',
-    'Confirm-Operator', 'Get-NotRunningText', 'Restore-PreviousServer', 'Invoke-UpdateStep', 'Invoke-Update')
+    'Confirm-Operator', 'Get-NotRunningText', 'Restore-PreviousServer', 'Invoke-UpdateStep', 'Invoke-UpdateDesktopStep', 'Invoke-Update')
 foreach ($name in $functions) { . ([scriptblock]::Create((Get-FunctionText 'Invoke-HC360Deployment.ps1' $name))) }
 . ([scriptblock]::Create(((Get-FunctionText 'Install-HC360Server.ps1' 'Get-CertificateFingerprint') -replace '^function Get-CertificateFingerprint', 'function Get-InstallerFingerprint')))
 
@@ -609,6 +609,29 @@ $same = $ready.PSObject.Copy(); $same.Direction = 'same'
 $script:done = New-Object System.Collections.Generic.List[string]; $script:files = 'new'; $script:runs = @{ before = $true; new = $true }; $script:UpdateFacts = $same
 $result = Invoke-UpdateStep
 Assert ($result.Status -eq 'done' -and $script:done.Count -eq 0 -and $result.Note -match 'already') 'the build that runs already: nothing is touched, and HC360 does not stop'
+
+Write-Host 'An update: HC360 Desktop on this computer, and who must open it again'
+& {
+    $folder = Join-Path ([System.IO.Path]::GetTempPath()) ('hc360-guided-desktop-' + [guid]::NewGuid().ToString('N').Substring(0, 8))
+    $DesktopDir = Join-Path $folder 'installed'
+    $script:UpdateFacts = $ready
+    function Find-ReleaseSums { return (Join-Path $folder 'SHA256SUMS.txt') }
+    function Test-ReleaseChecksums { return [pscustomobject]@{ File = 'HC360-Desktop-1.0.0-win-x64.zip'; Present = $true; Matches = $true } }
+    function Get-ProgramBuild { if (Test-Path -LiteralPath (Join-Path $DesktopDir 'updated.txt')) { return $ready.Package } else { return $ready.Installed } }
+    New-Item -ItemType Directory -Path $DesktopDir, (Join-Path $folder 'package') | Out-Null
+    try {
+        Assert ((Invoke-UpdateDesktopStep).Note -match 'not installed on this computer') 'not installed here: nothing to do'
+        # A package whose installer only leaves a mark.
+        Set-Content -LiteralPath (Join-Path $folder 'package\Install-HC360Desktop.ps1') -Value "param([switch] `$StartWithWindows) Set-Content -LiteralPath '$(Join-Path $DesktopDir 'updated.txt')' -Value 'updated'" -Encoding UTF8
+        Compress-Archive -Path (Join-Path $folder 'package\*') -DestinationPath (Join-Path $folder 'HC360-Desktop-1.0.0-win-x64.zip')
+        Set-Content -LiteralPath (Join-Path $DesktopDir 'HC360Desktop.exe') -Value 'x'
+        $result = Invoke-UpdateDesktopStep
+        Assert ($result.Status -eq 'done' -and $result.Note -match 'is 1\.0\.0 \(build 83\)' -and $result.Note -match 'closed it for everyone who had it open here.*ask them to open it again') "updated: it says that everyone's was closed, and must be opened again ($($result.Note))"
+        $result = Invoke-UpdateDesktopStep
+        Assert ($result.Status -eq 'done' -and $result.Note -match 'already' -and $result.Note -notmatch 'closed') 'the build that is there already: nobody''s was closed'
+    }
+    finally { Remove-Item -LiteralPath $folder -Recurse -Force }
+}
 
 Write-Host 'An update: one question, then every step'
 $script:Operator = 'HOSPITAL\it'
