@@ -322,7 +322,7 @@ Ask for the Aadhaar number only if the person agrees, and never turn anyone away
 
 **Purpose.** Move stock between stores, keeping batch, expiry and MRP. Goods stay in transit until the receiving store confirms.
 
-**What it shows.** Transfer number, from → to, sent, received, lines, status (**In transit**, **Received**, **Cancelled**). Filters: number, store, status. Opening a transfer shows items with batch, expiry, quantity and received quantity. No amount (value, cost or MRP) is shown on a transfer, on the **Send stock** form or on the printed note. Whoever approves a shortfall still sees what it is worth, and the stock ledger, the valuation and the reports still carry the values.
+**What it shows.** Transfer number, from → to, sent, received, lines, status (**In transit**, **Received**, **Cancelled**). Filters: number, store, status. Opening a transfer shows items with batch, expiry, quantity and received quantity. No amount (value, cost or MRP) is shown on a transfer, on the **Send stock** form or on the printed note. Whoever approves a shortfall still sees what it is worth, and the stock ledger and the valuation still carry the values. The two transfer reports (Inter-branch transfer summary, Branch dispatch status) give quantities only.
 
 **What you can do.**
 - **Send stock** — choose from and to stores, add items, quantity (batches chosen earliest expiry first, or picked), remarks.

@@ -19,7 +19,7 @@ public sealed record ReceiveTransferRequest(IReadOnlyList<ReceivedLineInput>? Li
 
 /// <summary>
 /// A transfer as the stores see it: what moved and how much, never what it is worth. No amount is sent to the screens or the
-/// printed note; the stock ledger, the valuation, the reports and the GST books read the values from the transfer itself.
+/// printed note; the stock ledger, the valuation and the GST books keep the values, and the reports of transfers give quantities only.
 /// </summary>
 public sealed record TransferListItem(
     Guid Id,

@@ -112,16 +112,16 @@ internal static class IndentBooks
     }
 }
 
-/// <summary>RPT-45: stock transfers between stores, by sending and receiving store.</summary>
+/// <summary>RPT-45: stock transfers between stores, by sending and receiving store: quantities only, as no transfer shows an amount.</summary>
 internal sealed class InterBranchTransferSummaryReport : ReportDefinition
 {
     public override ReportDescriptor Descriptor { get; } = new(
         "inter-branch-transfer-summary",
         "Inter-branch transfer summary report",
         ReportCategory.Indent,
-        "Stock transfers between the hospital's stores in the period, by sending store and receiving store: documents, and the quantity and value sent, received and still in transit.",
+        "Stock transfers between the hospital's stores in the period, by sending store and receiving store: documents, and the quantity sent, received and still in transit.",
         "Transfers dispatched in the period, in the chosen store (as the sender or the receiver) or in every store. Sent = what was dispatched (a cancelled transfer sent nothing: it is counted apart); received = what the receiving store counted in; " +
-        "in transit = dispatched and not yet received; short = sent less received on the transfers that have been received. Value is at cost: quantity × the batch purchase rate carried on the transfer. " +
+        "in transit = dispatched and not yet received; short = sent less received on the transfers that have been received. " +
         "A branch is one of the hospital's stores; HC360 has no transfers between hospitals.",
         Audience.PharmacyOperations,
         [P.Period(), P.Facility(), P.Store()],
@@ -131,17 +131,14 @@ internal sealed class InterBranchTransferSummaryReport : ReportDefinition
             C.Int("documents", "Transfers"),
             C.Int("cancelled", "Cancelled"),
             C.Dec("sentQuantity", "Quantity sent"),
-            C.Money("sentValue", "Value sent"),
             C.Dec("receivedQuantity", "Quantity received"),
-            C.Money("receivedValue", "Value received"),
             C.Dec("shortQuantity", "Short on receipt"),
             C.Dec("transitQuantity", "Quantity in transit"),
-            C.Money("transitValue", "Value in transit"),
         ],
-        new ReportChartHint(ReportChartType.Bar, "to", ["sentValue", "receivedValue", "transitValue"]),
+        new ReportChartHint(ReportChartType.Bar, "to", ["sentQuantity", "receivedQuantity", "transitQuantity"]),
         DefaultSort: "from");
 
-    private sealed record TransferRow(Guid Id, Guid FromStoreId, Guid ToStoreId, TransferStatus Status, decimal Quantity, decimal Value, decimal Received, decimal ReceivedValue);
+    private sealed record TransferRow(Guid Id, Guid FromStoreId, Guid ToStoreId, TransferStatus Status, decimal Quantity, decimal Received);
 
     public override async Task<ReportData> RunAsync(ReportContext ctx, CancellationToken ct)
     {
@@ -150,10 +147,9 @@ internal sealed class InterBranchTransferSummaryReport : ReportDefinition
             (from l in ctx.Db.Set<StockTransferLine>().AsNoTracking()
              join t in ctx.Db.Set<StockTransfer>().NotRemoved().AsNoTracking() on l.StockTransferId equals t.Id
              where t.DispatchedAt >= start && t.DispatchedAt < end && (storeId == null || t.FromStoreId == storeId || t.ToStoreId == storeId)
-             select new { t.Id, t.FromStoreId, t.ToStoreId, t.Status, l.Quantity, l.PurchaseRate, Received = l.ReceivedQuantity ?? l.Quantity })
+             select new { t.Id, t.FromStoreId, t.ToStoreId, t.Status, l.Quantity, Received = l.ReceivedQuantity ?? l.Quantity })
             .GroupBy(x => new { x.Id, x.FromStoreId, x.ToStoreId, x.Status })
-            .Select(g => new TransferRow(g.Key.Id, g.Key.FromStoreId, g.Key.ToStoreId, g.Key.Status, g.Sum(x => x.Quantity), g.Sum(x => x.Quantity * x.PurchaseRate), g.Sum(x => x.Received),
-                g.Sum(x => x.Received * x.PurchaseRate))),
+            .Select(g => new TransferRow(g.Key.Id, g.Key.FromStoreId, g.Key.ToStoreId, g.Key.Status, g.Sum(x => x.Quantity), g.Sum(x => x.Received))),
             ct);
         var stores = await Names.StoresAsync(ctx, transfers.SelectMany(t => new[] { (Guid?)t.FromStoreId, t.ToStoreId }), ct);
         var pairs = transfers
@@ -170,12 +166,9 @@ internal sealed class InterBranchTransferSummaryReport : ReportDefinition
                     Documents = standing.Count,
                     Cancelled = g.Count(t => t.Status == TransferStatus.Cancelled),
                     SentQuantity = standing.Sum(t => t.Quantity),
-                    SentValue = standing.Sum(t => t.Value),
                     ReceivedQuantity = received.Sum(t => t.Received),
-                    ReceivedValue = received.Sum(t => t.ReceivedValue),
                     Short = received.Sum(t => t.Quantity - t.Received),
                     TransitQuantity = transit.Sum(t => t.Quantity),
-                    TransitValue = transit.Sum(t => t.Value),
                 };
             })
             .OrderBy(p => p.From, StringComparer.OrdinalIgnoreCase).ThenBy(p => p.To, StringComparer.OrdinalIgnoreCase)
@@ -183,16 +176,16 @@ internal sealed class InterBranchTransferSummaryReport : ReportDefinition
 
         return new ReportData(pairs.Select(p => new object?[]
         {
-            p.From, p.To, p.Documents, p.Cancelled, p.SentQuantity, Figures.Round2(p.SentValue), p.ReceivedQuantity, Figures.Round2(p.ReceivedValue), p.Short, p.TransitQuantity, Figures.Round2(p.TransitValue),
+            p.From, p.To, p.Documents, p.Cancelled, p.SentQuantity, p.ReceivedQuantity, p.Short, p.TransitQuantity,
         }).ToList())
         {
-            Totals = ["Total", null, pairs.Sum(p => p.Documents), pairs.Sum(p => p.Cancelled), pairs.Sum(p => p.SentQuantity), Figures.Round2(pairs.Sum(p => p.SentValue)), pairs.Sum(p => p.ReceivedQuantity),
-                Figures.Round2(pairs.Sum(p => p.ReceivedValue)), pairs.Sum(p => p.Short), pairs.Sum(p => p.TransitQuantity), Figures.Round2(pairs.Sum(p => p.TransitValue))],
+            Totals = ["Total", null, pairs.Sum(p => p.Documents), pairs.Sum(p => p.Cancelled), pairs.Sum(p => p.SentQuantity), pairs.Sum(p => p.ReceivedQuantity),
+                pairs.Sum(p => p.Short), pairs.Sum(p => p.TransitQuantity)],
             Summary =
             [
                 new("transfers", "Transfers", pairs.Sum(p => p.Documents), ReportValueType.Integer),
-                new("sent", "Value sent", Figures.Round2(pairs.Sum(p => p.SentValue)), ReportValueType.Money),
-                new("transit", "Value in transit", Figures.Round2(pairs.Sum(p => p.TransitValue)), ReportValueType.Money),
+                new("sent", "Quantity sent", pairs.Sum(p => p.SentQuantity), ReportValueType.Decimal),
+                new("transit", "Quantity in transit", pairs.Sum(p => p.TransitQuantity), ReportValueType.Decimal),
             ],
         };
     }
@@ -292,7 +285,7 @@ internal sealed class BranchRequisitionStatusReport : ReportDefinition
     ];
 }
 
-/// <summary>RPT-47: what each store dispatched, and whether it arrived.</summary>
+/// <summary>RPT-47: what each store dispatched, and whether it arrived: quantities only, as no transfer shows an amount.</summary>
 internal sealed class BranchDispatchStatusReport : ReportDefinition
 {
     public override ReportDescriptor Descriptor { get; } = new(
@@ -301,7 +294,7 @@ internal sealed class BranchDispatchStatusReport : ReportDefinition
         ReportCategory.Indent,
         "What each store dispatched in the period, the indent issues and the stock transfers, and whether it was received, with how long what is still in transit has been on the way.",
         "Indent issues and stock transfers dispatched in the period from the chosen store (or from every store). An indent issue is stock handed over against an indent: it is delivered when it is issued, so it has no later receipt. A transfer is in transit until the receiving store counts it in, " +
-        "then received (with the date); a cancelled transfer returned its stock to the sender. Age is the days since a transfer still in transit was dispatched. Value is at cost. " +
+        "then received (with the date); a cancelled transfer returned its stock to the sender. Age is the days since a transfer still in transit was dispatched. " +
         "A branch is one of the hospital's stores; HC360 has no transfers between hospitals.",
         Audience.PharmacyOperations,
         [P.Period(), P.Facility(), P.Store()],
@@ -313,7 +306,6 @@ internal sealed class BranchDispatchStatusReport : ReportDefinition
             C.DateTime("dispatchedAt", "Dispatched"),
             C.Int("lines", "Lines"),
             C.Dec("quantity", "Quantity"),
-            C.Money("value", "Value at cost"),
             C.Text("status", "Status"),
             C.DateTime("receivedAt", "Received"),
             C.Days("age", "In transit for (days)"),
@@ -321,11 +313,11 @@ internal sealed class BranchDispatchStatusReport : ReportDefinition
         null,
         DefaultSort: "dispatchedAt");
 
-    private sealed record Dispatch(Guid FromStoreId, string Kind, string Document, Guid? ToStoreId, DateTimeOffset At, int Lines, decimal Quantity, decimal Value, string Status, DateTimeOffset? ReceivedAt);
+    private sealed record Dispatch(Guid FromStoreId, string Kind, string Document, Guid? ToStoreId, DateTimeOffset At, int Lines, decimal Quantity, string Status, DateTimeOffset? ReceivedAt);
 
-    private sealed record TransferHead(Guid Id, Guid FromStoreId, string Number, Guid ToStoreId, DateTimeOffset DispatchedAt, TransferStatus Status, DateTimeOffset? ReceivedAt, int Lines, decimal Quantity, decimal Value);
+    private sealed record TransferHead(Guid Id, Guid FromStoreId, string Number, Guid ToStoreId, DateTimeOffset DispatchedAt, TransferStatus Status, DateTimeOffset? ReceivedAt, int Lines, decimal Quantity);
 
-    private sealed record IssueHead(Guid FromStoreId, string Number, Guid? ToStoreId, DateTimeOffset IssuedAt, int Lines, decimal Quantity, decimal Value);
+    private sealed record IssueHead(Guid FromStoreId, string Number, Guid? ToStoreId, DateTimeOffset IssuedAt, int Lines, decimal Quantity);
 
     public override async Task<ReportData> RunAsync(ReportContext ctx, CancellationToken ct)
     {
@@ -333,17 +325,17 @@ internal sealed class BranchDispatchStatusReport : ReportDefinition
         var issues = await ctx.ListAsync(
             ctx.Db.Set<IndentIssue>().NotRemoved().AsNoTracking()
                 .Where(i => i.IssuedAt >= start && i.IssuedAt < end && (storeId == null || i.FromStoreId == storeId))
-                .Select(i => new IssueHead(i.FromStoreId, i.Number, i.ToStoreId, i.IssuedAt, i.Lines.Count(), i.Lines.Sum(l => l.Quantity), i.TotalValue)),
+                .Select(i => new IssueHead(i.FromStoreId, i.Number, i.ToStoreId, i.IssuedAt, i.Lines.Count(), i.Lines.Sum(l => l.Quantity))),
             ct);
         var transfers = await ctx.ListAsync(
             ctx.Db.Set<StockTransfer>().NotRemoved().AsNoTracking()
                 .Where(t => t.DispatchedAt >= start && t.DispatchedAt < end && (storeId == null || t.FromStoreId == storeId))
-                .Select(t => new TransferHead(t.Id, t.FromStoreId, t.Number, t.ToStoreId, t.DispatchedAt, t.Status, t.ReceivedAt, t.Lines.Count(), t.Lines.Sum(l => l.Quantity), t.Lines.Sum(l => l.Quantity * l.PurchaseRate))),
+                .Select(t => new TransferHead(t.Id, t.FromStoreId, t.Number, t.ToStoreId, t.DispatchedAt, t.Status, t.ReceivedAt, t.Lines.Count(), t.Lines.Sum(l => l.Quantity))),
             ct);
 
-        var dispatches = issues.Select(i => new Dispatch(i.FromStoreId, "Indent issue", i.Number, i.ToStoreId, i.IssuedAt, i.Lines, i.Quantity, i.Value, "Issued: handed over", null))
+        var dispatches = issues.Select(i => new Dispatch(i.FromStoreId, "Indent issue", i.Number, i.ToStoreId, i.IssuedAt, i.Lines, i.Quantity, "Issued: handed over", null))
             .Concat(transfers.Select(t => new Dispatch(
-                t.FromStoreId, "Stock transfer", t.Number, t.ToStoreId, t.DispatchedAt, t.Lines, t.Quantity, t.Value,
+                t.FromStoreId, "Stock transfer", t.Number, t.ToStoreId, t.DispatchedAt, t.Lines, t.Quantity,
                 t.Status switch { TransferStatus.InTransit => "In transit", TransferStatus.Received => "Received", _ => "Cancelled: returned to the sender" }, t.ReceivedAt)))
             .ToList();
         var stores = await Names.StoresAsync(ctx, dispatches.SelectMany(d => new[] { (Guid?)d.FromStoreId, d.ToStoreId }), ct);
@@ -356,15 +348,14 @@ internal sealed class BranchDispatchStatusReport : ReportDefinition
 
         return new ReportData(ordered.Select(d => new object?[]
         {
-            Labels.Name(stores, d.FromStoreId), d.Kind, d.Document, d.ToStoreId is null ? "Not named" : Labels.Name(stores, d.ToStoreId), d.At, d.Lines, d.Quantity, Figures.Round2(d.Value), d.Status, d.ReceivedAt, AgeOf(d),
+            Labels.Name(stores, d.FromStoreId), d.Kind, d.Document, d.ToStoreId is null ? "Not named" : Labels.Name(stores, d.ToStoreId), d.At, d.Lines, d.Quantity, d.Status, d.ReceivedAt, AgeOf(d),
         }).ToList())
         {
-            Totals = ["Total", null, null, null, null, ordered.Sum(d => d.Lines), ordered.Sum(d => d.Quantity), Figures.Round2(ordered.Sum(d => d.Value)), null, null, null],
+            Totals = ["Total", null, null, null, null, ordered.Sum(d => d.Lines), ordered.Sum(d => d.Quantity), null, null, null],
             Summary =
             [
                 new("dispatches", "Dispatches", ordered.Count, ReportValueType.Integer),
                 new("inTransit", "Still in transit", inTransit.Count, ReportValueType.Integer),
-                new("transitValue", "Value in transit", Figures.Round2(inTransit.Sum(d => d.Value)), ReportValueType.Money),
                 new("oldest", "Longest in transit (days)", inTransit.Select(AgeOf).Max(), ReportValueType.Days),
             ],
         };
