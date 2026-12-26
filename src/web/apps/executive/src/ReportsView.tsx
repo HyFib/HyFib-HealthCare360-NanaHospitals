@@ -327,6 +327,8 @@ function Report({
               onPageSize={(pageSize) => setPage((p) => ({ ...p, page: 1, pageSize }))}
               onDrill={(key) => {
                 if (result.drillDown) {
+                  // A row may lead to the same report, narrowed (departments to their doctors): from its first page.
+                  setPage((p) => ({ page: 1, pageSize: p.pageSize }));
                   onOpen(result.drillDown.reportId, drillInputs(result.parameters, result.drillDown, key));
                 }
               }}

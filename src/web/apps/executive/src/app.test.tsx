@@ -8,7 +8,16 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { App } from './App';
 import { gatewayFetch } from './lib/gateway';
 import { periodRange } from './lib/periods';
-import { ANSWERS, EVERYTHING, FACILITIES, KPIS, MONTHLY, MONTHLY_ONLY, signedIn } from './test/fixtures';
+import {
+  ANSWERS,
+  EVERYTHING,
+  FACILITIES,
+  KPIS,
+  MONTHLY,
+  MONTHLY_ONLY,
+  OP_CENSUS_RESULT,
+  signedIn,
+} from './test/fixtures';
 
 /**
  * The dashboard end to end in jsdom (session, sign-in, queries, cards), with the server replaced by a fake fetch: it signs
@@ -485,6 +494,30 @@ describe('executive dashboard', () => {
     expect(await screen.findByRole('heading', { name: 'Daily revenue' })).toBeInTheDocument();
     expect(await screen.findByRole('img', { name: /^Net revenue by day/ })).toBeInTheDocument();
     expect(fake.requests.some((r) => r.path === '/api/v1/executive/reports/daily-revenue/run')).toBe(true);
+  });
+
+  it('starts at the first page when a row leads to the same report, narrowed', async () => {
+    const fake = serve({
+      'POST /api/v1/auth/refresh': signedIn(),
+      ...ANSWERS,
+      'GET /api/v1/executive/reports/op-census/run': ({ url }: { url: URL }) => ({
+        ...OP_CENSUS_RESULT,
+        page: Number(url.searchParams.get('page')),
+        totalRows: 120,
+        drillDown: { ...OP_CENSUS_RESULT.drillDown, reportId: 'op-census' },
+      }),
+    });
+    const user = userEvent.setup();
+    window.location.hash = '#reports/op-census';
+    renderApp();
+    const last = () => fake.requests.filter((r) => r.path.endsWith('/run')).at(-1)?.url.searchParams;
+
+    await user.click(await screen.findByRole('button', { name: /next page/i }));
+    await waitFor(() => expect(last()?.get('page')).toBe('2'));
+    await user.click(await screen.findByRole('row', { name: /^Orthopaedics: / }));
+
+    await waitFor(() => expect(last()?.get('departmentId')).toBe('d-ort'));
+    expect(last()?.get('page')).toBe('1');
   });
 
   it("puts the server's message beside the filter it is about", async () => {
