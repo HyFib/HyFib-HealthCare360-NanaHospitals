@@ -59,6 +59,7 @@ function earlierKey(patch: Partial<EarlierDataKey> = {}): EarlierDataKey {
     values: 0,
     documents: 0,
     expiring: 0,
+    waiting: 0,
     retireFrom: null,
     canRetire: true,
     ...patch,
@@ -169,6 +170,29 @@ describe('EncryptionKeys', () => {
     expect(screen.getAllByRole('button', { name: /^Retire key/ })).toHaveLength(1);
     expect(items[3]).toContainElement(screen.getByRole('button', { name: 'Retire key DDDD000011112222' }));
     expect(screen.getByText(/The original key is always kept/)).toBeInTheDocument();
+  });
+
+  it('says that a change waiting for approval keeps an earlier key', async () => {
+    readStatus.mockResolvedValue(
+      status({
+        keys: 3,
+        earlier: [
+          earlierKey({ keyId: 'AAAA000011112222', waiting: 1, canRetire: false }),
+          earlierKey({ keyId: 'BBBB000011112222', values: 4, waiting: 2, canRetire: false }),
+        ],
+      }),
+    );
+    renderSection();
+
+    const items = within(await screen.findByRole('list', { name: 'Earlier keys' })).getAllByRole('listitem');
+    expect(items[0]).toHaveTextContent(
+      '1 change(s) waiting for approval need this key. Decide or withdraw them in Approvals; one left undecided lapses after 7 days.',
+    );
+    expect(items[0]).not.toHaveTextContent('Nothing is encrypted with it any more.');
+    expect(items[1]).toHaveTextContent(
+      'Still encrypts 4 value(s), moving to the current key. 2 change(s) waiting for approval need this key.',
+    );
+    expect(screen.queryByRole('button', { name: /^Retire key/ })).not.toBeInTheDocument();
   });
 
   it('retires an earlier key once the password is given again', async () => {

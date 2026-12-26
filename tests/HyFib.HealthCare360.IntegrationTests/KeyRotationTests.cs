@@ -7,6 +7,7 @@ using System.Text.Json.Nodes;
 using HyFib.HealthCare360.Modules.Analytics.Domain;
 using HyFib.HealthCare360.Modules.Patients.Domain;
 using HyFib.HealthCare360.Modules.Patients.Features.Patients;
+using HyFib.HealthCare360.Platform.Approvals;
 using HyFib.HealthCare360.Platform.Auditing;
 using HyFib.HealthCare360.Platform.Files;
 using HyFib.HealthCare360.Platform.Hosting;
@@ -212,6 +213,87 @@ public sealed class KeyRotationTests(HospitalServer server)
     }
 
     [Fact]
+    public async Task A_key_is_kept_while_a_correction_waiting_for_approval_needs_it_and_the_numbers_are_read_after_it_is_retired()
+    {
+        var (admin, _) = await OwnAdministratorAsync();
+        var frontOffice = await server.SignInAsync(HospitalServer.Users.FrontOffice);
+        var patient = await RegisterPatientAsync("91" + Digits(12));
+        await RegisteredLongAgoAsync(patient.Id);
+        var earlier = (await admin.PostAsync<EncryptionKeysStatus>("/api/v1/admin/system/keys/data/rotate")).DataKey.KeyId;
+
+        // The patient's first number moves to that key first: moved between the form's opening and its saving, the record would
+        // have a new version and the form would be out of date.
+        await MoveEverythingAsync();
+
+        // Both numbers corrected while that key is current: past the desk's own time to correct, they wait for a second person.
+        var abha = "91" + Digits(12);
+        var aadhaar = Aadhaar();
+        var path = $"/api/v1/patients/{patient.Id}";
+        var correction = PatientRecordApprovalTests.Edit(await frontOffice.GetAsync<PatientDetail>(path)) with
+        {
+            AbhaNumber = abha,
+            AadhaarNumber = aadhaar,
+            AadhaarConsent = true,
+            ChangeReason = "Numbers as on the cards shown",
+        };
+        ApprovalRequestDto asked;
+        using (var response = await frontOffice.SendRawAsync(HttpMethod.Put, path, correction))
+        {
+            response.StatusCode.ShouldBe(HttpStatusCode.Accepted, await response.Content.ReadAsStringAsync(Ct));
+            asked = await ApiClient.ReadAsync<ApprovalRequestDto>(response, HttpMethod.Put, path);
+        }
+
+        // The key is replaced, everything stored moves, and a day passes. Only the correction still needs the earlier key.
+        await admin.PostAsync<EncryptionKeysStatus>("/api/v1/admin/system/keys/data/rotate");
+        await MoveEverythingAsync();
+        await ExpireStoredAnswersAsync(earlier);
+        CurrentForDays(2);
+        var kept = (await admin.GetAsync<EncryptionKeysStatus>("/api/v1/admin/system/keys")).DataKey.Earlier.Single(k => k.KeyId == earlier);
+        (kept.Values, kept.Documents, kept.Expiring, kept.Waiting, kept.CanRetire).ShouldBe((0, 0, 0, 1, false));
+        await RefusedAsync(admin, earlier, "keys.in_use", "1 change waiting for approval");
+
+        // Approved, the numbers are the patient's, and move to the current key as any other. Then the key is retired...
+        (await server.ApproveRecordChangeAsync(asked.Id)).Status.ShouldBe(ApprovalStatus.Approved);
+        await MoveEverythingAsync();
+        await ExpireStoredAnswersAsync(earlier);
+        CurrentForDays(2);
+        var retired = await admin.PostAsync<EncryptionKeysStatus>($"/api/v1/admin/system/keys/data/{earlier}/retire", new ReauthenticateRequest(server.Password));
+        retired.DataKey.Earlier.ShouldNotContain(k => k.KeyId == earlier);
+
+        // ...and both are still read, and found.
+        await using (var scope = server.Services.CreateAsyncScope())
+        {
+            var protector = scope.ServiceProvider.GetRequiredService<IFieldProtector>();
+            var numbers = await scope.ServiceProvider.GetRequiredService<HospitalDbContext>().Set<Patient>()
+                .Where(p => p.Id == patient.Id).Select(p => new { p.AbhaNumberCipher, p.AadhaarCipher }).SingleAsync(Ct);
+            protector.Unprotect(numbers.AbhaNumberCipher).ShouldBe(abha);
+            protector.Unprotect(numbers.AadhaarCipher).ShouldBe(aadhaar);
+        }
+
+        (await frontOffice.GetAsync<PagedResult<PatientListItem>>($"/api/v1/patients?search={abha}")).Items.ShouldContain(p => p.Id == patient.Id);
+        (await frontOffice.GetAsync<PagedResult<PatientListItem>>($"/api/v1/patients?search={aadhaar}")).Items.ShouldContain(p => p.Id == patient.Id);
+    }
+
+    [Fact]
+    public async Task A_change_that_lapsed_undecided_keeps_no_key()
+    {
+        var (admin, _) = await OwnAdministratorAsync();
+        var earlier = (await admin.PostAsync<EncryptionKeysStatus>("/api/v1/admin/system/keys/data/rotate")).DataKey.KeyId;
+        var requestId = await WaitingChangeAsync();
+        await admin.PostAsync<EncryptionKeysStatus>("/api/v1/admin/system/keys/data/rotate");
+        (await WaitingForAsync(earlier)).ShouldBe(1);
+
+        var lapsed = DateTimeOffset.UtcNow.AddMinutes(-1);
+        await using (var scope = server.Services.CreateAsyncScope())
+        {
+            await scope.ServiceProvider.GetRequiredService<HospitalDbContext>().Set<ApprovalRequest>().IgnoreQueryFilters().Where(r => r.Id == requestId)
+                .ExecuteUpdateAsync(r => r.SetProperty(x => x.ExpiresAt, lapsed), Ct);
+        }
+
+        (await WaitingForAsync(earlier)).ShouldBe(0);
+    }
+
+    [Fact]
     public async Task A_key_id_not_in_the_ring_is_refused_before_it_is_logged()
     {
         // Retiring a key logs its id, which comes from the request's path. Only an id that has matched a key in the ring,
@@ -320,6 +402,53 @@ public sealed class KeyRotationTests(HospitalServer server)
         }
 
         (await mover.CountAsync(Ct)).IsEmpty.ShouldBeTrue();
+    }
+
+    // As if the current key had been current for this long, so an earlier one may be retired.
+    private void CurrentForDays(int days) =>
+        File.SetLastWriteTimeUtc(
+            Path.Combine(FieldKeyRing.DirectoryIn(server.Services.GetRequiredService<DataDirectories>()), FieldKeyRing.CurrentFileName),
+            DateTime.UtcNow.AddDays(-days));
+
+    // Past the desk's time to correct a registration itself, so a change to the patient's identity waits for approval.
+    private async Task RegisteredLongAgoAsync(Guid patientId)
+    {
+        await using var scope = server.Services.CreateAsyncScope();
+        await scope.ServiceProvider.GetRequiredService<HospitalDbContext>().Set<Patient>().Where(p => p.Id == patientId)
+            .ExecuteUpdateAsync(p => p.SetProperty(x => x.CreatedAt, x => x.CreatedAt.AddDays(-2)), Ct);
+    }
+
+    // A change of no particular kind waiting for approval, holding a value encrypted with the current key.
+    private async Task<Guid> WaitingChangeAsync()
+    {
+        await using var scope = server.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<HospitalDbContext>();
+        var payload = ApprovalPayload.Write(new { Value = scope.ServiceProvider.GetRequiredService<IFieldProtector>().Protect("made up for the test") });
+        var request = new ApprovalRequest
+        {
+            FacilityId = Guid.NewGuid(),
+            Kind = "tests.waiting",
+            Title = "A change that waits",
+            Summary = "A change that waits",
+            SubjectType = "Test",
+            SubjectId = Guid.NewGuid(),
+            Payload = payload,
+            PayloadHash = ApprovalPayload.Hash(payload),
+            Reason = "For the test",
+            RequestedBy = Guid.NewGuid(),
+            RequestedByName = "Test",
+            RequestedAt = DateTimeOffset.UtcNow,
+            ExpiresAt = DateTimeOffset.UtcNow + ApprovalRequest.Lifetime,
+        };
+        db.Add(request);
+        await db.SaveChangesAsync(Ct);
+        return request.Id;
+    }
+
+    private async Task<long> WaitingForAsync(string keyId)
+    {
+        await using var scope = server.Services.CreateAsyncScope();
+        return (await scope.ServiceProvider.GetRequiredService<FieldKeyMover>().UsageAsync(Ct)).GetValueOrDefault(keyId)?.Waiting ?? 0;
     }
 
     // Stored answers to repeated requests are kept a day; these, encrypted with the key, are removed as if they had expired.
