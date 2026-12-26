@@ -83,11 +83,18 @@ public sealed class DocumentCopyTests
         failing.Message.ShouldStartWith("1 document(s) are on this server alone");
 
         // The internet is back: the background copy, every 30 seconds and at once after a save that could not copy, copies it.
+        // It is the server's own that does, woken as such a save wakes it: a second one of the test's beside it, which no
+        // hospital has (JobLeadership), could copy the document while the server's own was still failing to, and the late
+        // failure would then be counted on the copied document.
         graph.Offline = false;
-        var job = ActivatorUtilities.CreateInstance<DocumentCopyJob>(hospital.Services);
-        await job.RunOnceAsync(Ct);
-
+        hospital.Services.GetRequiredService<DocumentCopier>().CopyLater();
         var copied = await RowAsync(hospital, file.Id);
+        for (var i = 0; i < 600 && copied.CopiedAt is null; i++)
+        {
+            await Task.Delay(100, Ct);
+            copied = await RowAsync(hospital, file.Id);
+        }
+
         copied.CopiedAt.ShouldNotBeNull();
         (copied.CopyAttempts, copied.CopyError).ShouldBe((0, null));
         graph.Files.Keys.ShouldContain($"HC360/files/{file.StoragePath.Replace('\\', '/')}");
