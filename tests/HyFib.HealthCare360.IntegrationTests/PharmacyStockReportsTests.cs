@@ -373,15 +373,13 @@ public sealed class PharmacyStockReportsTests(HospitalServer server)
         dispatches.Text(delivered, "receivedAt").ShouldNotBeNull();
         dispatches.Total("quantity").ShouldBe(3m + 4m + 6m);
 
-        // The transfer summary by sending and receiving store: what was sent, what arrived and what is still in transit, at cost.
+        // The transfer summary by sending and receiving store: what was sent, what arrived and what is still in transit.
         var summary = await RunAsync(admin, "inter-branch-transfer-summary", scope);
         summary.Rows.Count.ShouldBe(2);
         var roadRow = summary.Rows.Single(r => summary.Text(r, "to")!.StartsWith("Dispatch clinic", StringComparison.Ordinal));
-        (summary.Money(roadRow, "sentQuantity"), summary.Money(roadRow, "receivedQuantity"), summary.Money(roadRow, "transitQuantity"), summary.Money(roadRow, "transitValue"))
-            .ShouldBe((4m, 0m, 4m, 4m * 80m));
+        (summary.Money(roadRow, "sentQuantity"), summary.Money(roadRow, "receivedQuantity"), summary.Money(roadRow, "transitQuantity")).ShouldBe((4m, 0m, 4m));
         var arrivedRow = summary.Rows.Single(r => summary.Text(r, "to")!.StartsWith("Dispatch counter", StringComparison.Ordinal));
-        (summary.Money(arrivedRow, "sentQuantity"), summary.Money(arrivedRow, "receivedQuantity"), summary.Money(arrivedRow, "transitQuantity"), summary.Money(arrivedRow, "sentValue"))
-            .ShouldBe((6m, 6m, 0m, 6m * 80m));
+        (summary.Money(arrivedRow, "sentQuantity"), summary.Money(arrivedRow, "receivedQuantity"), summary.Money(arrivedRow, "transitQuantity")).ShouldBe((6m, 6m, 0m));
         summary.Total("sentQuantity").ShouldBe(10m);
     }
 

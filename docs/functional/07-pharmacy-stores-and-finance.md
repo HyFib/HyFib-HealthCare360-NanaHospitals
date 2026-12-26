@@ -78,7 +78,7 @@ Payout: **Awaiting approval** → **Approved, to pay** → **Paid**. Accrual: **
 **What it shows.**
 - Tiles: **OP prescriptions waiting**, **IP prescriptions** (to issue to the wards), **Partly dispensed**, **Ward indents**, **Refill requests**, **Average wait** (prescription arrival to dispensing, today), **Sales today** (invoices and refunds), **Expiring in 90 days** (value at MRP and batch count).
 - **Takings today by payment mode** (a bar chart, refunds not included).
-- **Expiring soonest**: medicine with its batch under it, expiry, quantity, value at MRP and store for stock expiring within 90 days.
+- **Expiring soonest**: medicine with its batch under it, expiry, quantity, value at MRP and store for the ten batches expiring first within 90 days. **Export** downloads every batch expiring within 90 days in the chosen pharmacy, or in all pharmacies, as Excel, CSV or PDF (those who may download the stock reports: Pharmacist, Hospital administrator, Accountant, MIS analyst).
 
 **What you can do.** Click a tile to open its queue (dispensing queue, IP prescriptions, ward indents, refund requests, invoices). **Counter sale** and **Dispensing queue** buttons at the top. When the user works in more than one pharmacy, a **Pharmacy** picker narrows the figures (default: all pharmacies).
 
@@ -327,7 +327,7 @@ Ask for the Aadhaar number only if the person agrees, and never turn anyone away
 
 **Purpose.** Move stock between stores, keeping batch, expiry and MRP. Goods stay in transit until the receiving store confirms.
 
-**What it shows.** Transfer number, from → to, sent, received, lines, value, status (**In transit**, **Received**, **Cancelled**). Filters: number, store, status. Opening a transfer shows items with batch, expiry, quantity, received quantity, MRP and cost.
+**What it shows.** Transfer number, from → to, sent, received, lines, status (**In transit**, **Received**, **Cancelled**). Filters: number, store, status. Opening a transfer shows items with batch, expiry, quantity and received quantity. No amount (value, cost or MRP) is shown on a transfer, on the **Send stock** form or on the printed note. Whoever approves a shortfall still sees what it is worth, and the stock ledger and the valuation still carry the values. The two transfer reports (Inter-branch transfer summary, Branch dispatch status) give quantities only.
 
 **What you can do.**
 - **Send stock** — choose from and to stores, add items, quantity (batches chosen earliest expiry first, or picked), remarks.
@@ -364,7 +364,7 @@ Ask for the Aadhaar number only if the person agrees, and never turn anyone away
 
 **What it shows.** Five tabs. **Near expiry** (expiring within a chosen number of days) and **Expired**: item, batch, store, expiry, quantity, value at cost and MRP. **Valuation**: stock at cost and MRP, by item and store, with a filter. **Reorder**: available, on order, reorder at, suggested quantity and last cost, with the estimated purchase value. **ABC / VED / FSN**: consumption value by class A/B/C, fast/slow/non-moving, and ABC-VED control categories, for a chosen period (blank = last 12 months).
 
-**What you can do.** On **Expired**, **Write off this store's expired stock** raises one adjustment (stock changes only after another person approves). On **Reorder**, **Create purchase requisition** puts every suggested item (up to 300) on one requisition for the chosen store, in purchase units; the approver can still reject it.
+**What you can do.** On **Near expiry**, **Export** downloads the list for the chosen store and days as Excel, CSV or PDF (those who may download the stock reports: Pharmacist, Hospital administrator, Accountant, MIS analyst). On **Expired**, **Write off this store's expired stock** raises one adjustment (stock changes only after another person approves). On **Reorder**, **Create purchase requisition** puts every suggested item (up to 300) on one requisition for the chosen store, in purchase units; the approver can still reject it.
 
 ### 18. Item master
 **Where:** Pharmacy & stores › Stores and inventory › Item master · **Route:** `/inventory/items` · **Used by:** Store keeper, Purchase officer edit (`inventory.items.manage`); other stock and purchase roles can view

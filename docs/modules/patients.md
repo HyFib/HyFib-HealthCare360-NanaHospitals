@@ -300,4 +300,19 @@ number is on the patient's record alone (`Patient.AadhaarCipher`, `AadhaarLast4`
 - The UHID stays in the visitor passes and in the privacy-request register, as patient search and the visit list show it:
   the masking of a restricted patient hides the name, not the UHID (the breach list keeps the masked phone and the has-email flag, as patient search does).
 
+## Management and repair visits
+
+People who come to meet the management, and people who come for repair work, are kept in the visitor register
+(`VisitorPass`, table `patients.visitor_passes`), told apart by `kind` (`Patient`, `Management`, `Repair`; every pass issued
+before is `Patient`). They take their number from the same series as the visitor passes and name no patient.
+
+| Method | Path | Permission | Request → response |
+|---|---|---|---|
+| POST | `/api/v1/front-office/hospital-visits` | `frontoffice.visitors` | `RecordHospitalVisitRequest` (kind, visitorName, organisation, phone, personToMeet, purpose, location, idProofType, idProofNumber, validHours 1 to 168) → 201 id, passNumber, validUntil. A management visit needs `personToMeet` and `purpose`; a repair needs `purpose` (what needs repair) and `location`. Only the last four characters of the ID number are kept |
+| POST | `/api/v1/front-office/hospital-visits/{id}/repair-done` | `frontoffice.visitors` | `FinishRepairRequest` (workDone, finished) → 204, and checks the person out, also after the pass ran out; 422 `visitor.not_repair`, `visitor.closed` |
+| GET | `/api/v1/front-office/visitor-passes?activeOnly&kind&from&to&search&page` | `frontoffice.visitors` | → paged `VisitorPassDto`, latest first. `from` and `to` are hospital dates of when the person came in. The active list keeps a repair whose pass ran out until its work is recorded |
+
+Checking a repair out like a visitor (`/visitor-passes/{id}/checkout`) is refused with 422 `visitor.work_needed`; revoking it
+is allowed, for a pass issued by mistake.
+
 See also [privacy.md](privacy.md) and the restricted records in [SECURITY.md](../security/SECURITY.md).

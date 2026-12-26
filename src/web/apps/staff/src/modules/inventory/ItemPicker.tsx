@@ -251,6 +251,7 @@ export function ItemOption({
   mrp,
   nearestExpiry,
   showStock,
+  showMrp = true,
 }: {
   name: string;
   code: string;
@@ -264,6 +265,7 @@ export function ItemOption({
   mrp: number | null;
   nearestExpiry: string | null;
   showStock: boolean;
+  showMrp?: boolean;
 }) {
   const styles = useStyles();
   return (
@@ -281,8 +283,12 @@ export function ItemOption({
             {available === null ? '—' : available <= 0 ? 'Out of stock' : formatQty(available, unit)}
           </Text>
           <Caption1 className={styles.muted}>
-            {mrp !== null ? `MRP ${formatInr(mrp)}` : ''}
-            {nearestExpiry ? ` · exp ${formatExpiry(nearestExpiry)}` : ''}
+            {[
+              showMrp && mrp !== null ? `MRP ${formatInr(mrp)}` : null,
+              nearestExpiry ? `exp ${formatExpiry(nearestExpiry)}` : null,
+            ]
+              .filter(Boolean)
+              .join(' · ')}
           </Caption1>
         </div>
       )}
@@ -301,6 +307,7 @@ export function ItemPicker({
   autoFocus,
   disabled,
   showStock = true,
+  showMrp = true,
 }: {
   storeId?: string | null;
   type?: ItemType;
@@ -311,6 +318,8 @@ export function ItemPicker({
   autoFocus?: boolean;
   disabled?: boolean;
   showStock?: boolean;
+  /** Off where no amount is shown, as on a stock transfer. */
+  showMrp?: boolean;
 }) {
   return (
     <SearchPicker<ItemLookup>
@@ -341,6 +350,7 @@ export function ItemPicker({
           mrp={item.mrp}
           nearestExpiry={item.nearestExpiry}
           showStock={showStock && Boolean(storeId)}
+          showMrp={showMrp}
         />
       )}
     />

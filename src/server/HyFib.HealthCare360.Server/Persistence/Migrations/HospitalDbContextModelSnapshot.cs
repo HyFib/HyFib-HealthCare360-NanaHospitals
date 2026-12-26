@@ -32942,10 +32942,21 @@ namespace HyFib.HealthCare360.Server.Persistence.Migrations
                         .HasColumnType("boolean")
                         .HasColumnName("is_deleted");
 
+                    b.Property<string>("Kind")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("kind");
+
                     b.Property<string>("Location")
                         .HasMaxLength(128)
                         .HasColumnType("character varying(128)")
                         .HasColumnName("location");
+
+                    b.Property<string>("Organisation")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("organisation");
 
                     b.Property<string>("PassNumber")
                         .IsRequired()
@@ -32956,6 +32967,11 @@ namespace HyFib.HealthCare360.Server.Persistence.Migrations
                     b.Property<Guid?>("PatientId")
                         .HasColumnType("uuid")
                         .HasColumnName("patient_id");
+
+                    b.Property<string>("PersonToMeet")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("person_to_meet");
 
                     b.Property<string>("Phone")
                         .HasMaxLength(20)
@@ -33009,6 +33025,15 @@ namespace HyFib.HealthCare360.Server.Persistence.Migrations
                         .HasMaxLength(200)
                         .HasColumnType("character varying(200)")
                         .HasColumnName("visitor_name");
+
+                    b.Property<string>("WorkDone")
+                        .HasMaxLength(1000)
+                        .HasColumnType("character varying(1000)")
+                        .HasColumnName("work_done");
+
+                    b.Property<bool?>("WorkFinished")
+                        .HasColumnType("boolean")
+                        .HasColumnName("work_finished");
 
                     b.HasKey("Id")
                         .HasName("pk_visitor_passes");

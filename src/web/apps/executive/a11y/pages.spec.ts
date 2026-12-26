@@ -8,7 +8,7 @@ import {
 } from '@hc360/ui/testing/browser';
 import { createFakeFetch, problem, type FakeAnswers } from '@hc360/ui/testing/fake-api';
 import { expect, test, type Page } from '@playwright/test';
-import { EVERY_CARD, FACILITIES, signedIn } from '../src/test/fixtures';
+import { ANSWERS, EVERY_CARD, MONTHLY_ONLY, signedIn } from '../src/test/fixtures';
 
 // The executive dashboard, built and in Chromium, with canned data (SRS UX-10): axe-core with every WCAG 2.2 A/AA rule,
 // colour contrast and 24 px targets included, and a walk with Tab that wants focus visible at every stop. On a phone,
@@ -32,6 +32,24 @@ const askForCode = async (page: Page) => {
   await page.getByLabel('Password').fill('correct horse');
   await page.getByRole('button', { name: 'Continue' }).click();
   await expect(page.getByRole('heading', { name: 'Enter your code' })).toBeVisible();
+};
+
+const FIGURES: Screen = {
+  name: 'the dashboard, every kind of card, with the figures of each day open',
+  signedIn: true,
+  open: async (page) => {
+    await expect(page.getByRole('button', { name: /^OP visits\s*2,480/ })).toBeVisible();
+    await expect(page.getByRole('combobox', { name: 'Facility' })).toBeVisible();
+    await page.getByText('Show the figures for each day').click();
+    await expect(page.getByRole('table')).toBeVisible();
+  },
+};
+
+const openReport = async (page: Page, name: string) => {
+  await page.getByRole('tab', { name: 'Reports' }).click();
+  await page.getByRole('button', { name: new RegExp(`^${name}`) }).click();
+  await expect(page.getByRole('heading', { name })).toBeFocused();
+  await expect(page.getByRole('table', { name })).toBeVisible();
 };
 
 const SCREENS: Screen[] = [
@@ -63,14 +81,36 @@ const SCREENS: Screen[] = [
       await expect(page.getByRole('button', { name: 'Open again' })).toBeFocused();
     },
   },
+  FIGURES,
   {
-    name: 'the dashboard, every kind of card, with the figures of each day open',
+    name: 'the list of reports',
     signedIn: true,
     open: async (page) => {
-      await expect(page.getByRole('button', { name: /^OP visits\s*2,480/ })).toBeVisible();
-      await expect(page.getByRole('combobox', { name: 'Facility' })).toBeVisible();
-      await page.getByText('Show the figures for each day').click();
-      await expect(page.getByRole('table')).toBeVisible();
+      await page.getByRole('tab', { name: 'Reports' }).click();
+      await expect(page.getByRole('button', { name: /^OP census/ })).toBeVisible();
+    },
+  },
+  {
+    name: 'a report with bars, filters and rows to open',
+    signedIn: true,
+    open: (page) => openReport(page, 'OP census'),
+  },
+  {
+    name: 'a report by day, for dates chosen',
+    signedIn: true,
+    open: async (page) => {
+      await openReport(page, 'Daily revenue');
+      await page.getByRole('combobox', { name: 'Period' }).selectOption('Custom dates');
+      await expect(page.getByLabel('From')).toBeVisible();
+    },
+  },
+  {
+    name: 'the monthly report, given alone',
+    signedIn: true,
+    answers: { 'GET /api/v1/executive/access': MONTHLY_ONLY },
+    open: async (page) => {
+      await expect(page.getByRole('heading', { name: 'In-patients (IPD)' })).toBeVisible();
+      await expect(page.getByRole('tab')).toHaveCount(0);
     },
   },
 ];
@@ -81,7 +121,7 @@ async function open(page: Page, theme: BrowserTheme, screen: Screen) {
     'POST /api/v1/auth/refresh': screen.signedIn ? signedIn() : problem(401, 'Sign in again'),
     'POST /api/v1/auth/login': { mfaRequired: true, challengeId: 'challenge-1' },
     'POST /api/v1/auth/mfa': problem(400, 'The code is incorrect.'),
-    'GET /api/v1/executive/facilities': FACILITIES,
+    ...ANSWERS,
     'GET /api/v1/executive/kpis': EVERY_CARD,
     ...screen.answers,
   };
@@ -90,6 +130,8 @@ async function open(page: Page, theme: BrowserTheme, screen: Screen) {
   await serveFakeApi(page, server.fetch);
   await page.goto('/executive/');
   await screen.open(page);
+  // Off what was pressed last: the line Fluent draws under a tab the pointer is on is one axe cannot judge the text over.
+  await page.mouse.move(0, 0);
   await page.waitForLoadState('networkidle');
   return { ...server, answers };
 }
@@ -164,7 +206,7 @@ for (const theme of BROWSER_THEMES) {
 
 test('on a phone, choosing a figure brings its daily trend into view', async ({ page }) => {
   await page.setViewportSize(PHONE);
-  await open(page, 'light', SCREENS.at(-1)!);
+  await open(page, 'light', FIGURES);
   await page.evaluate(() => window.scrollTo(0, 0));
   const chart = page.getByRole('img', { name: /by day/ });
   await expect(chart).not.toBeInViewport();
@@ -174,7 +216,7 @@ test('on a phone, choosing a figure brings its daily trend into view', async ({ 
 
 test('once the sign-in in front of the address has run out, the page can be opened again', async ({ page }) => {
   await page.setViewportSize(PHONE);
-  const server = await open(page, 'light', SCREENS.at(-1)!);
+  const server = await open(page, 'light', FIGURES);
   // Sent on to a sign-in page on another site, as Cloudflare Access does with a request it does not know for a page's own.
   server.answers['GET /api/v1/executive/kpis'] = new Response(null, {
     status: 302,

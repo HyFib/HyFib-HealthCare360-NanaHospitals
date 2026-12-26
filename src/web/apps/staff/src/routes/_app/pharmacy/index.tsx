@@ -21,6 +21,7 @@ import { EChart, type ChartOption } from '@/lib/EChart';
 import { usePermission } from '@/lib/permissions';
 import { sumNumbers } from '@/modules/inventory/decimal';
 import { expiryLabel, formatQty } from '@/modules/inventory/format';
+import { NearExpiryExport } from '@/modules/inventory/NearExpiryExport';
 import { StorePicker } from '@/modules/inventory/StorePicker';
 import { ExpiryText } from '@/modules/inventory/StockBits';
 import { useWorkingStore } from '@/modules/inventory/stores';
@@ -168,6 +169,14 @@ function PharmacyDashboardPage() {
             <Section
               title="Expiring soonest"
               description="Pharmacy stock expiring in the next 90 days. The counter sells these only when nothing longer-dated is left. Send them to a ward that will use them in time, or return them to the vendor."
+              actions={
+                <NearExpiryExport
+                  storeId={storeId}
+                  days={90}
+                  pharmaciesOnly
+                  disabled={!d || d.nearExpiryBatches === 0}
+                />
+              }
               flush
             >
               <DataTable
