@@ -397,7 +397,9 @@ public sealed class CampVisitorTests(HospitalServer server)
         var pharmacist = await server.SignInAsync(Users.Pharmacist);
         var admin = await server.SignInAsync(Users.HospitalAdmin);
         var camp = await CampAsync(pharmacist);
-        const string number = "999941057058";
+
+        // Of its own: another test expects to find nobody by its number once it is taken off.
+        const string number = "222233334444";
         await admin.PostAsync<CampVisitorSaved>(Path(camp), Person("Rani V.", 52, "98000 32001") with { AadhaarNumber = number, AadhaarConsent = true });
         var filled = Fill(await FormatAsync(admin, camp),
             Row("Good G.", 30, "98000 32010"),
@@ -456,13 +458,19 @@ public sealed class CampVisitorTests(HospitalServer server)
         var pharmacist = await server.SignInAsync(Users.Pharmacist);
         var admin = await server.SignInAsync(Users.HospitalAdmin);
         var camp = await CampAsync(pharmacist);
-        const string aadhaar = "234567890124";
+        const string aadhaar = "333344445555";
         await UploadAsync(admin, camp, Fill(await FormatAsync(admin, camp),
             Row("Ponni Lead", 45, "98000 71001", alternate: "98000 71002", aadhaar: aadhaar, agreed: "Yes", pressure: "192/124"),
             Row("Refused Lead", 50, "98000 71003", "No"),
-            Row("Phoneless Lead", 70, "None")));
+            Row("Phoneless Lead", 70, "None"),
+            Row("Shared Phone", 41, "98000 71005"),
+            Row("Shared Mobile", 19, "98000 71005")));
 
-        (await AddAsync()).ShouldBe(new CampLeadsAdded(Added: 1, AlreadyInCrm: 0, NotAgreed: 1, WithoutPhone: 1));
+        // One of a family already enquired; another of the same first name on the same phone is somebody else.
+        await admin.PostAsync<LeadCreated>("/api/v1/crm/leads", new SaveLeadRequest(
+            "Shared P.", "98000 71005", null, null, 41, null, LeadSource.WalkIn, null, null, null, null, null, null, null, null, false, null));
+
+        (await AddAsync()).ShouldBe(new CampLeadsAdded(Added: 2, AlreadyInCrm: 1, NotAgreed: 1, WithoutPhone: 1));
 
         // The front office, which works the leads, sees where the person is from, and nothing measured at the camp.
         var frontOffice = await server.SignInAsync(Users.FrontOffice);
@@ -473,13 +481,13 @@ public sealed class CampVisitorTests(HospitalServer server)
         opened.SourceDetail!.ShouldStartWith("Free medical camp, Andipatti panchayat hall, ");
         var text = JsonSerializer.Serialize(opened);
         text.ShouldNotContain("192");
-        text.ShouldNotContain("0124");
+        text.ShouldNotContain("5555");
         (await frontOffice.GetAsync<PagedResult<LeadListItem>>("/api/v1/crm/leads?search=Refused%20Lead")).Items.ShouldBeEmpty();
 
         // Again after another person: only that one, also when the first lead was given up since.
         await frontOffice.PostAsync($"/api/v1/crm/leads/{lead.Id}/status", new ChangeLeadStatusRequest(LeadStatus.Lost, "Lives too far away"));
         await admin.PostAsync<CampVisitorSaved>(Path(camp), Person("Later Lead", 33, "98000 71004") with { MayContact = true });
-        (await AddAsync()).ShouldBe(new CampLeadsAdded(Added: 1, AlreadyInCrm: 1, NotAgreed: 1, WithoutPhone: 1));
+        (await AddAsync()).ShouldBe(new CampLeadsAdded(Added: 1, AlreadyInCrm: 3, NotAgreed: 1, WithoutPhone: 1));
         (await AddAsync()).Added.ShouldBe(0);
 
         Task<CampLeadsAdded> AddAsync() => admin.PostAsync<CampLeadsAdded>($"/api/v1/crm/leads/from-camp/{camp}");
