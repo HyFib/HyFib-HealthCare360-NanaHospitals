@@ -26,6 +26,9 @@ export const REPORT_PAGE_SIZES: readonly number[] = [25, 50, 100, 200];
 const useStyles = makeStyles({
   wrapper: { overflow: 'auto', width: '100%', maxHeight: '70vh' },
   compactWrapper: { overflow: 'auto', width: '100%' },
+  // Fluent shares the width out evenly whatever the columns hold, so on a phone, or with many columns, a heading ran over
+  // the next one. Each column is as wide as its figures need instead, and the wrapper scrolls when they do not all fit.
+  table: { tableLayout: 'auto' },
   headerCell: {
     position: 'sticky',
     top: 0,
@@ -93,6 +96,7 @@ export function ReportTable({ result, onSort, onPage, onPageSize, onDrill, compa
           aria-label={result.title}
           size={compact ? 'extra-small' : 'small'}
           sortable={Boolean(onSort)}
+          className={compact ? undefined : styles.table}
           {...navigation}
         >
           <TableHeader>
