@@ -11,6 +11,7 @@ namespace HyFib.HealthCare360.Modules.Pharmacy.Features.Camps;
 /// Optional: nobody is turned away for not giving one. Kept encrypted, and shown by its last four digits. Left out of a
 /// correction, what is on record stays.
 /// </param>
+/// <param name="MayContact">The person agreed that the hospital may call them, so the CRM may have their name, age and phone numbers.</param>
 /// <param name="RemoveAadhaar">A correction takes the Aadhaar number off the record.</param>
 /// <param name="ConfirmedNotRepeated">
 /// Someone of the same name and phone number, or the same Aadhaar number, is already recorded at the camp, and this is another person.
@@ -37,12 +38,13 @@ public sealed record SaveCampVisitorRequest(
     string? AadhaarNumber = null,
     bool RemoveAadhaar = false,
     bool ConfirmedNotRepeated = false,
+    bool MayContact = false,
     uint? Version = null,
     bool AadhaarConsent = false)
 {
     internal CampVisitorDetails ToDetails() => new(
         Name, AgeYears ?? 0, AgeMonths, NoPhone ? null : SharedKernel.Phone.Normalize(Phone), SharedKernel.Phone.Normalize(AlternatePhone), Temperature,
-        TemperatureUnit, Pulse, RespiratoryRate, SystolicBp, DiastolicBp, SpO2, HeightCm, WeightKg, BloodGlucose, GlucoseTiming);
+        TemperatureUnit, Pulse, RespiratoryRate, SystolicBp, DiastolicBp, SpO2, HeightCm, WeightKg, BloodGlucose, GlucoseTiming, MayContact);
 
     /// <summary>The Aadhaar number's 12 digits; null when none was given.</summary>
     internal string? AadhaarDigits() => string.IsNullOrWhiteSpace(AadhaarNumber) ? null : SharedKernel.AadhaarNumber.Normalize(AadhaarNumber);
@@ -103,6 +105,7 @@ public sealed record CampVisitorListItem(
     decimal? BloodGlucose,
     GlucoseTiming GlucoseTiming,
     IReadOnlyList<VitalFlag> Flags,
+    bool MayContact,
     DateTimeOffset RecordedAt,
     string? RecordedBy,
     DateOnly KeepUntil,
@@ -136,6 +139,7 @@ public sealed record CampVisitorDetail(
     decimal? BloodGlucose,
     GlucoseTiming GlucoseTiming,
     IReadOnlyList<VitalFlag> Flags,
+    bool MayContact,
     bool IsEnteredInError,
     string? EnteredInErrorReason,
     DateOnly KeepUntil,
@@ -147,6 +151,33 @@ public sealed record CampVisitorDetail(
 /// </summary>
 /// <param name="Version">To correct a slip in what was just saved.</param>
 public sealed record CampVisitorSaved(Guid Id, int SerialNumber, IReadOnlyList<VitalFlag> Flags, uint Version);
+
+/// <summary>What an uploaded file holds for a camp, and what was or would be saved. A file with a row to correct saves nobody.</summary>
+/// <param name="Checked">Nothing was saved: the file was only read.</param>
+/// <param name="People">The rows filled in.</param>
+/// <param name="Added">The people added, or who would be once nothing needs correcting.</param>
+/// <param name="MayContact">Of those, the ones who agreed to be called.</param>
+/// <param name="AlreadyRecorded">Rows for people the camp has already, left as they are.</param>
+/// <param name="Critical">People added with a vital sign that calls for a doctor at once.</param>
+public sealed record CampFileResult(
+    bool Checked,
+    int People,
+    int Added,
+    int MayContact,
+    IReadOnlyList<CampFilePerson> AlreadyRecorded,
+    IReadOnlyList<CampFileProblem> Problems,
+    IReadOnlyList<CampFileCritical> Critical);
+
+/// <param name="Row">The row as Excel numbers it.</param>
+/// <param name="SerialNumber">The person's number at the camp.</param>
+public sealed record CampFilePerson(int Row, string Name, int SerialNumber);
+
+/// <summary>A cell to correct before the file can be saved.</summary>
+/// <param name="Column">The column's heading.</param>
+public sealed record CampFileProblem(int Row, string Column, string Message);
+
+/// <param name="SerialNumber">The person's number at the camp; null while the file is only checked.</param>
+public sealed record CampFileCritical(int Row, string Name, int? SerialNumber, IReadOnlyList<string> Messages);
 
 public sealed class SaveCampVisitorRequestValidator : AbstractValidator<SaveCampVisitorRequest>
 {
@@ -162,6 +193,7 @@ public sealed class SaveCampVisitorRequestValidator : AbstractValidator<SaveCamp
             .When(x => !x.NoPhone).WithMessage("Enter a different number from the phone number, or leave it blank.");
         RuleFor(x => x.AadhaarNumber).Must(n => SharedKernel.AadhaarNumber.IsAadhaar(SharedKernel.AadhaarNumber.Normalize(n)))
             .When(x => !string.IsNullOrWhiteSpace(x.AadhaarNumber)).WithMessage("Enter a valid 12-digit Aadhaar number, or leave it blank.");
+        RuleFor(x => x.AadhaarConsent).Equal(true).When(x => !x.RemoveAadhaar && !string.IsNullOrWhiteSpace(x.AadhaarNumber)).WithMessage(AadhaarCustody.ConsentMessage);
         RuleFor(x => x.TemperatureUnit).IsInEnum();
         RuleFor(x => x.GlucoseTiming).IsInEnum();
 

@@ -70,15 +70,15 @@ public sealed class PharmacyModelTests
     }
 
     [Fact]
-    public void Nurses_can_only_raise_ward_indents_count_narcotics_report_reactions_and_record_camp_visitors_by_default()
+    public void Nurses_can_only_raise_ward_indents_count_narcotics_and_report_reactions_by_default()
     {
         var permissions = new PharmacyModule().Permissions.ToList();
 
         permissions.Count.ShouldBe(17);
         permissions.Select(p => p.Name).Distinct().Count().ShouldBe(17);
         permissions.Where(p => p.DefaultRoles!.Contains("Nurse")).Select(p => p.Name)
-            .ShouldBe([PharmacyPermissions.IpIndent, PharmacyPermissions.NdpsCount, PharmacyPermissions.AdrReport, PharmacyPermissions.CampRecordsEnter]);
-        permissions.Where(p => p.Name is not (PharmacyPermissions.GstConfigure or PharmacyPermissions.CampRecordsManage
+            .ShouldBe([PharmacyPermissions.IpIndent, PharmacyPermissions.NdpsCount, PharmacyPermissions.AdrReport]);
+        permissions.Where(p => p.Name is not (PharmacyPermissions.GstConfigure or PharmacyPermissions.CampRecordsManage or PharmacyPermissions.CampRecordsEnter
                 or PharmacyPermissions.IpReturnRefundApprove))
             .ShouldAllBe(p => p.DefaultRoles!.Contains("Pharmacist"));
 
@@ -88,9 +88,8 @@ public sealed class PharmacyModelTests
         // The cash a pharmacist hands back for returned IP medicine is approved by the administrator alone, never at the counter.
         permissions.Single(p => p.Name == PharmacyPermissions.IpReturnRefundApprove).DefaultRoles.ShouldBe(["HospitalAdmin"]);
 
-        // Who came to a camp is entered by any staff member, never by a patient, and seen by the administration alone.
-        permissions.Single(p => p.Name == PharmacyPermissions.CampRecordsEnter).DefaultRoles.ShouldBe(PlatformPermissions.AllStaff);
-        PlatformPermissions.AllStaff.ShouldNotContain("Patient");
+        // Who came to a camp is entered and seen by the administration alone.
+        permissions.Single(p => p.Name == PharmacyPermissions.CampRecordsEnter).DefaultRoles.ShouldBe(["HospitalAdmin"]);
         permissions.Single(p => p.Name == PharmacyPermissions.CampRecordsManage).DefaultRoles.ShouldBe(["HospitalAdmin"]);
 
         // The shift count is made by those who hold the narcotics, and reactions are reported by those who see them, not by the administration.
