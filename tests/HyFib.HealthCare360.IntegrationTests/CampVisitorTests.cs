@@ -95,7 +95,7 @@ public sealed class CampVisitorTests(HospitalServer server)
         var admin = await server.SignInAsync(Users.HospitalAdmin);
         var (one, other) = (await CampAsync(pharmacist), await CampAsync(pharmacist, server.Today.AddDays(-3)));
         var first = await admin.PostAsync<CampVisitorSaved>(Path(one), Person("Ponni K.", 45, "98000 31001") with { AlternatePhone = "98000 31002" });
-        var again = await admin.PostAsync<CampVisitorSaved>(Path(other), Person("Ponni Kannan", 45, "98000 31002") with { AadhaarNumber = "2345 6789 0124" });
+        var again = await admin.PostAsync<CampVisitorSaved>(Path(other), Person("Ponni Kannan", 45, "98000 31002") with { AadhaarNumber = "2345 6789 0124", AadhaarConsent = true });
 
         (await FindAsync("9800031001")).ShouldBe([first.Id]);
         (await FindAsync("98000 31002")).ShouldBe([first.Id, again.Id], ignoreOrder: true);
@@ -107,24 +107,26 @@ public sealed class CampVisitorTests(HospitalServer server)
     }
 
     [Fact]
-    public async Task An_Aadhaar_number_is_kept_as_its_last_four_digits_and_stays_out_of_the_audit_trail()
+    public async Task An_Aadhaar_number_is_kept_encrypted_shows_its_last_four_digits_and_stays_out_of_the_audit_trail()
     {
         const string number = "999941057058";
         var pharmacist = await server.SignInAsync(Users.Pharmacist);
         var admin = await server.SignInAsync(Users.HospitalAdmin);
         var camp = await CampAsync(pharmacist);
-        var person = await admin.PostAsync<CampVisitorSaved>(Path(camp), Person("Rani V.", 52, "98000 32001") with { AadhaarNumber = "9999 4105 7058" });
+        var person = await admin.PostAsync<CampVisitorSaved>(Path(camp), Person("Rani V.", 52, "98000 32001") with { AadhaarNumber = "9999 4105 7058", AadhaarConsent = true });
 
         (await admin.GetAsync<CampVisitorDetail>($"{Visitors}/{person.Id}")).AadhaarLast4.ShouldBe("7058");
         await using (var scope = server.Services.CreateAsyncScope())
         {
             var db = scope.ServiceProvider.GetRequiredService<HospitalDbContext>();
 
-            // The whole row as text, so no column can hold it unseen.
+            // The whole row as text, so no column can hold it in the clear.
             var row = await db.Database.SqlQuery<string>($"SELECT row_to_json(v)::text AS \"Value\" FROM pharmacy.camp_visitors v WHERE id = {person.Id}").SingleAsync(Ct);
             row.ShouldNotContain(number);
             row.ShouldContain("7058");
             var visitor = await db.Set<CampVisitor>().AsNoTracking().SingleAsync(v => v.Id == person.Id, Ct);
+            visitor.AadhaarConsentBy.ShouldBe((await admin.GetAsync<AuthUser>("/api/v1/auth/me")).Id, "who ticked that the person agreed");
+            visitor.AadhaarConsentAt.ShouldNotBeNull();
             var id = person.Id.ToString();
             var trail = await db.Set<AuditEvent>().AsNoTracking().Where(a => a.EntityId == id || a.EntityId == camp.ToString()).ToListAsync(Ct);
             trail.ShouldNotBeEmpty();
@@ -134,8 +136,25 @@ public sealed class CampVisitorTests(HospitalServer server)
             written.ShouldNotContain(visitor.AadhaarIndex!);
         }
 
+        // The administration opens it in full, saying why; the opening is on record, the number is not.
+        var full = await admin.PostAsync<OpenedAadhaar>($"{Visitors}/{person.Id}/aadhaar/open", new OpenAadhaarRequest("Tracing the person for a legal notice"));
+        full.Number.ShouldBe("9999 4105 7058");
+        using (var refusedOpening = await pharmacist.SendRawAsync(HttpMethod.Post, $"{Visitors}/{person.Id}/aadhaar/open", new OpenAadhaarRequest("Tracing the person for a legal notice")))
+        {
+            refusedOpening.StatusCode.ShouldBe(HttpStatusCode.Forbidden);
+        }
+
+        await using (var scope = server.Services.CreateAsyncScope())
+        {
+            var id = person.Id.ToString();
+            var opening = await scope.ServiceProvider.GetRequiredService<HospitalDbContext>().Set<AuditEvent>().AsNoTracking()
+                .SingleAsync(a => a.Action == AadhaarOpening.Action && a.EntityId == id, Ct);
+            opening.Category.ShouldBe(AuditCategories.PhiAccess);
+            JsonSerializer.Serialize(opening).ShouldNotContain(number);
+        }
+
         // The same number again at the camp is asked about, whatever the name; the answer does not repeat it.
-        var repeated = await RefusedAsync(admin, Path(camp), Person("R. Velu", 52, "98000 32002") with { AadhaarNumber = number }, HttpStatusCode.Conflict);
+        var repeated = await RefusedAsync(admin, Path(camp), Person("R. Velu", 52, "98000 32002") with { AadhaarNumber = number, AadhaarConsent = true }, HttpStatusCode.Conflict);
         repeated.GetProperty("code").GetString().ShouldBe("camp_visitor.repeated");
         repeated.ToString().ShouldNotContain("7058");
 

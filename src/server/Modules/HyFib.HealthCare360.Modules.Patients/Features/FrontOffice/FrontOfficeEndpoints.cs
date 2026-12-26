@@ -20,11 +20,26 @@ public sealed record VisitorPassDto(
     Guid Id, string PassNumber, Guid? PatientId, string? PatientName, string? PatientUhid, string VisitorName, string? Phone, string? Relation,
     string? IdProofType, string? IdProofLast4, string? Purpose, string? Location, bool IsAttendant, DateTimeOffset ValidFrom,
     DateTimeOffset ValidUntil, VisitorPassStatus Status, DateTimeOffset? CheckedOutAt, VisitorKind Kind, string? Organisation,
-    string? PersonToMeet, string? WorkDone, bool? WorkFinished, string? IssuedBy);
+    string? PersonToMeet, string? WorkDone, bool? WorkFinished, string? IssuedBy, bool AadhaarInFull = false);
 
+/// <param name="IdProofNumber">
+/// The number on the ID shown. Its last four characters are kept; an attendant's Aadhaar number (<paramref name="IdProofType"/>
+/// "Aadhaar") is kept in full, encrypted.
+/// </param>
+/// <param name="AadhaarConsent">
+/// The desk ticked that the attendant agreed to give the Aadhaar number.
+/// </param>
 public sealed record IssueVisitorPassRequest(
     Guid? PatientId, string VisitorName, string? Phone, string? Relation, string? IdProofType, string? IdProofNumber, string? Purpose,
-    string? Location, bool IsAttendant, int ValidHours);
+    string? Location, bool IsAttendant, int ValidHours, bool AadhaarConsent = false)
+{
+    /// <summary>The ID type the desk's list has for Aadhaar.</summary>
+    public const string AadhaarIdType = "Aadhaar";
+
+    /// <summary>An attendant's Aadhaar number was typed: the one ID number a pass keeps in full.</summary>
+    internal bool KeepsAadhaar =>
+        IsAttendant && !string.IsNullOrWhiteSpace(IdProofNumber) && string.Equals(IdProofType?.Trim(), AadhaarIdType, StringComparison.OrdinalIgnoreCase);
+}
 
 /// <summary>
 /// A consent and its history: who recorded it, and, once withdrawn, when, by whom and why. A record-sharing consent that
@@ -118,6 +133,11 @@ public sealed class IssueVisitorPassRequestValidator : AbstractValidator<IssueVi
         RuleFor(x => x.Purpose).MaximumLength(200);
         RuleFor(x => x.Location).MaximumLength(128);
         RuleFor(x => x.ValidHours).InclusiveBetween(1, 24 * 7);
+        When(x => x.KeepsAadhaar, () =>
+        {
+            RuleFor(x => x.IdProofNumber).AadhaarOrNothing();
+            RuleFor(x => x.AadhaarConsent).Equal(true).WithMessage(AadhaarCustody.ConsentMessage);
+        });
     }
 }
 
@@ -193,6 +213,8 @@ internal static partial class FrontOfficeEndpoints
 
         office.MapGet("/visitor-passes", ListVisitorPasses).RequirePermission(PatientsPermissions.Visitors);
         office.MapPost("/visitor-passes", IssueVisitorPass).RequirePermission(PatientsPermissions.Visitors).WithValidation<IssueVisitorPassRequest>();
+        office.MapPost("/visitor-passes/{id:guid}/aadhaar/open", OpenPassAadhaar).RequirePermission(PlatformPermissions.AadhaarOpen)
+            .WithValidation<OpenAadhaarRequest>().WithoutStoredResponse();
         office.MapPost("/visitor-passes/{id:guid}/checkout", (Guid id, HospitalDbContext db, TimeProvider t, CancellationToken ct) => CloseVisitorPass(id, VisitorPassStatus.CheckedOut, db, t, ct))
             .RequirePermission(PatientsPermissions.Visitors);
         office.MapPost("/visitor-passes/{id:guid}/revoke", (Guid id, HospitalDbContext db, TimeProvider t, CancellationToken ct) => CloseVisitorPass(id, VisitorPassStatus.Revoked, db, t, ct))
@@ -325,7 +347,7 @@ internal static partial class FrontOfficeEndpoints
     /// </summary>
     private static async Task<IResult> ListVisitorPasses(
         [AsParameters] PageQuery query, bool? activeOnly, VisitorKind? kind, DateOnly? from, DateOnly? to, HospitalDbContext db,
-        PatientAccessGuard guard, TimeProvider time, CancellationToken ct)
+        IFieldProtector protector, PatientAccessGuard guard, TimeProvider time, CancellationToken ct)
     {
         var page = query.ToRequest();
         var now = time.GetUtcNow();
@@ -355,7 +377,9 @@ internal static partial class FrontOfficeEndpoints
         if (page.SearchTerm is { } term)
         {
             var like = term.ToLikePattern();
+            var aadhaar = protector.AadhaarIndexOf(term);
             passes = passes.Where(v => EF.Functions.ILike(v.VisitorName, like, QueryExtensions.LikeEscape) || v.PassNumber == term.ToUpper()
+                || (aadhaar != null && v.AadhaarIndex == aadhaar)
                 || (v.Kind != VisitorKind.Patient
                     && ((v.Organisation != null && EF.Functions.ILike(v.Organisation, like, QueryExtensions.LikeEscape))
                         || (v.PersonToMeet != null && EF.Functions.ILike(v.PersonToMeet, like, QueryExtensions.LikeEscape))
@@ -372,7 +396,8 @@ internal static partial class FrontOfficeEndpoints
                     v.IdProofType, v.IdProofLast4, v.Purpose, v.Location, v.IsAttendant, v.ValidFrom, v.ValidUntil,
                     v.Status == VisitorPassStatus.Active && v.ValidUntil <= now ? VisitorPassStatus.Expired : v.Status, v.CheckedOutAt, v.Kind, v.Organisation,
                     v.PersonToMeet, v.WorkDone, v.WorkFinished,
-                    db.Set<User>().Where(u => u.Id == v.CreatedBy).Select(u => u.DisplayName).FirstOrDefault()))
+                    db.Set<User>().Where(u => u.Id == v.CreatedBy).Select(u => u.DisplayName).FirstOrDefault(),
+                    v.AadhaarCipher != null))
             .ToPagedResultAsync(page, ct);
 
         // A restricted (VIP) patient the user may not open shows as initials, as patient search does (R-3); the pass is printed from this.
@@ -384,7 +409,7 @@ internal static partial class FrontOfficeEndpoints
     }
 
     private static async Task<IResult> IssueVisitorPass(
-        IssueVisitorPassRequest request, HospitalDbContext db, INumberSeries numbers, ICurrentUser user, TimeProvider time, CancellationToken ct)
+        IssueVisitorPassRequest request, HospitalDbContext db, INumberSeries numbers, IFieldProtector protector, ICurrentUser user, TimeProvider time, CancellationToken ct)
     {
         if (user.FacilityId is not { } facilityId)
         {
@@ -419,10 +444,38 @@ internal static partial class FrontOfficeEndpoints
             ValidUntil = now.AddHours(request.ValidHours),
             Status = VisitorPassStatus.Active,
         };
+        if (request.KeepsAadhaar && AadhaarCustody.Digits(request.IdProofNumber) is { } digits)
+        {
+            var number = protector.KeepAadhaar(digits);
+            (pass.AadhaarCipher, pass.AadhaarIndex, pass.IdProofLast4, pass.AadhaarConsentAt) = (number.Cipher, number.Index, number.Last4, now);
+        }
+
         db.Add(pass);
         await db.SaveChangesAsync(ct);
         await transaction.CommitAsync(ct);
         return TypedResults.Created($"/api/v1/front-office/visitor-passes/{pass.Id}", new { pass.Id, pass.PassNumber, pass.ValidUntil });
+    }
+
+    /// <summary>
+    /// An attendant's Aadhaar number in full, for those who may open one. A restricted patient's attendant needs the same access
+    /// as the patient's record.
+    /// </summary>
+    private static async Task<IResult> OpenPassAadhaar(
+        Guid id, OpenAadhaarRequest request, HospitalDbContext db, PatientAccessGuard guard, AadhaarOpening opening, CancellationToken ct)
+    {
+        var pass = await db.Set<VisitorPass>().AsNoTracking().FirstOrDefaultAsync(v => v.Id == id, ct);
+        if (pass is null)
+        {
+            return Error.NotFound(nameof(VisitorPass), id).ToProblem();
+        }
+
+        if (pass.PatientId is { } patientId && await guard.EnsureCanOpenAsync(patientId, ct) is { IsFailure: true } refused)
+        {
+            return refused.Error!.ToProblem();
+        }
+
+        return (await opening.OpenAsync(pass.AadhaarCipher, new AadhaarHolder($"the attendant on pass {pass.PassNumber}", nameof(VisitorPass), pass.Id, pass.PatientId),
+            request.Reason, ct)).ToOk();
     }
 
     private static async Task<IResult> CloseVisitorPass(Guid id, VisitorPassStatus status, HospitalDbContext db, TimeProvider time, CancellationToken ct)

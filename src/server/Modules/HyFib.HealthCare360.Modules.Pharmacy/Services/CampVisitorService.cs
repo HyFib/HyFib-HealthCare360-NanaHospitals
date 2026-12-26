@@ -9,7 +9,7 @@ namespace HyFib.HealthCare360.Modules.Pharmacy.Services;
 /// nobody recording, or issuing medicines meanwhile, is refused for a change that was not theirs.
 /// Every staff role enters people but may not open them again, so a correction of theirs is of what they have just typed.
 /// </summary>
-public sealed class CampVisitorService(HospitalDbContext db, IFieldProtector protector, ICurrentUser currentUser, IPermissionService permissions)
+public sealed class CampVisitorService(HospitalDbContext db, IFieldProtector protector, ICurrentUser currentUser, IPermissionService permissions, TimeProvider time)
 {
     /// <summary>Holds the camp until the transaction ends: people are added and counted, and the camp closed, one at a time.</summary>
     internal static Task LockCampAsync(HospitalDbContext db, Guid campId, CancellationToken ct) =>
@@ -43,7 +43,7 @@ public sealed class CampVisitorService(HospitalDbContext db, IFieldProtector pro
             return recorded.Error!;
         }
 
-        Link(recorded.Value, aadhaar);
+        Link(recorded.Value, aadhaar, request.AadhaarConsent);
         db.Add(recorded.Value);
         await db.SaveChangesAsync(ct);
         await transaction.CommitAsync(ct);
@@ -82,11 +82,11 @@ public sealed class CampVisitorService(HospitalDbContext db, IFieldProtector pro
 
         if (request.RemoveAadhaar)
         {
-            visitor.LinkAadhaar(null, null);
+            visitor.KeepAadhaar(null, consent: null);
         }
         else if (request.AadhaarDigits() is { } aadhaar)
         {
-            Link(visitor, aadhaar);
+            Link(visitor, aadhaar, request.AadhaarConsent);
         }
 
         await db.SaveChangesAsync(ct);
@@ -154,8 +154,8 @@ public sealed class CampVisitorService(HospitalDbContext db, IFieldProtector pro
 
     private static Error Repeated(string message) => Error.Conflict("camp_visitor.repeated", message);
 
-    private void Link(CampVisitor visitor, string? aadhaar) =>
-        visitor.LinkAadhaar(aadhaar is null ? null : AadhaarNumber.Last4(aadhaar), aadhaar is null ? null : protector.FixedBlindIndex(aadhaar));
+    private void Link(CampVisitor visitor, string? aadhaar, bool agreed) =>
+        visitor.KeepAadhaar(aadhaar is null ? null : protector.KeepAadhaar(aadhaar), agreed ? new AadhaarConsent(time.GetUtcNow(), currentUser.UserId) : null);
 
     private static CampVisitorSaved Saved(CampVisitor visitor, MedicalCamp camp) =>
         new(visitor.Id, visitor.SerialNumber, visitor.Flags(camp.CampDate), visitor.Version);

@@ -137,11 +137,11 @@ internal static class BillEndpoints
         // A bill list shows names and UHIDs: who listed or searched bills, and whom they were shown, is PHI access, as a
         // patient search is.
         await audit.WriteAsync(new AuditEntry(AuditCategories.PhiAccess, "bill.searched",
-            page.SearchTerm is null ? "Listed bills" : $"Searched bills for \"{page.SearchTerm}\"")
+            page.SearchTerm is null ? "Listed bills" : $"Searched bills for \"{AadhaarCustody.AuditedTerm(page.SearchTerm)}\"")
         {
             Details = new
             {
-                term = page.SearchTerm,
+                term = AadhaarCustody.AuditedTerm(page.SearchTerm),
                 from,
                 to,
                 type,

@@ -147,7 +147,7 @@ const campOf = (place: Place) => (place.search as CampVisitorSearch | undefined)
 
 const leavesCamp: Leaves = (current, next) => leavesScreen(current, next) || campOf(current) !== campOf(next);
 
-/** Who was saved last: what was typed, less the Aadhaar number, of which only the last digits are kept. */
+/** Who was saved last: what was typed, less the Aadhaar number, of which only the last digits show. */
 const toCorrect = (saved: CampVisitorSaved, typed: VisitorValues, onFile: string | null = null): VisitorToCorrect => {
   const last4 = typed.person.aadhaar.replace(/\D/g, '').slice(-4);
   return {

@@ -60,8 +60,10 @@ export interface CampVisitorListItem extends CampVitals, SeenAt {
   /** Masked, like the alternate number; opening the person shows both in full. */
   phone: string | null;
   alternatePhone: string | null;
-  /** All that is kept of the Aadhaar number; null when none was given. */
+  /** All that is shown of the Aadhaar number; null when none was given. */
   aadhaarLast4: string | null;
+  /** The full number is on record, for those who may open it. */
+  aadhaarInFull?: boolean;
   hasVitals: boolean;
   temperatureCelsius: number | null;
   bmi: number | null;

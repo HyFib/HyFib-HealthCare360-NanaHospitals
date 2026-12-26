@@ -1049,7 +1049,9 @@ and grants nothing.
       else who holds the new `patients.identity.approve` (medical records officers and the hospital administrator by
       default; a hospital grants it to a front-office supervisor's role). The desk that registered the patient corrects
       a typo at once within 24 hours of entering the record and before any visit has begun (`identityCorrectableUntil`
-      on the record). The ABHA number and Aadhaar wait in their stored form only (encrypted, indexed, last four digits),
+      on the record). A first Aadhaar number, or the rest of one of which only the last four digits are on record, is saved
+      at once: it does not say the patient is someone else; another number, or taking one off, waits.
+      The ABHA number and Aadhaar wait in their stored form only (encrypted, indexed, last four digits),
       never in clear; both are checked again for another holder at approval. Audited `patient.identity_changed` (and
       `patient.abha_changed`) with both names;
     - a VIP restriction lifted (`patients.restriction_lift`), approved by someone else who opens restricted records
@@ -1483,8 +1485,8 @@ and grants nothing.
   - Linking, replacing or removing a patient's ABHA number or address is audited (`patient.abha_changed`), with the
     number masked, including a number a merge of duplicate records links to the surviving one.
 - Only what is needed is stored:
-  - **Aadhaar**: the last 4 digits plus a keyed blind index, used for duplicate detection. The full number is never stored.
-    The people recorded at medical camps are kept the same way, and there both are left out of the audit trail.
+  - **Aadhaar**: the full number, encrypted, and only when the person chooses to give it. See
+    [Aadhaar numbers](#aadhaar-numbers) below.
     Checking a patient's identity with their Aadhaar fingerprint (INT-BIO) keeps the outcome, the last 4 digits and
     UIDAI's references, never the number or the fingerprint: a certified reader encrypts each capture for UIDAI before
     it leaves the device, HC360 Desktop and the server pass it on without logging it, and the request is signed with
@@ -1552,6 +1554,42 @@ and grants nothing.
     .NET 11 SignalR checks a hub method that says nothing against the fallback policy (sign-in), and it never reads
     `[AllowAnonymous]` on a method. `HubMethodAuthorizationTests` fails for a method of such a hub that says nothing,
     and keeps the methods open to anyone as a reviewed list. CI runs the hub journeys on .NET 10 and .NET 11.
+
+### Aadhaar numbers
+
+HC360 keeps the full number of a patient (registration, OP check-in, admission, the lab counter), of an in-patient's
+attendant (on the admission, or as the ID shown for an attendant's pass) and of a person seen at a medical camp. Until
+December 2026 it kept only the last four digits, and records made before still have only those until the number is entered
+again. A visitor who is no attendant has only the last four characters of any ID kept, as before.
+
+- **Optional, and with one tick.** No screen needs a number and nothing is refused without one. Beside each number is one
+  tick, *The person agreed*. The server refuses a number without it, and keeps who ticked it and when
+  (`aadhaar_consent_by`, `aadhaar_consent_at`; on an attendant's pass, whoever issued it). A medical
+  camp's record keeps the same two; the camp entry screens and the Excel upload bring the tick itself. HC360 has no
+  consent wording of its own: what a person is told, and how, is the hospital's (its decision, December 2026).
+- **How it is kept** (`AadhaarCustody`). The twelve digits are encrypted with AES-256-GCM under the current data key and move
+  with it when the key is rotated. Beside them are the last four digits, to show, and a keyed blind index on the original
+  key, to find the person by. The number is in no other table: a visit, a lab order or a bill reads the patient's. It is
+  entered once, and one number belongs to one patient (`ux_patients_aadhaar_index`).
+- **Who sees what.** Every screen, list, print, export, message and the patient portal shows `XXXX XXXX 1234` at most. FHIR
+  and ABDM documents never carry it. `patients.aadhaar.record` (front office, nurses, billing, insurance desk and lab
+  technicians by default) adds a first number and shows nothing more. `aadhaar.open` (the hospital administrator alone by
+  default) opens one in full, one person at a time, with a reason of at least 10 characters. Each opening is written to the
+  audit trail (`aadhaar.opened`, PHI access, Warning) before the number is shown, with who, whose and why, never the number.
+  A restricted patient's needs that access too. The answer is `no-store` and is not kept for repeated requests.
+- **Where it never goes.** The audit trail's record of changes leaves the encrypted number and its index out. A number typed
+  in a search box is recorded there as its last four digits (`AadhaarCustody.AuditedTerm`). Server logs mask it
+  (`SensitiveText`), the AI features redact it, and a form's draft on the computer is saved without it (`draftJson`).
+- **The law, as HC360 reads it** (for the hospital's legal adviser to confirm; section 3).
+  - The Aadhaar (Sharing of Information) Regulations 2016, reg. 5: whoever collects a number says why, whether it must be
+    given and what else will do, has the person's consent, and uses it for that purpose only. Reg. 6: never publish it,
+    keep it securely, and no longer than the purpose needs.
+  - The Aadhaar Act 2016, s.8A(4): whoever verifies a person offline (the QR code, offline e-KYC) may not collect, use or
+    store the number. So HC360 has no Aadhaar QR scan: the number is typed as the person gives it.
+  - UIDAI's Aadhaar Data Vault rules (a separate store, reference keys and a hardware security module) bind those who ask
+    UIDAI to authenticate. Checking a fingerprint (`integrations.aadhaar`, off by default) would make the hospital one of them,
+    directly or through its AUA. HC360 has no such vault: a number its fingerprint check links is still kept as the last
+    four digits and the index only, and the check must not be switched on while full numbers are kept outside a vault.
 
 ### Personal data (DPDP Act 2023)
 The Privacy module ([privacy.md](../modules/privacy.md)) carries the hospital's duties under the Digital Personal Data
@@ -2128,9 +2166,9 @@ Protection Act 2023 and the DPDP Rules 2025 (in force for hospitals from May 202
     not moved: they are kept a day, so a key waits for them to expire. Backups made before keep their own copy of the
     key, so they still restore, and a restore of one puts the key back. When it also makes that key current again (the
     backup was made while it was), rotate the data key again.
-  - *What does not rotate.* The Aadhaar index stays on the original key: it cannot be computed again, because only the
-    last four digits are kept. This is an accepted risk: keeping the full number to compute the index again would
-    break the rule that HC360 never stores it. The original recovery key, which older backups open with, comes from the
+  - *What does not rotate.* The Aadhaar index stays on the original key: numbers linked before December 2026 have only their
+    last four digits, so their index cannot be computed again, and one search must find every number. This is an accepted
+    risk. The encrypted numbers themselves move to the new key. The original recovery key, which older backups open with, comes from the
     original key too; the recovery key is replaced on its own (above). The original key is therefore never retired.
   - *Sign-in token key.* New access tokens are signed with a new key, and the previous one is still accepted for the
     access-token lifetime plus a minute, so nobody is signed out. Another rotation waits until then.
@@ -2151,8 +2189,8 @@ Protection Act 2023 and the DPDP Rules 2025 (in force for hospitals from May 202
 
 | Key or secret | Where | Protected by | Protects | Rotation |
 |---|---|---|---|---|
-| Data encryption keys (field master key ring) | `keys\field-master.key` (original) and `keys\field-keys\` (one per rotation, and which is current) | Data Protection (machine DPAPI) | AES-256-GCM, a key per purpose (HKDF): ABHA and policy numbers, staff PAN and bank details, two-step verification secrets, secret settings, stored documents, scheduled report files, stored responses | System health, every 2 years or on exposure; an earlier key retired there once nothing is encrypted with it, the original never |
-| Blind-index keys | Derived from each data key | As above | HMAC-SHA256 lookups of ABHA, policy, PAN and bank account numbers (the current data key's), and of Aadhaar numbers (the original key's) | With the data key, indexes computed again in the background; the Aadhaar index stays on the original key (it cannot be rebuilt) |
+| Data encryption keys (field master key ring) | `keys\field-master.key` (original) and `keys\field-keys\` (one per rotation, and which is current) | Data Protection (machine DPAPI) | AES-256-GCM, a key per purpose (HKDF): ABHA, Aadhaar and policy numbers, staff PAN and bank details, two-step verification secrets, secret settings, stored documents, scheduled report files, stored responses | System health, every 2 years or on exposure; an earlier key retired there once nothing is encrypted with it, the original never |
+| Blind-index keys | Derived from each data key | As above | HMAC-SHA256 lookups of ABHA, policy, PAN and bank account numbers (the current data key's), and of Aadhaar numbers (the original key's) | With the data key, indexes computed again in the background; the Aadhaar index stays on the original key (it cannot be rebuilt for older records) |
 | Backup recovery key | `keys\backup-recovery.key` (until the first new key, derived from the original data key); shown once, when it is made | Data Protection on the Server Node; two people keep a copy each offline, one of them outside the building, and type it in every quarter | Every backup file (chunked AES-256-GCM), which carries all the data keys and the hospital CA, and names its recovery key | Administration › Backups, by holders of `admin.system.manage` who give their password again, when someone who saw it leaves or a copy may be exposed or lost; each key kept as long as backups made with it |
 | Off-site upload key | The secret setting `backup.offsite.secret`; the store's console | The data encryption key, as every secret setting | Uploads to the off-site bucket, which its policy limits to adding copies and reading them back: no delete, and each copy locked | In the store's console, then entered under Administration › Backups (a second administrator approves), when someone who saw it leaves or it may be exposed |
 | Token signing key | `keys\jwt-signing.key`, and the previous one for minutes after a rotation | Data Protection | ES256 access tokens (10 minutes) | System health, every year or on exposure |
@@ -2497,7 +2535,8 @@ CI runs these checks on every pull request and on main. A pull request cannot me
     in the privacy notice.
 13. Before checking identities with Aadhaar fingerprints, have the AUA (or the hospital as one) approve the consent
     words staff read out, the privacy notice's paragraph on it, and what its authentication logs must hold: HC360 keeps
-    each check without the Aadhaar number, and keeping the number would need an Aadhaar Data Vault. Install only
+    each check without the Aadhaar number. The full numbers the desks keep would then need an Aadhaar Data Vault with a
+    hardware security module, which HC360 does not have: do not switch the check on before that is settled. Install only
     UIDAI-certified readers and their makers' RD services, keep the RD service subscriptions current, and keep the AUA
     signing certificate's .pfx and password out of e-mail and shared folders.
 14. Register each consent manager the hospital accepts in Privacy › Consent managers, and give it the signing secret
@@ -2548,6 +2587,15 @@ CI runs these checks on every pull request and on main. A pull request cannot me
     where the monthly report is enough, and review them and Access's list with the roles every quarter. Keep the
     tunnel's token as you keep a password, and update the tunnel's agent every month. `Stop-Service Cloudflared` on the
     server cuts everyone outside off at once.
+18. Before the desks ask for Aadhaar numbers (section 2, *Aadhaar numbers*), have the hospital's legal adviser settle, and
+    tell HyFib:
+    - the lawful purpose the full number is kept for, and that it is used for nothing else;
+    - what the person is told, and how: HC360 only records the tick *The person agreed*, so the wording, the notices and any
+      signed form are the hospital's;
+    - how long a number is kept once the purpose is over, and who takes it off a record when a person asks (Edit patient,
+      with approval; the attendant's on the admission; a camp visitor's under Find camp visitors).
+    Then give `aadhaar.open` to as few people as possible and review the `aadhaar.opened` entries in
+    the audit log every month. Never publish or send a number in full.
 
 ## 4. Reporting a vulnerability
 

@@ -80,7 +80,21 @@ public sealed class VisitorPass : AuditableEntity, IFacilityScoped
     public string? Phone { get; set; }
     public string? Relation { get; set; }
     public string? IdProofType { get; set; }
+
+    /// <summary>The last four characters of the ID shown, all that is kept of it, but for an attendant's Aadhaar number.</summary>
     public string? IdProofLast4 { get; set; }
+
+    /// <summary>The Aadhaar number an attendant gave as their ID, encrypted (<see cref="KeptAadhaar"/>); null for any other ID or visitor.</summary>
+    [SensitiveData]
+    public string? AadhaarCipher { get; set; }
+
+    /// <summary>Blind index of the attendant's Aadhaar number, to find their passes by it.</summary>
+    [SensitiveData]
+    public string? AadhaarIndex { get; set; }
+
+    /// <summary>When the desk ticked that the attendant agreed to give it; whoever issued the pass ticked it.</summary>
+    public DateTimeOffset? AadhaarConsentAt { get; set; }
+
     public string? Purpose { get; set; }
     public string? Location { get; set; }
     public bool IsAttendant { get; set; }

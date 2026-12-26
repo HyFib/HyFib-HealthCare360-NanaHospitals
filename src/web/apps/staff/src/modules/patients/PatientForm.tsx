@@ -47,6 +47,7 @@ import {
   type DuplicateCandidate,
   type DuplicateCheckRequest,
 } from './api';
+import { AadhaarConsentField } from './AadhaarFields';
 import { PatientPhotoField } from './PatientPhotoField';
 import { PhoneChangeDialog } from './PhoneChangeDialog';
 import {
@@ -106,7 +107,7 @@ export interface PatientFormProps {
   checkDuplicates?: boolean;
   onOpenCandidate?: (candidate: DuplicateCandidate) => void;
   onFormReady?: (form: UseFormReturn<PatientFormValues>) => void;
-  identifierHints?: { abha?: string | null; aadhaarLast4?: string | null };
+  identifierHints?: { abha?: string | null; aadhaarLast4?: string | null; aadhaarInFull?: boolean };
   extraSections?: ReactNode;
   secondaryActions?: ReactNode;
   /** Asked instead of "Leave without saving?" (registration keeps a draft on this computer). */
@@ -139,6 +140,7 @@ export function PatientForm(props: PatientFormProps) {
   const { control, handleSubmit } = form;
   const ageMode = useWatch({ control, name: 'ageMode' });
   const phone = useWatch({ control, name: 'phone' });
+  const aadhaarNumber = useWatch({ control, name: 'aadhaarNumber' });
   const { onFormReady } = props;
 
   useEffect(() => onFormReady?.(form), [form, onFormReady]);
@@ -343,7 +345,7 @@ export function PatientForm(props: PatientFormProps) {
 
           <Section
             title="Health IDs"
-            description="ABHA is stored encrypted. For Aadhaar only the last 4 digits are kept, never the full number."
+            description="Stored encrypted. Staff see the last 4 digits; an Aadhaar number is optional, and opened in full only by those allowed to."
           >
             <FormGrid columns={3}>
               <TextField
@@ -373,10 +375,13 @@ export function PatientForm(props: PatientFormProps) {
                 maxLength={14}
                 hint={
                   props.identifierHints?.aadhaarLast4
-                    ? `On file: XXXX XXXX ${props.identifierHints.aadhaarLast4}. Leave blank to keep it.`
-                    : 'Optional. Used only to avoid duplicate records.'
+                    ? props.identifierHints.aadhaarInFull
+                      ? `On file: XXXX XXXX ${props.identifierHints.aadhaarLast4}. Leave blank to keep it.`
+                      : `On file: only the last digits, ${props.identifierHints.aadhaarLast4}. Enter the number to add the rest.`
+                    : 'Optional.'
                 }
               />
+              {aadhaarNumber.trim() !== '' && <AadhaarConsentField control={control} name="aadhaarConsent" />}
             </FormGrid>
           </Section>
 

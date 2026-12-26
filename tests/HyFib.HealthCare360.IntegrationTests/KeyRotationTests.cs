@@ -98,7 +98,8 @@ public sealed class KeyRotationTests(HospitalServer server)
         await MoveEverythingAsync();
 
         // ...and after. The ABHA index is now made with the new key, which it names. The Aadhaar index stays on the original
-        // key: only the last four digits are kept, so it cannot be computed again.
+        // key: of the numbers linked before HC360 kept them in full there are only the last four digits, so theirs cannot be
+        // computed again, and every number is looked for the same way.
         var after = await SearchIndexesAsync(patient.Id);
         after.Abha.ShouldStartWith(rotated.DataKey.KeyId + ".");
         after.Abha.ShouldNotBe(before.Abha);
@@ -280,8 +281,8 @@ public sealed class KeyRotationTests(HospitalServer server)
         encrypted.Where(p => p.FindAnnotation(ProtectedValueBuilderExtensions.Annotation)?.Value is not true)
             .Select(p => $"{p.DeclaringType.DisplayName()}.{p.Name}").ShouldBeEmpty("mark the column IsProtectedValue() in its configuration");
 
-        // Blind indexes move too, computed again from the encrypted value beside them. An Aadhaar index cannot be (only the
-        // last four digits are kept), so it stays on the original key.
+        // Blind indexes move too, computed again from the encrypted value beside them. An Aadhaar index does
+        // not: numbers linked earlier have only their last four digits, so it stays on the original key.
         model.GetEntityTypes()
             .SelectMany(e => e.GetProperties().Where(p => p.FindAnnotation(ProtectedValueBuilderExtensions.BlindIndexAnnotation) is not null))
             .Select(p => $"{p.DeclaringType.DisplayName()}.{p.Name}={p.FindAnnotation(ProtectedValueBuilderExtensions.BlindIndexAnnotation)!.Value}")
@@ -368,7 +369,7 @@ public sealed class KeyRotationTests(HospitalServer server)
             GuardianName: null, GuardianRelation: null, EmergencyContactName: null, EmergencyContactPhone: null,
             EmergencyContactRelation: null, Occupation: null, Religion: null, Nationality: null, PreferredLanguage: null,
             Category: null, AbhaNumber: abha, AbhaAddress: null, AadhaarNumber: aadhaar, PhotoFileId: null, IsVip: false, Notes: null,
-            ConfirmedNotDuplicate: true, NotDuplicateReason: TestPatients.NotDuplicateReason);
+            ConfirmedNotDuplicate: true, NotDuplicateReason: TestPatients.NotDuplicateReason, AadhaarConsent: aadhaar is not null);
         if (idempotencyKey is null)
         {
             return await TestPatients.RegisterAsync(frontOffice, request);

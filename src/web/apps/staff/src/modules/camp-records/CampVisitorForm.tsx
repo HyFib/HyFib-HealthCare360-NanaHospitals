@@ -63,7 +63,7 @@ export function CampVisitorForm({
   busy: boolean;
   error: unknown;
   saveLabel: string;
-  /** The last four digits on record, for a correction: the number itself is not kept, so it is not shown again. */
+  /** The last four digits on record, for a correction: the number itself is not shown again. */
   aadhaarOnFile?: string | null;
   extraActions?: ReactNode;
   autoFocus?: boolean;
@@ -225,7 +225,7 @@ export function CampVisitorForm({
             hint={
               aadhaarOnFile
                 ? `On file: XXXX XXXX ${aadhaarOnFile}. Leave blank to keep it.`
-                : 'Only if the person agrees. Only the last 4 digits are kept.'
+                : 'Only if the person agrees. Kept encrypted; staff see the last 4 digits.'
             }
             {...personState('aadhaar')}
           >

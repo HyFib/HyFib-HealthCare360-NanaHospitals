@@ -39,9 +39,9 @@ internal static class IpAdvanceEndpoints
         var result = await advances.Include(r => r.Payments).OrderByDescending(r => r.ReceivedAt).ThenByDescending(r => r.Id).ToPagedResultAsync(page, ct);
         var items = await ItemsAsync(result.Items, db, stays, guard, ct);
         await audit.WriteAsync(new AuditEntry(AuditCategories.PhiAccess, "ip_advance.listed",
-            page.SearchTerm is null ? "Listed IP advances" : $"Searched IP advances for \"{page.SearchTerm}\"")
+            page.SearchTerm is null ? "Listed IP advances" : $"Searched IP advances for \"{AadhaarCustody.AuditedTerm(page.SearchTerm)}\"")
         {
-            Details = new { term = page.SearchTerm, from, to, page = page.Page, matched = result.TotalCount, shown = items.Select(i => i.PatientId).Distinct() },
+            Details = new { term = AadhaarCustody.AuditedTerm(page.SearchTerm), from, to, page = page.Page, matched = result.TotalCount, shown = items.Select(i => i.PatientId).Distinct() },
         }, ct);
         return TypedResults.Ok(new IpAdvanceList(items, result.Page, result.PageSize, result.TotalCount, total, reversed));
     }

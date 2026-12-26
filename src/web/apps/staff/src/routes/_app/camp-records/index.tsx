@@ -33,6 +33,8 @@ import {
 import { CorrectVisitorDialog } from '@/modules/camp-records/CorrectVisitorDialog';
 import { CAMP_RECORDS_PERMISSIONS as P } from '@/modules/camp-records/permissions';
 import { VitalChipList } from '@/modules/emr/ChartSummary';
+import { openPath } from '@/modules/patients/aadhaar';
+import { OpenAadhaarButton } from '@/modules/patients/PatientAadhaar';
 
 interface CampRecordsSearch {
   camp?: string;
@@ -166,7 +168,12 @@ function CampRecordsPage() {
                   {v.alternatePhone && (
                     <Caption1 className={styles.muted}>Alternate {formatPhone(v.alternatePhone)}</Caption1>
                   )}
-                  {v.aadhaarLast4 && <Caption1 className={styles.muted}>Aadhaar ending {v.aadhaarLast4}</Caption1>}
+                  {v.aadhaarLast4 && (
+                    <Caption1 className={styles.muted}>
+                      Aadhaar ending {v.aadhaarLast4}{' '}
+                      {v.aadhaarInFull && <OpenAadhaarButton path={openPath.campVisitor(v.id)} whose={v.name} />}
+                    </Caption1>
+                  )}
                 </span>
               ),
             },

@@ -71,12 +71,15 @@ import {
   type AdmissionCreated,
   type AvailableBedDto,
 } from '@/modules/inpatient/api';
+import { AttendantAadhaarFields } from '@/modules/inpatient/AttendantAadhaarFields';
+import { attendantAadhaarIssues } from '@/modules/inpatient/attendantAadhaar';
 import { BedPicker } from '@/modules/inpatient/BedPicker';
 import { useStoredState } from '@/modules/inpatient/hooks';
 import { printAdmissionSlip, printWristband } from '@/modules/inpatient/print';
 import { fromIstInput, toIstInput } from '@/modules/inpatient/time';
 import { patientQueries } from '@/modules/patients/api';
 import { sourceVisitChoices, sourceVisitsQuery } from '@/modules/inpatient/sourceVisit';
+import { PatientAadhaarLine } from '@/modules/patients/PatientAadhaar';
 import { PatientPicker } from '@/modules/patients/PatientPicker';
 
 interface AdmitSearch {
@@ -119,6 +122,8 @@ const schema = z
     attendantName: z.string().trim().max(200),
     attendantRelation: z.string().trim().max(64),
     attendantPhone: z.string().trim(),
+    attendantAadhaarNumber: z.string().trim(),
+    attendantAadhaarConsent: z.boolean(),
     earlier: z.boolean(),
     admittedAt: z.string(),
     notes: z.string().trim().max(600),
@@ -143,6 +148,7 @@ const schema = z
     if (v.attendantPhone && !isIndianMobile(v.attendantPhone)) {
       ctx.addIssue({ code: 'custom', path: ['attendantPhone'], message: 'Enter a 10-digit mobile number.' });
     }
+    attendantAadhaarIssues(v, ctx);
     if (v.earlier && !fromIstInput(v.admittedAt)) {
       ctx.addIssue({ code: 'custom', path: ['admittedAt'], message: 'Enter when the patient was admitted.' });
     }
@@ -222,6 +228,8 @@ function AdmitPatientPage() {
     attendantName: '',
     attendantRelation: '',
     attendantPhone: '',
+    attendantAadhaarNumber: '',
+    attendantAadhaarConsent: false,
     earlier: false,
     admittedAt: nowInput,
     notes: '',
@@ -348,6 +356,8 @@ function AdmitPatientPage() {
         attendantName: v.attendantName || null,
         attendantRelation: v.attendantRelation || null,
         attendantPhone: v.attendantPhone ? normalizePhone(v.attendantPhone) : null,
+        attendantAadhaarNumber: v.attendantAadhaarNumber || null,
+        attendantAadhaarConsent: v.attendantAadhaarNumber !== '' && v.attendantAadhaarConsent,
         admittedAt: v.earlier ? fromIstInput(v.admittedAt) : null,
         notes: composeNotes(v.depositNote, v.notes),
         notifyPatient: v.notifyPatient,
@@ -452,6 +462,7 @@ function AdmitPatientPage() {
                     />
                   )}
                 />
+                {patient && <PatientAadhaarLine patientId={patient.id} />}
                 {canRegister && (
                   <div>
                     <Button
@@ -675,6 +686,7 @@ function AdmitPatientPage() {
                     maxLength={14}
                     autoComplete="off"
                   />
+                  <AttendantAadhaarFields control={form.control} />
                 </FormGrid>
                 <TextAreaField control={form.control} name="notes" label="Other notes" rows={2} maxLength={600} />
                 <SwitchField
