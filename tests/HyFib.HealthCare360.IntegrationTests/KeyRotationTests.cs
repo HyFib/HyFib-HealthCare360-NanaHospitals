@@ -221,6 +221,10 @@ public sealed class KeyRotationTests(HospitalServer server)
         await RegisteredLongAgoAsync(patient.Id);
         var earlier = (await admin.PostAsync<EncryptionKeysStatus>("/api/v1/admin/system/keys/data/rotate")).DataKey.KeyId;
 
+        // The patient's first number moves to that key first: moved between the form's opening and its saving, the record would
+        // have a new version and the form would be out of date.
+        await MoveEverythingAsync();
+
         // Both numbers corrected while that key is current: past the desk's own time to correct, they wait for a second person.
         var abha = "91" + Digits(12);
         var aadhaar = Aadhaar();
@@ -235,7 +239,7 @@ public sealed class KeyRotationTests(HospitalServer server)
         ApprovalRequestDto asked;
         using (var response = await frontOffice.SendRawAsync(HttpMethod.Put, path, correction))
         {
-            response.StatusCode.ShouldBe(HttpStatusCode.Accepted);
+            response.StatusCode.ShouldBe(HttpStatusCode.Accepted, await response.Content.ReadAsStringAsync(Ct));
             asked = await ApiClient.ReadAsync<ApprovalRequestDto>(response, HttpMethod.Put, path);
         }
 
