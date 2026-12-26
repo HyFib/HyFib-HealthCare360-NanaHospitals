@@ -92,6 +92,17 @@ public sealed class ReportCatalogTests
         }
     }
 
+    [Theory]
+    [InlineData("inter-branch-transfer-summary")]
+    [InlineData("branch-dispatch-status")]
+    public void The_reports_of_stock_transfers_give_quantities_and_no_amounts(string id)
+    {
+        var report = Reports.Single(r => r.Id == id);
+        report.Columns.ShouldAllBe(c => c.Type != ReportValueType.Money);
+        report.Columns.ShouldContain(c => c.Type == ReportValueType.Decimal);
+        report.Definition.ShouldNotContain("value", Case.Insensitive);
+    }
+
     [Fact]
     public void Patient_level_reports_need_clinical_access_and_are_never_scheduled()
     {

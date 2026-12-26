@@ -1,5 +1,19 @@
-import { auth, createApiClient, useSession, type ClientType, type KpiSet, type LookupItem } from '@hc360/core';
-import { keepPreviousData, queryOptions } from '@tanstack/react-query';
+import {
+  auth,
+  createApiClient,
+  useSession,
+  type ClientType,
+  type KpiSet,
+  type KpiValue,
+  type LookupItem,
+  type LookupKind,
+  type PeriodPreset,
+  type ReportCatalogueItem,
+  type ReportInputs,
+  type ReportResult,
+} from '@hc360/core';
+import type { UseReportLookup } from '@hc360/ui';
+import { keepPreviousData, queryOptions, useQuery } from '@tanstack/react-query';
 import { gatewayFetch } from './gateway';
 
 export const clientType: ClientType = 'executive';
@@ -16,6 +30,52 @@ export const api = createApiClient({
   onSessionExpired: () => useSession.getState().clear(),
   fetch: gatewayFetch,
 });
+
+/** GET /api/v1/executive/access: what the hospital gave the account here. The server refuses the rest all the same. */
+export interface ExecutiveAccess {
+  /** The headline figures and the reports. */
+  reports: boolean;
+  /** The monthly report of out-patients, in-patients and discharges. */
+  monthly: boolean;
+}
+
+/** GET /api/v1/executive/reports (ExecutiveCatalogueDto): the reports to choose from, none of which names a patient. */
+export interface ExecutiveCatalogue {
+  reports: ReportCatalogueItem[];
+  periods: PeriodPreset[];
+  canConsolidate: boolean;
+}
+
+/** One part of the monthly report: a report of the catalogue, run for the month. */
+export interface MonthlySection {
+  key: string;
+  title: string;
+  report: ReportResult;
+}
+
+/** GET /api/v1/executive/monthly (MonthlyReportDto). */
+export interface MonthlyReport {
+  /** The first day of the month, and its last, or today while it is running. */
+  month: string;
+  to: string;
+  running: boolean;
+  previousFrom: string;
+  previousTo: string;
+  facilityName: string;
+  departmentName: string | null;
+  figures: KpiValue[];
+  sections: MonthlySection[];
+  generatedAt: string;
+  dataSource: string;
+}
+
+/** A page of a report, and the column it is sorted by when not the report's own. */
+export interface ReportPage {
+  page: number;
+  pageSize: number;
+  sort?: string;
+  desc?: boolean;
+}
 
 /** GET /api/v1/executive/facilities (ExecutiveFacilitiesDto). */
 export interface ExecutiveFacilities {
@@ -49,9 +109,57 @@ export const executiveKeys = {
   all: ['executive'] as const,
   facilities: ['executive', 'facilities'] as const,
   kpis: ['executive', 'kpis'] as const,
+  monthly: ['executive', 'monthly'] as const,
+  runs: ['executive', 'run'] as const,
 };
 
 export const executiveQueries = {
+  access: () =>
+    queryOptions({
+      queryKey: ['executive', 'access'],
+      queryFn: ({ signal }) => api.get<ExecutiveAccess>(`${BASE}/access`, { signal }),
+      staleTime: Infinity,
+    }),
+  catalogue: () =>
+    queryOptions({
+      queryKey: ['executive', 'reports'],
+      queryFn: ({ signal }) => api.get<ExecutiveCatalogue>(`${BASE}/reports`, { signal }),
+      staleTime: 10 * 60_000,
+    }),
+  run: (reportId: string, inputs: ReportInputs, page: ReportPage) =>
+    queryOptions({
+      queryKey: [...executiveKeys.runs, reportId, inputs, page],
+      queryFn: ({ signal }) =>
+        api.get<ReportResult>(`${BASE}/reports/${encodeURIComponent(reportId)}/run`, {
+          query: { ...inputs, ...page },
+          signal,
+          timeoutMs: 120_000,
+        }),
+      placeholderData: keepPreviousData,
+    }),
+  /** `month`: any day of it ("yyyy-MM-dd"). */
+  monthly: (month: string, facilityId: string | undefined, departmentId: string | undefined) =>
+    queryOptions({
+      queryKey: [...executiveKeys.monthly, month, facilityId ?? null, departmentId ?? null],
+      queryFn: ({ signal }) =>
+        api.get<MonthlyReport>(`${BASE}/monthly`, {
+          query: { month, facilityId, departmentId },
+          signal,
+          timeoutMs: 120_000,
+        }),
+      placeholderData: keepPreviousData,
+    }),
+  lookup: (kind: LookupKind, facilityId?: string, search?: string) =>
+    queryOptions({
+      queryKey: ['executive', 'lookup', kind, facilityId ?? '', search ?? ''],
+      queryFn: ({ signal }) =>
+        api.get<LookupItem[]>(`${BASE}/lookups/${kind}`, {
+          query: { facilityId, search: search || undefined },
+          signal,
+        }),
+      staleTime: 10 * 60_000,
+      placeholderData: keepPreviousData,
+    }),
   facilities: () =>
     queryOptions({
       queryKey: executiveKeys.facilities,
@@ -70,3 +178,7 @@ export const executiveQueries = {
       placeholderData: keepPreviousData,
     }),
 };
+
+/** The choices of a filter, from this address (see `UseReportLookup`). */
+export const useLookup: UseReportLookup = (kind, { facilityId, search, enabled }) =>
+  useQuery({ ...executiveQueries.lookup(kind, facilityId, search), enabled });

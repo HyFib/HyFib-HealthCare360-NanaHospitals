@@ -166,9 +166,9 @@ staff who last changed it, which for a cancelled document is the one who approve
 | Hospital's name | Report id | Inputs | Columns | Data |
 |---|---|---|---|---|
 | Indent report (RPT-44) | `indent-report` | Period, Facility, Store | Indent no., raised on, issuing store, requesting store, priority, status, lines, quantity asked, approved, issued and pending, open for (days) | Indents raised in the period; the store is the one asking or the one issuing |
-| Inter-Branch Transfer Summary Report (RPT-45) | `inter-branch-transfer-summary` | Period, Facility, Store | From store, to store, transfers, cancelled, quantity and value sent, received, short on receipt, in transit | Stock transfers dispatched in the period by sending and receiving store; value at the batch rate carried on the transfer |
+| Inter-Branch Transfer Summary Report (RPT-45) | `inter-branch-transfer-summary` | Period, Facility, Store | From store, to store, transfers, cancelled, quantity sent, received, short on receipt, in transit | Stock transfers dispatched in the period by sending and receiving store; no amounts, as no transfer shows any |
 | Branch Requisition Status Report (RPT-46) | `branch-requisition-status` | Period, Facility, Store, Show by (store, indent) | Store, indents, waiting, partly issued, issued, rejected, cancelled, short-closed, oldest open (days); or each indent with its state, age and quantities | Indents by the store that asked, by the state they are in now |
-| Branch Dispatch Status Report (RPT-47) | `branch-dispatch-status` | Period, Facility, Store | Dispatched by, kind, document, to store, dispatched, lines, quantity, value at cost, status, received, in transit for (days) | Indent issues and stock transfers dispatched from each store, and whether each was received |
+| Branch Dispatch Status Report (RPT-47) | `branch-dispatch-status` | Period, Facility, Store | Dispatched by, kind, document, to store, dispatched, lines, quantity, status, received, in transit for (days) | Indent issues and stock transfers dispatched from each store, and whether each was received; no amounts |
 
 An indent raised and partly issued shows in the Indent report with its pending quantity and in the requisition status as
 partly issued; a transfer still on the road is in transit in the dispatch status and the transfer summary, and one counted
