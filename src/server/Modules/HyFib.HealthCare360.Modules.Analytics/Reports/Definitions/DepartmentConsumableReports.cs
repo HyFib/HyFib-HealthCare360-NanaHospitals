@@ -133,13 +133,14 @@ internal sealed class DepartmentConsumablesReport : ReportDefinition
 
     /// <summary>
     /// The lines issued to departments in the period. Not yet run: each view sums it in the database, so the row cap applies
-    /// to the rows it shows and never cuts the lines a row adds up. A store or an item since removed still names its issues.
+    /// to the rows it shows and never cuts the lines a row adds up. A store or an item since removed still names its issues,
+    /// so each is read with its removed rows, and only a removed slip is left out.
     /// </summary>
     private static IQueryable<IssuedLine> Lines(ReportContext ctx)
     {
         var (start, end, storeId, departmentId) = (ctx.Args.Start, ctx.Args.End, ctx.Args.StoreId, ctx.Args.DepartmentId);
         var goods = ctx.Args.Text(ReportKeys.Goods);
-        var items = ctx.Db.Set<Item>().AsNoTracking();
+        var items = ctx.Db.Set<Item>().IgnoreQueryFilters([HospitalDbContext.SoftDeleteFilter]).AsNoTracking();
         items = goods switch
         {
             Everything => items,
@@ -150,7 +151,7 @@ internal sealed class DepartmentConsumablesReport : ReportDefinition
             from l in ctx.Db.Set<IndentIssueLine>().AsNoTracking()
             join i in ctx.Db.Set<IndentIssue>().NotRemoved().AsNoTracking() on l.IndentIssueId equals i.Id
             join item in items on l.ItemId equals item.Id
-            join s in ctx.Db.Set<Store>().AsNoTracking() on i.ToStoreId equals (Guid?)s.Id into receivers
+            join s in ctx.Db.Set<Store>().IgnoreQueryFilters([HospitalDbContext.SoftDeleteFilter]).AsNoTracking() on i.ToStoreId equals (Guid?)s.Id into receivers
             from receiver in receivers.DefaultIfEmpty()
             where i.IssuedAt >= start && i.IssuedAt < end && (storeId == null || i.FromStoreId == storeId)
                   && (receiver == null || (receiver.Type != StoreType.Pharmacy && receiver.Type != StoreType.Central))

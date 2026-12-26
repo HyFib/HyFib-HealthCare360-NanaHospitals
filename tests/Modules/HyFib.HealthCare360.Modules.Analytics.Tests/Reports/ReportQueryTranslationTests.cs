@@ -141,7 +141,7 @@ public sealed class ReportQueryTranslationTests
 
         // The facility's own slips, the removed ones left out; an item or a store removed since still names its issues.
         sql.ShouldContain("facility_id");
-        System.Text.RegularExpressions.Regex.Count(sql, "is_deleted").ShouldBe(1);
+        System.Text.RegularExpressions.Regex.Count(sql, @"NOT \(?\w+\.is_deleted").ShouldBe(1, sql);
     }
 
     private static async Task<List<string>> SqlOfAsync(string reportId)
