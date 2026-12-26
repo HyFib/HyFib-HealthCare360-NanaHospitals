@@ -997,13 +997,14 @@ public sealed class HospitalServer : IAsyncLifetime
     }
 
     /// <summary>
-    /// A health check-up package saved through the clinical API, new or (with <paramref name="packageId"/>) existing, its
-    /// price approved by the other administrator when it waits (a check-up's price is its service's, which changes only
-    /// when two people agree): the package as it is then.
+    /// A health check-up package saved through the clinical API, new or (with <paramref name="packageId"/>) existing, by the
+    /// hospital administrator, who holds the packages (the front office books check-ups on them), its price approved by the
+    /// other administrator when it waits (a check-up's price is its service's, which changes only when two people agree):
+    /// the package as it is then.
     /// </summary>
-    public async Task<CheckupPackageDto> SaveCheckupPackageAsync(ApiClient maker, CheckupPackageRequest request, Guid? packageId = null)
+    public async Task<CheckupPackageDto> SaveCheckupPackageAsync(CheckupPackageRequest request, Guid? packageId = null)
     {
-        ArgumentNullException.ThrowIfNull(maker);
+        var maker = await SignInAsync(Users.HospitalAdmin);
         const string Packages = "/api/v1/health-checkups/packages";
         if (packageId is { } existing)
         {

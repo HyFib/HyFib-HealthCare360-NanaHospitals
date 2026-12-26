@@ -3,7 +3,7 @@
   "version": 1,
   "totals": {
     "roles": 32,
-    "permissions": 313,
+    "permissions": 314,
     "guardedEndpoints": 1922,
     "approvalKinds": 96
   },
@@ -130,6 +130,7 @@
         "frontoffice.enquiries",
         "frontoffice.visitors",
         "healthcheck.manage",
+        "healthcheck.packages.manage",
         "housekeeping.manage",
         "housekeeping.request",
         "housekeeping.verify",
@@ -514,7 +515,7 @@
         "visits.manage",
         "visits.read"
       ],
-      "endpoints": 359,
+      "endpoints": 357,
       "mfa": "optional",
       "canBeTurnedOff": true
     },
@@ -2983,13 +2984,23 @@
     {
       "name": "healthcheck.manage",
       "area": "Health Checkups",
-      "description": "Maintain health packages, book and run health checkups (including corporate batches)",
+      "description": "Book and run health checkups (including corporate batches)",
       "defaultRoles": [
         "FrontOffice",
         "HospitalAdmin"
       ],
       "administrative": false,
-      "endpoints": 21
+      "endpoints": 19
+    },
+    {
+      "name": "healthcheck.packages.manage",
+      "area": "Health Checkups",
+      "description": "Create and edit health packages: their tests, who they are for and their price",
+      "defaultRoles": [
+        "HospitalAdmin"
+      ],
+      "administrative": false,
+      "endpoints": 4
     },
     {
       "name": "housekeeping.manage",

@@ -1,51 +1,45 @@
 import { Badge, Button, Caption1, Field, SearchBox, Switch, Text } from '@fluentui/react-components';
 import { AddRegular } from '@fluentui/react-icons';
-import { formatInr, useDebouncedValue } from '@hc360/core';
+import { formatInr, useDebouncedValue, usePermission } from '@hc360/core';
 import { DataTable, FilterBar, Page, PageHeader, Section, StatusBadge } from '@hc360/ui';
 import { useQuery } from '@tanstack/react-query';
 import { createFileRoute, useNavigate } from '@tanstack/react-router';
 import { useState } from 'react';
-import { checkupQueries, type PackageDto } from '@/modules/health-checkups/api';
+import { checkupQueries } from '@/modules/health-checkups/api';
+import { packageAudience } from '@/modules/health-checkups/packageText';
 
 export const Route = createFileRoute('/_app/health-checkups/packages/')({
   component: PackagesPage,
 });
 
-function audience(p: PackageDto): string {
-  const who = p.gender === 'Male' ? 'Men' : p.gender === 'Female' ? 'Women' : 'Everyone';
-  const age =
-    p.minAgeYears !== null && p.maxAgeYears !== null
-      ? `${p.minAgeYears}–${p.maxAgeYears} y`
-      : p.minAgeYears !== null
-        ? `${p.minAgeYears}+ y`
-        : p.maxAgeYears !== null
-          ? `≤ ${p.maxAgeYears} y`
-          : 'all ages';
-  return `${who}, ${age}`;
-}
-
-/** Health packages (MHC-01): price, who they are for and what they include. */
+/**
+ * Health packages (MHC-01): price, who they are for and what they include. The desk that books check-ups reads them; only
+ * whoever may edit packages is offered a new one.
+ */
 function PackagesPage() {
   const navigate = useNavigate();
+  const canEdit = usePermission('healthcheck.packages.manage');
   const [term, setTerm] = useState('');
   const [showInactive, setShowInactive] = useState(false);
   const search = useDebouncedValue(term.trim(), 300);
   const packages = useQuery(checkupQueries.packages(search, showInactive));
+
+  const newPackage = canEdit ? (
+    <Button
+      appearance="primary"
+      icon={<AddRegular />}
+      onClick={() => void navigate({ to: '/health-checkups/packages/$packageId', params: { packageId: 'new' } })}
+    >
+      New package
+    </Button>
+  ) : undefined;
 
   return (
     <Page>
       <PageHeader
         title="Health packages"
         subtitle="Each package is also a billable service: the patient pays the package price once, the tests are not charged separately."
-        actions={
-          <Button
-            appearance="primary"
-            icon={<AddRegular />}
-            onClick={() => void navigate({ to: '/health-checkups/packages/$packageId', params: { packageId: 'new' } })}
-          >
-            New package
-          </Button>
-        }
+        actions={newPackage}
       />
       <Section flush>
         <div style={{ padding: '0 16px 12px' }}>
@@ -80,7 +74,7 @@ function PackagesPage() {
                 </span>
               ),
             },
-            { key: 'for', header: 'For', render: audience },
+            { key: 'for', header: 'For', render: packageAudience },
             { key: 'items', header: 'Includes', width: 110, align: 'end', render: (p) => `${p.items.length} items` },
             {
               key: 'price',
@@ -117,18 +111,12 @@ function PackagesPage() {
             },
           ]}
           emptyTitle="No packages"
-          emptyDescription="Create a package with its tests and consultations, then book patients on it."
-          emptyAction={
-            <Button
-              appearance="primary"
-              icon={<AddRegular />}
-              onClick={() =>
-                void navigate({ to: '/health-checkups/packages/$packageId', params: { packageId: 'new' } })
-              }
-            >
-              New package
-            </Button>
+          emptyDescription={
+            canEdit
+              ? 'Create a package with its tests and consultations, then book patients on it.'
+              : 'No package matches, or none is offered yet.'
           }
+          emptyAction={newPackage}
         />
       </Section>
     </Page>

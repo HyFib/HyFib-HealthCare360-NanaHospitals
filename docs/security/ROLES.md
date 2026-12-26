@@ -69,15 +69,15 @@ all-access); the table shows the defaults.
 
 ### The 32 built-in roles
 
-313 permissions are declared. 1922 of the API's endpoints ask for one or more of them; the column *Endpoints* counts those the role's default permissions open.
+314 permissions are declared. 1922 of the API's endpoints ask for one or more of them; the column *Endpoints* counts those the role's default permissions open.
 
 | Role | Responsibility | Default permissions | Endpoints | Two-step verification | Can be turned off |
 |---|---|---:|---:|---|---|
 | `SuperAdmin` | Full access to everything, including security settings | all (`*`) | 1922 | Required (role) | No, always in use |
-| `HospitalAdmin` | Hospital administration, masters, users and reports | 227 | 1411 | Required (role) | Yes |
+| `HospitalAdmin` | Hospital administration, masters, users and reports | 228 | 1411 | Required (role) | Yes |
 | `Doctor` | Consultants and residents: EMR, orders, e-prescriptions | 92 | 555 | If the user sets it up | Yes |
 | `Nurse` | Nursing care, vitals, ward operations | 89 | 589 | If the user sets it up | Yes |
-| `FrontOffice` | Registration, visits, queue and enquiries | 46 | 359 | If the user sets it up | Yes |
+| `FrontOffice` | Registration, visits, queue and enquiries | 46 | 357 | If the user sets it up | Yes |
 | `Billing` | OP/IP billing and charge management | 30 | 264 | If the user sets it up | Yes |
 | `Cashier` | Payments, receipts and day-end closing | 23 | 210 | If the user sets it up | Yes |
 | `InsuranceDesk` | Insurance verification, pre-authorisation and claims | 23 | 236 | If the user sets it up | Yes |
@@ -113,7 +113,7 @@ Each permission is listed with its name, by the area that declares it.
 - **`SuperAdmin`**: every permission (`*`), including those added by future updates.
 
 <details>
-<summary><strong>HospitalAdmin</strong>: Hospital administration, masters, users and reports (227 permissions)</summary>
+<summary><strong>HospitalAdmin</strong>: Hospital administration, masters, users and reports (228 permissions)</summary>
 
 | Area | May |
 |---|---|
@@ -141,7 +141,7 @@ Each permission is listed with its name, by the area that declares it.
 | Feedback | Receive the alert when a complaint passes its resolution deadline unresolved (`feedback.complaints.escalations`); Handle patient complaints; receives new-complaint alerts (`feedback.complaints.manage`); Maintain feedback forms and QR codes, record feedback and send feedback links (`feedback.manage`); View feedback responses and analytics (`feedback.read`) |
 | Front Office | View the front-office dashboard (`frontoffice.dashboard`); Record and resolve enquiries (`frontoffice.enquiries`); Issue and close visitor passes (`frontoffice.visitors`) |
 | HR | Biometric terminals, attendance, holidays and regularisation approvals (`hr.attendance.manage`); Maintain staff licences and certifications; receives expiry alerts (`hr.credentials.manage`); Add and edit employees, bank details, designations, leave policies; separate employees (`hr.employees.manage`); View the employee master and credentials (`hr.employees.read`); Approve leave for any employee; credit and adjust leave balances (`hr.leave.approve`); Approve overtime for HR: the second and final approval (`hr.overtime.approve`); Approve overtime for the Operations department: the first of its two approvals (`hr.overtime.operations`); Approve payroll, export the bank transfer file and edit professional-tax slabs (`hr.payroll.approve`); Prepare payroll: salary structures, inputs and processing (`hr.payroll.process`); Shifts and duty rosters (`hr.roster.manage`); Employee self-service: own profile, attendance, leave and payslips (`hr.self`) |
-| Health Checkups | Maintain health packages, book and run health checkups (including corporate batches) (`healthcheck.manage`) |
+| Health Checkups | Book and run health checkups (including corporate batches) (`healthcheck.manage`); Create and edit health packages: their tests, who they are for and their price (`healthcheck.packages.manage`) |
 | Housekeeping | Set up the areas cleaned on a schedule, their frequency and checklists (`housekeeping.manage`); Ask housekeeping for a spill, terminal or routine cleaning (`housekeeping.request`); Verify cleaning someone else did, and see the housekeeping report (`housekeeping.verify`); Do the scheduled and asked-for cleaning against the checklists (`housekeeping.work`) |
 | In-patients | Admit patients, edit and cancel admissions (`inpatient.admissions.admit`); Initiate, revoke and complete discharges (`inpatient.admissions.discharge`); View admissions, discharges and census statistics (`inpatient.admissions.read`); Transfer patients between beds and wards (`inpatient.admissions.transfer`); View the live bed board: every ward's beds, their state and who is in them (`inpatient.bedboard.read`); Set up wards, rooms and beds (`inpatient.masters.manage`) |
 | Insurance | Submit claims, record queries and settlements, view receivable ageing (`insurance.claims.manage`); Approve an insurance write-off someone else asked for: the insurer's deductions, or a rejected claim's unpaid balance (`insurance.claims.writeoff.approve`); Maintain insurers, TPAs, corporates, schemes and non-payable items (`insurance.payers.manage`); Record and verify patient insurance policies (`insurance.policies.manage`); Manage cashless pre-authorisations and enhancements (`insurance.preauth.manage`) |
@@ -276,7 +276,7 @@ Each permission is listed with its name, by the area that declares it.
 | Emergency | The ER board: patients in the emergency department, most urgent first, with their waits (`clinical.er.board`) |
 | Front Office | View the front-office dashboard (`frontoffice.dashboard`); Record and resolve enquiries (`frontoffice.enquiries`); Issue and close visitor passes (`frontoffice.visitors`) |
 | HR | Employee self-service: own profile, attendance, leave and payslips (`hr.self`) |
-| Health Checkups | Maintain health packages, book and run health checkups (including corporate batches) (`healthcheck.manage`) |
+| Health Checkups | Book and run health checkups (including corporate batches) (`healthcheck.manage`) |
 | In-patients | Admit patients, edit and cancel admissions (`inpatient.admissions.admit`); View admissions, discharges and census statistics (`inpatient.admissions.read`); Transfer patients between beds and wards (`inpatient.admissions.transfer`) |
 | Integrations | Print barcode/QR labels (UHID cards, wristbands, sample, pharmacy and asset tags) (`integrations.labels.print`) |
 | Laboratory | Register walk-in and outside-referral lab orders; cancel tests (`lab.orders.create`) |

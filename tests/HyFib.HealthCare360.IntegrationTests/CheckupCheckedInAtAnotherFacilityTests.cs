@@ -54,7 +54,7 @@ public sealed class CheckupCheckedInAtAnotherFacilityTests(HospitalServer server
         var billing = await server.SignInAsync(HospitalServer.Users.Billing);
         var admin = await server.SignInAsync(HospitalServer.Users.HospitalAdmin);
         var main = (await admin.GetAsync<AuthUser>("/api/v1/auth/me")).FacilityId.ShouldNotBeNull();
-        var package = await PackageAsync(frontOffice);
+        var package = await PackageAsync();
 
         // The annexe, a facility of the group whose own general tariff prices the check-up above the main hospital's price.
         var annexe = await UserFacilityTests.AnnexeInUseAsync(admin);
@@ -98,7 +98,7 @@ public sealed class CheckupCheckedInAtAnotherFacilityTests(HospitalServer server
         var frontOffice = await server.SignInAsync(HospitalServer.Users.FrontOffice);
         var admin = await server.SignInAsync(HospitalServer.Users.HospitalAdmin);
         var main = await FacilityAsync(admin, (await admin.GetAsync<AuthUser>("/api/v1/auth/me")).FacilityId.ShouldNotBeNull());
-        var package = await PackageAsync(frontOffice);
+        var package = await PackageAsync();
         var patient = await RegisterAsync(frontOffice);
         var booking = await frontOffice.PostAsync<BookingDto>(Bookings, new BookCheckupRequest(patient, package.Id, Today(), null, null));
 
@@ -137,7 +137,7 @@ public sealed class CheckupCheckedInAtAnotherFacilityTests(HospitalServer server
         var frontOffice = await server.SignInAsync(HospitalServer.Users.FrontOffice);
         var admin = await server.SignInAsync(HospitalServer.Users.HospitalAdmin);
         var main = await FacilityAsync(admin, (await admin.GetAsync<AuthUser>("/api/v1/auth/me")).FacilityId.ShouldNotBeNull());
-        var package = await PackageAsync(frontOffice);
+        var package = await PackageAsync();
         var patient = await RegisterAsync(frontOffice);
         var booked = await frontOffice.PostAsync<BookingDto>(Bookings, new BookCheckupRequest(patient, package.Id, Today(), null, null));
 
@@ -169,7 +169,7 @@ public sealed class CheckupCheckedInAtAnotherFacilityTests(HospitalServer server
         var frontOffice = await server.SignInAsync(HospitalServer.Users.FrontOffice);
         var admin = await server.SignInAsync(HospitalServer.Users.HospitalAdmin);
         var main = (await admin.GetAsync<AuthUser>("/api/v1/auth/me")).FacilityId.ShouldNotBeNull();
-        var package = await PackageAsync(frontOffice);
+        var package = await PackageAsync();
         var patient = await RegisterAsync(frontOffice);
         var visit = await CheckupVisitAsync(frontOffice, patient);
         var annexe = await UserFacilityTests.AnnexeInUseAsync(admin);
@@ -208,7 +208,7 @@ public sealed class CheckupCheckedInAtAnotherFacilityTests(HospitalServer server
     private static string CheckIn(BookingDto booking) => $"{Bookings}/{booking.Id}/check-in";
 
     /// <summary>A check-up for anyone, with a general medicine consultation, at the main hospital's price.</summary>
-    private Task<PackageDto> PackageAsync(ApiClient frontOffice) => server.SaveCheckupPackageAsync(frontOffice, new SavePackageRequest(
+    private Task<PackageDto> PackageAsync() => server.SaveCheckupPackageAsync(new SavePackageRequest(
         "HC-CF" + Letters(8).ToUpperInvariant(), "Executive health check", null, PackageGender.Any, MinAgeYears: null, MaxAgeYears: null,
         Price: PackagePrice, IsActive: true, [new PackageItemRequest(PackageItemKind.Consultation, null, "GM", PackageGender.Any, null)], null));
 

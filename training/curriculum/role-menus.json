@@ -1944,7 +1944,8 @@
      "label": "Packages",
      "to": "/health-checkups/packages",
      "permission": [
-      "healthcheck.manage"
+      "healthcheck.manage",
+      "healthcheck.packages.manage"
      ]
     },
     {
@@ -4378,7 +4379,8 @@
        "label": "Packages",
        "to": "/health-checkups/packages",
        "permission": [
-        "healthcheck.manage"
+        "healthcheck.manage",
+        "healthcheck.packages.manage"
        ]
       },
       {
@@ -5250,7 +5252,11 @@
     },
     {
      "name": "healthcheck.manage",
-     "description": "Maintain health packages, book and run health checkups (including corporate batches)"
+     "description": "Book and run health checkups (including corporate batches)"
+    },
+    {
+     "name": "healthcheck.packages.manage",
+     "description": "Create and edit health packages: their tests, who they are for and their price"
     },
     {
      "name": "housekeeping.manage",
@@ -7495,7 +7501,8 @@
        "label": "Packages",
        "to": "/health-checkups/packages",
        "permission": [
-        "healthcheck.manage"
+        "healthcheck.manage",
+        "healthcheck.packages.manage"
        ]
       },
       {
@@ -10555,7 +10562,7 @@
     },
     {
      "name": "healthcheck.manage",
-     "description": "Maintain health packages, book and run health checkups (including corporate batches)"
+     "description": "Book and run health checkups (including corporate batches)"
     },
     {
      "name": "hr.self",
@@ -11256,7 +11263,8 @@
        "label": "Packages",
        "to": "/health-checkups/packages",
        "permission": [
-        "healthcheck.manage"
+        "healthcheck.manage",
+        "healthcheck.packages.manage"
        ]
       },
       {
