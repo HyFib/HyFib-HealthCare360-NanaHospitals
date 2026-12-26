@@ -143,6 +143,24 @@ describe('ABHA details in the patient form (SRS EHR-08)', () => {
     expect(isValidAadhaar('2345 6789 0123')).toBe(false);
   });
 
+  it('takes an Aadhaar number only with the tick that the patient agreed, and never asks for one', () => {
+    const typed = { ...valid, aadhaarNumber: '2345 6789 0124' };
+    expect(patientFormSchema.safeParse(valid).success).toBe(true);
+    const refused = patientFormSchema.safeParse(typed);
+    expect(refused.error?.issues.map((i) => i.path.join('.'))).toEqual(['aadhaarConsent']);
+    expect(patientFormSchema.safeParse({ ...typed, aadhaarConsent: true }).success).toBe(true);
+
+    expect(toPatientPayload({ ...typed, aadhaarConsent: true })).toMatchObject({
+      aadhaarNumber: '2345 6789 0124',
+      aadhaarConsent: true,
+    });
+    // A tick left behind by a number that was cleared goes nowhere.
+    expect(toPatientPayload({ ...valid, aadhaarConsent: true })).toMatchObject({
+      aadhaarNumber: null,
+      aadhaarConsent: false,
+    });
+  });
+
   it('shows the message on the field that is wrong, and leaves blank fields alone', () => {
     expect(patientFormSchema.safeParse(valid).success).toBe(true);
     expect(

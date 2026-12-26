@@ -95,6 +95,8 @@ export interface PatientDetail {
   abhaNumberMasked: string | null;
   abhaAddress: string | null;
   aadhaarLast4: string | null;
+  /** The full Aadhaar number is on record (encrypted); false or absent with `aadhaarLast4`: only those digits are. */
+  aadhaarInFull?: boolean;
   photoFileId: string | null;
   registeredFacilityId: string;
   registeredAt: string;
@@ -185,6 +187,8 @@ export interface PatientFormPayload {
   abhaNumber: string | null;
   abhaAddress: string | null;
   aadhaarNumber: string | null;
+  /** The patient, told why it is asked for and that it is their choice, agreed to give the number: needed with one. */
+  aadhaarConsent?: boolean;
   photoFileId: string | null;
   isVip: boolean;
   notes: string | null;

@@ -1,6 +1,7 @@
 import {
   Button,
   Caption1,
+  Checkbox,
   Dialog,
   DialogActions,
   DialogBody,
@@ -47,7 +48,10 @@ import { useState } from 'react';
 import { api } from '@/lib/api';
 import { useLetterhead } from '@/lib/letterhead';
 import { frontOfficeQueries, type IssueVisitorPassRequest, type VisitorPassDto } from '@/modules/front-office/api';
+import { AADHAAR_CONSENT_LABEL, AADHAAR_INVALID, maskedAadhaar, openPath } from '@/modules/patients/aadhaar';
+import { OpenAadhaarButton } from '@/modules/patients/PatientAadhaar';
 import { PatientPicker, type PickedPatient } from '@/modules/patients/PatientPicker';
+import { isValidAadhaar } from '@/modules/patients/validation';
 
 export const Route = createFileRoute('/_app/front-office/visitors')({
   component: VisitorPassesPage,
@@ -126,7 +130,7 @@ function VisitorPassesPage() {
               <SearchBox
                 value={term}
                 onChange={(_, d) => setTerm(d.value)}
-                placeholder="Pass number, visitor or patient"
+                placeholder="Pass number, visitor or an attendant's Aadhaar"
               />
             </Field>
             <Switch
@@ -158,6 +162,12 @@ function VisitorPassesPage() {
                 <span>
                   <Text weight="semibold">{p.visitorName}</Text>
                   <Caption1 block>{p.isAttendant ? 'Attendant' : 'Visitor'}</Caption1>
+                  {p.aadhaarInFull && p.idProofLast4 && (
+                    <Caption1 block>
+                      Aadhaar {maskedAadhaar(p.idProofLast4)}{' '}
+                      <OpenAadhaarButton path={openPath.visitorPass(p.id)} whose={p.visitorName} />
+                    </Caption1>
+                  )}
                 </span>
               ),
             },
@@ -262,8 +272,12 @@ function IssuePassDialog({ onClose, onIssued }: { onClose: () => void; onIssued:
   const [location, setLocation] = useState('');
   const [isAttendant, setIsAttendant] = useState(false);
   const [validHours, setValidHours] = useState(4);
+  const [aadhaarConsent, setAadhaarConsent] = useState(false);
 
   const phoneInvalid = phone.trim() !== '' && normalizePhone(phone) === null;
+  // An attendant's Aadhaar number is the one ID number kept in full, with their agreement (server `KeepsAadhaar`).
+  const keepsAadhaar = isAttendant && idProofType === 'Aadhaar' && idProofNumber.trim() !== '';
+  const aadhaarInvalid = keepsAadhaar && !isValidAadhaar(idProofNumber);
 
   const issue = useMutation({
     mutationFn: async (): Promise<VisitorPassDto> => {
@@ -278,6 +292,7 @@ function IssuePassDialog({ onClose, onIssued }: { onClose: () => void; onIssued:
         location: location.trim() || null,
         isAttendant,
         validHours,
+        aadhaarConsent: keepsAadhaar && aadhaarConsent,
       };
       const created = await api.post<{ id: string; passNumber: string; validUntil: string }>(
         '/api/v1/front-office/visitor-passes',
@@ -324,6 +339,7 @@ function IssuePassDialog({ onClose, onIssued }: { onClose: () => void; onIssued:
       location,
       isAttendant,
       validHours,
+      aadhaarConsent,
     }),
     busy: issue.isPending,
     onClose,
@@ -368,7 +384,16 @@ function IssuePassDialog({ onClose, onIssued }: { onClose: () => void; onIssued:
                   ))}
                 </Select>
               </Field>
-              <Field label="ID number" hint="Only the last 4 characters are kept">
+              <Field
+                label="ID number"
+                hint={
+                  isAttendant && idProofType === 'Aadhaar'
+                    ? 'Optional. Kept encrypted; staff see the last 4 digits'
+                    : 'Only the last 4 characters are kept'
+                }
+                validationMessage={aadhaarInvalid ? AADHAAR_INVALID : undefined}
+                validationState={aadhaarInvalid ? 'error' : 'none'}
+              >
                 <Input value={idProofNumber} onChange={(_, d) => setIdProofNumber(d.value)} disabled={!idProofType} />
               </Field>
               <Field label="Purpose">
@@ -392,12 +417,25 @@ function IssuePassDialog({ onClose, onIssued }: { onClose: () => void; onIssued:
               }}
               label="Attendant (stays with the in-patient)"
             />
+            {keepsAadhaar && (
+              <Checkbox
+                checked={aadhaarConsent}
+                onChange={(_, d) => setAadhaarConsent(d.checked === true)}
+                label={AADHAAR_CONSENT_LABEL}
+              />
+            )}
           </DialogContent>
           <DialogActions>
             <Button onClick={guard.requestClose}>Cancel</Button>
             <Button
               appearance="primary"
-              disabled={!visitorName.trim() || phoneInvalid || issue.isPending}
+              disabled={
+                !visitorName.trim() ||
+                phoneInvalid ||
+                aadhaarInvalid ||
+                (keepsAadhaar && !aadhaarConsent) ||
+                issue.isPending
+              }
               onClick={() => issue.mutate()}
             >
               Issue and print

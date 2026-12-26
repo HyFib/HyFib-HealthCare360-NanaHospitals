@@ -516,6 +516,9 @@ export interface AdmitPatientRequest {
   attendantName: string | null;
   attendantRelation: string | null;
   attendantPhone: string | null;
+  /** The attendant's Aadhaar number, if they choose to give it, with their agreement. */
+  attendantAadhaarNumber?: string | null;
+  attendantAadhaarConsent?: boolean;
   admittedAt: string | null;
   notes: string | null;
   notifyPatient: boolean;
@@ -542,6 +545,9 @@ export interface UpdateAdmissionRequest {
   attendantName: string | null;
   attendantRelation: string | null;
   attendantPhone: string | null;
+  /** null keeps the number on the stay (it goes with an attendant whose name changes); an empty string removes it. */
+  attendantAadhaarNumber?: string | null;
+  attendantAadhaarConsent?: boolean;
   notes: string | null;
   version: number;
   /**
@@ -643,6 +649,8 @@ export interface AdmissionDetail {
   attendantName: string | null;
   attendantRelation: string | null;
   attendantPhone: string | null;
+  /** The last four digits of the attendant's Aadhaar number, if they gave it. */
+  attendantAadhaarLast4?: string | null;
   notes: string | null;
   lengthOfStayDays: number;
   dischargeInitiatedAt: string | null;

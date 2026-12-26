@@ -78,6 +78,8 @@ import { printAdmissionSlip, printWristband } from '@/modules/inpatient/print';
 import { ReasonDialog } from '@/modules/inpatient/ReasonDialog';
 import { formatDuration } from '@/modules/inpatient/time';
 import { TransferDialog } from '@/modules/inpatient/TransferDialog';
+import { maskedAadhaar, openPath } from '@/modules/patients/aadhaar';
+import { OpenAadhaarButton } from '@/modules/patients/PatientAadhaar';
 
 type TabId = 'overview' | 'beds' | 'visits' | 'charges' | 'diet';
 const TABS: TabId[] = ['overview', 'beds', 'visits', 'charges', 'diet'];
@@ -473,6 +475,12 @@ function Overview({ admission: a }: { admission: AdmissionDetail }) {
         <Detail label="Payment by">{PAYER_LABEL[a.payerType] ?? humanize(a.payerType)}</Detail>
         {a.policyNumberMasked && <Detail label="Policy / TPA card">{a.policyNumberMasked}</Detail>}
         <Detail label="Attendant">{attendant}</Detail>
+        {a.attendantAadhaarLast4 && (
+          <Detail label="Attendant's Aadhaar">
+            {maskedAadhaar(a.attendantAadhaarLast4)}{' '}
+            <OpenAadhaarButton path={openPath.admissionAttendant(a.id)} whose={a.attendantName ?? 'the attendant'} />
+          </Detail>
+        )}
         <Detail label="Provisional diagnosis" wide>
           {a.provisionalDiagnosis}
         </Detail>

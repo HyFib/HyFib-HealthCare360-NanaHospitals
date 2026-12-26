@@ -120,6 +120,8 @@ export interface VisitorPassDto {
   validUntil: string;
   status: VisitorPassStatus;
   checkedOutAt: string | null;
+  /** The attendant's Aadhaar number is kept in full, encrypted; `idProofLast4` shows of it. */
+  aadhaarInFull?: boolean;
 }
 
 export interface IssueVisitorPassRequest {
@@ -133,6 +135,8 @@ export interface IssueVisitorPassRequest {
   location: string | null;
   isAttendant: boolean;
   validHours: number;
+  /** The attendant agreed to give their Aadhaar number: needed when it is the ID an attendant shows. */
+  aadhaarConsent?: boolean;
 }
 
 export interface VisitFilters {

@@ -91,6 +91,11 @@ function hasVerhoeffCheckDigit(digits: string): boolean {
   return check === 0;
 }
 
+/** The refusals of an Aadhaar number, as the server words them. */
+export const AADHAAR_INVALID = 'Enter a valid 12-digit Aadhaar number.';
+export const AADHAAR_CONSENT_NEEDED =
+  'Tell the person why the hospital asks for the number and that they need not give it, then tick that they agreed.';
+
 /** Aadhaar: 12 digits, first digit 2–9, valid Verhoeff checksum (same rule as the server). */
 export function isValidAadhaar(value: string): boolean {
   const digits = value.replace(/\D/g, '');
@@ -179,7 +184,9 @@ export const patientFormSchema = z
     aadhaarNumber: z
       .string()
       .trim()
-      .refine((v) => !v || isValidAadhaar(v), 'Enter a valid 12-digit Aadhaar number.'),
+      .refine((v) => !v || isValidAadhaar(v), AADHAAR_INVALID),
+    /** The patient agreed to give the Aadhaar number typed (needed with one). */
+    aadhaarConsent: z.boolean(),
     /** The stored photo's file id (see PatientPhotoField); the server checks it again. */
     photoFileId: z.string().nullable(),
     isVip: z.boolean(),
@@ -190,6 +197,10 @@ export const patientFormSchema = z
     privacyNoticeGiven: z.boolean(),
   })
   .superRefine((v, ctx) => {
+    if (v.aadhaarNumber && !v.aadhaarConsent) {
+      ctx.addIssue({ code: 'custom', path: ['aadhaarConsent'], message: AADHAAR_CONSENT_NEEDED });
+    }
+
     const abhaAddressChanged = v.abhaAddress.toLowerCase() !== v.abhaAddressOnFile.trim().toLowerCase();
     if (v.abhaAddress && abhaAddressChanged && !isValidAbhaAddress(v.abhaAddress)) {
       ctx.addIssue({
@@ -246,6 +257,7 @@ export const emptyPatientForm: PatientFormValues = {
   abhaAddress: '',
   abhaAddressOnFile: '',
   aadhaarNumber: '',
+  aadhaarConsent: false,
   photoFileId: null,
   isVip: false,
   notes: '',
@@ -297,6 +309,7 @@ export function toPatientPayload(values: PatientFormValues): PatientFormPayload 
     abhaNumber: orNull(values.abhaNumber),
     abhaAddress: orNull(values.abhaAddress),
     aadhaarNumber: orNull(values.aadhaarNumber),
+    aadhaarConsent: values.aadhaarNumber.trim() !== '' && values.aadhaarConsent,
     // For an update use photoChange(): sending the current photo is right for a new patient only.
     photoFileId: values.photoFileId,
     isVip: values.isVip,
@@ -364,8 +377,17 @@ export interface RecordChangesAsked {
 const sameText = (a: string | null | undefined, b: string | null | undefined) => (a ?? '').trim() === (b ?? '').trim();
 
 /**
+ * Whether the Aadhaar number typed is the record's first, or the whole of a number of which only the last four digits were
+ * kept: saved at once, as the server does (`PatientRegistrationService.UpdateAsync`), not an identity change.
+ */
+function addsAadhaar(typed: string, patient: PatientDetail): boolean {
+  const digits = typed.replace(/\D/g, '');
+  return patient.aadhaarLast4 === null || (!patient.aadhaarInFull && digits.endsWith(patient.aadhaarLast4));
+}
+
+/**
  * What of the identity, the restriction and the deceased status `values` change from `patient` (the ABHA number and
- * Aadhaar are write-only: a number entered, or one removed, is a change).
+ * Aadhaar are write-only: a number entered, or one removed, is a change; a first Aadhaar number is not).
  */
 export function recordChangesAsked(
   values: PatientFormValues,
@@ -393,7 +415,7 @@ export function recordChangesAsked(
   if (!sameText(values.abhaAddress.toLowerCase(), (patient.abhaAddress ?? '').toLowerCase())) {
     identity.push('ABHA address');
   }
-  if (values.aadhaarNumber.trim() !== '' || options.removeAadhaar) {
+  if (options.removeAadhaar || (values.aadhaarNumber.trim() !== '' && !addsAadhaar(values.aadhaarNumber, patient))) {
     identity.push('Aadhaar');
   }
   return {
