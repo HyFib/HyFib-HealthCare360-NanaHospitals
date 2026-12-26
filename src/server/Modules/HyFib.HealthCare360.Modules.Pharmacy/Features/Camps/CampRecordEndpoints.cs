@@ -5,6 +5,7 @@ using HyFib.HealthCare360.Modules.Pharmacy.Services;
 using HyFib.HealthCare360.Platform.Identity;
 using HyFib.HealthCare360.Platform.Security;
 using HyFib.HealthCare360.Platform.Settings;
+using Microsoft.AspNetCore.Mvc;
 
 namespace HyFib.HealthCare360.Modules.Pharmacy.Features.Camps;
 
@@ -12,8 +13,7 @@ namespace HyFib.HealthCare360.Modules.Pharmacy.Features.Camps;
 /// /api/v1/camp-records: the people seen at medical camps, with their vital signs, apart from the camps' medicines
 /// (<see cref="CampEndpoints"/>). Health details of people who are not registered patients. Recording them
 /// (<c>camps.records.enter</c>) is answered with a number, never with what is on record; seeing, searching and correcting them
-/// is <c>camps.records.manage</c>, and reading them is recorded as PHI access. By default every staff role records people, and
-/// the administration alone sees them.
+/// is <c>camps.records.manage</c>, and reading them is recorded as PHI access. Both are the administration's by default.
 /// </summary>
 internal static class CampRecordEndpoints
 {
@@ -27,6 +27,13 @@ internal static class CampRecordEndpoints
         group.MapPost("/camps/{campId:guid}/visitors", async (Guid campId, SaveCampVisitorRequest r, CampVisitorService visitors, CancellationToken ct) =>
                 (await visitors.RecordAsync(campId, r, ct)).ToCreated(v => $"/api/v1/camp-records/visitors/{v.Id}"))
             .RequirePermission(PharmacyPermissions.CampRecordsEnter).WithValidation<SaveCampVisitorRequest>();
+
+        // Many people at once, from the hospital's Excel format.
+        group.MapGet("/camps/{campId:guid}/format", Format).RequirePermission(PharmacyPermissions.CampRecordsManage);
+        group.MapPost("/camps/{campId:guid}/uploads", Upload).RequirePermission(PharmacyPermissions.CampRecordsManage)
+            // Bearer-token API called by the staff app and HC360 Desktop (no cookie authentication), so antiforgery does not apply.
+            .DisableAntiforgery()
+            .WithMetadata(new RequestSizeLimitAttribute(CampVisitorFile.MaxBytes + (1024 * 1024)));
 
         group.MapGet("/visitors", List).RequirePermission(PharmacyPermissions.CampRecordsManage);
         group.MapGet("/visitors/{id:guid}", Get).RequirePermission(PharmacyPermissions.CampRecordsManage);
@@ -86,6 +93,34 @@ internal static class CampRecordEndpoints
                                 && v.DiastolicBp == null && v.SpO2 == null && v.HeightCm == null && v.WeightKg == null && v.BloodGlucose == null)));
     }
 
+    /// <summary>The Excel file to fill in for the camp: a sheet with the columns, and one that says what goes in each.</summary>
+    private static async Task<IResult> Format(Guid campId, HospitalDbContext db, CancellationToken ct) =>
+        await db.Set<MedicalCamp>().AsNoTracking().FirstOrDefaultAsync(c => c.Id == campId, ct) is { } camp
+            ? TypedResults.File(CampVisitorFile.Format(camp), CampVisitorFile.ContentType, $"camp-visitors-{camp.Number}.xlsx")
+            : Error.NotFound(nameof(MedicalCamp), campId).ToProblem();
+
+    /// <summary>
+    /// Multipart <c>file</c> (the filled format, at most 5 MB and 2,000 people) and optional <c>dryRun</c>: true reads the file
+    /// and says what would be saved. 200 with the rows to correct, which save nobody; 400 <c>file</c> when it cannot be read or is
+    /// another file or camp's; 422 <c>camp.closed</c>. The file itself is not kept.
+    /// </summary>
+    private static async Task<IResult> Upload(Guid campId, IFormFile? file, [FromForm] bool? dryRun, CampVisitorService visitors, CancellationToken ct)
+    {
+        if (file is null || file.Length == 0)
+        {
+            return Error.Field("file", "Choose the filled Excel file.").ToProblem();
+        }
+
+        if (file.Length > CampVisitorFile.MaxBytes)
+        {
+            return Error.Field("file", "The file is larger than 5 MB, more than a camp's list is. Use the format downloaded here, without pictures.").ToProblem();
+        }
+
+        using var content = new MemoryStream((int)file.Length);
+        await file.CopyToAsync(content, ct);
+        return (await visitors.UploadAsync(campId, content.ToArray(), dryRun == true, ct)).ToOk();
+    }
+
     /// <summary>
     /// The people recorded at every camp, the latest camp and person first; those entered in error are left out. The search is a
     /// name, a phone number (either of the person's), the full Aadhaar number, or within one camp the person's number there.
@@ -143,7 +178,7 @@ internal static class CampRecordEndpoints
             return new CampVisitorListItem(
                 v.Id, c.Id, c.Number, c.Name, c.CampDate, v.SerialNumber, v.Name, v.AgeYears, v.AgeMonths, Masked(v.Phone), Masked(v.AlternatePhone), v.AadhaarLast4,
                 v.HasVitals, v.TemperatureCelsius, v.Pulse, v.RespiratoryRate, v.SystolicBp, v.DiastolicBp, v.SpO2, v.HeightCm, v.WeightKg, v.Bmi, v.BloodGlucose,
-                v.GlucoseTiming, v.Flags(c.CampDate), v.CreatedAt, v.CreatedBy is { } by ? users.GetValueOrDefault(by) : null, CampVisitor.KeepUntil(c.CampDate, years),
+                v.GlucoseTiming, v.Flags(c.CampDate), v.MayContact, v.CreatedAt, v.CreatedBy is { } by ? users.GetValueOrDefault(by) : null, CampVisitor.KeepUntil(c.CampDate, years),
                 AadhaarInFull: v.AadhaarCipher is not null);
         }));
     }
@@ -175,7 +210,7 @@ internal static class CampRecordEndpoints
         return TypedResults.Ok(new CampVisitorDetail(
             v.Id, camp.Id, camp.Number, camp.Name, camp.CampDate, camp.Status, v.SerialNumber, v.Name, v.AgeYears, v.AgeMonths, v.Phone, v.AlternatePhone, v.AadhaarLast4,
             v.Temperature, v.TemperatureUnit, v.Pulse, v.RespiratoryRate, v.SystolicBp, v.DiastolicBp, v.SpO2, v.HeightCm, v.WeightKg, v.Bmi, v.BloodGlucose,
-            v.GlucoseTiming, v.Flags(camp.CampDate), v.IsEnteredInError, v.EnteredInErrorReason,
+            v.GlucoseTiming, v.Flags(camp.CampDate), v.MayContact, v.IsEnteredInError, v.EnteredInErrorReason,
             CampVisitor.KeepUntil(camp.CampDate, await RecordRetention.CampYearsAsync(settings, ct)), v.Version));
     }
 
