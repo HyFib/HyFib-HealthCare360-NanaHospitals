@@ -93,8 +93,7 @@ function hasVerhoeffCheckDigit(digits: string): boolean {
 
 /** The refusals of an Aadhaar number, as the server words them. */
 export const AADHAAR_INVALID = 'Enter a valid 12-digit Aadhaar number.';
-export const AADHAAR_CONSENT_NEEDED =
-  'Tell the person why the hospital asks for the number and that they need not give it, then tick that they agreed.';
+export const AADHAAR_CONSENT_NEEDED = 'Tick "The person agreed" to keep the Aadhaar number.';
 
 /** Aadhaar: 12 digits, first digit 2–9, valid Verhoeff checksum (same rule as the server). */
 export function isValidAadhaar(value: string): boolean {

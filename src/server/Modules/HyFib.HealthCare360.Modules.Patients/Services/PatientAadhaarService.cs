@@ -15,7 +15,8 @@ namespace HyFib.HealthCare360.Modules.Patients.Services;
 /// </para>
 /// </summary>
 public sealed class PatientAadhaarService(
-    HospitalDbContext db, IFieldProtector protector, PatientAccessGuard guard, AadhaarOpening opening, IAuditLogger audit, TimeProvider time)
+    HospitalDbContext db, IFieldProtector protector, PatientAccessGuard guard, AadhaarOpening opening, IAuditLogger audit, ICurrentUser currentUser,
+    TimeProvider time)
 {
     /// <summary>Audit action of an Aadhaar number added to a patient's record, or completed on it, at a desk.</summary>
     public const string RecordedAction = "patient.aadhaar_recorded";
@@ -76,7 +77,7 @@ public sealed class PatientAadhaarService(
             return InUse(holder);
         }
 
-        patient.KeepAadhaar(number, time.GetUtcNow());
+        patient.KeepAadhaar(number, new AadhaarConsent(time.GetUtcNow(), currentUser.UserId));
         audit.Add(Recorded(patient));
         try
         {

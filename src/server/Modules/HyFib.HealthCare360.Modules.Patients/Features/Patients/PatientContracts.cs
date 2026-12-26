@@ -125,7 +125,7 @@ public sealed record PatientSummary(
 /// (registered since, by another desk), or any when none are named, is shown (409) rather than confirmed unseen.
 /// </param>
 /// <param name="AadhaarConsent">
-/// The patient, told why the Aadhaar number is asked for and that giving it is their choice, agreed to give it. Needed with
+/// The desk ticked that the patient agreed to give the Aadhaar number. Needed with
 /// <paramref name="AadhaarNumber"/>, which nobody has to give.
 /// </param>
 public sealed record RegisterPatientRequest(

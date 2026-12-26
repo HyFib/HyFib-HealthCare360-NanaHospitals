@@ -91,9 +91,11 @@ public sealed record PatientIdentity(
 
 /// <summary>The stored (encrypted or indexed) form of the national identifiers asked for; never the numbers themselves.</summary>
 /// <param name="AadhaarCipher">The Aadhaar number asked for, encrypted; null when it does not change, is removed, or was asked for before HC360 kept it in full.</param>
-/// <param name="AadhaarConsentAt">When the patient agreed to give it.</param>
+/// <param name="AadhaarConsentAt">When the desk ticked that the patient agreed to give it.</param>
+/// <param name="AadhaarConsentBy">The member of staff who ticked it.</param>
 public sealed record PatientIdentifiers(
-    string? AbhaNumberCipher, string? AbhaNumberIndex, string? AadhaarIndex, string? AadhaarCipher = null, DateTimeOffset? AadhaarConsentAt = null);
+    string? AbhaNumberCipher, string? AbhaNumberIndex, string? AadhaarIndex, string? AadhaarCipher = null, DateTimeOffset? AadhaarConsentAt = null,
+    Guid? AadhaarConsentBy = null);
 
 /// <summary>An identity change as asked, the identity it replaces, and the identifiers it sets (when they change).</summary>
 public sealed record PatientIdentityPayload(
@@ -373,8 +375,8 @@ public sealed class PatientRecordApprovals(
 
         if (asked.AadhaarChanged)
         {
-            (p.AadhaarLast4, p.AadhaarIndex, p.AadhaarCipher, p.AadhaarConsentAt) =
-                (a.AadhaarLast4, asked.Identifiers.AadhaarIndex, asked.Identifiers.AadhaarCipher, asked.Identifiers.AadhaarConsentAt);
+            (p.AadhaarLast4, p.AadhaarIndex, p.AadhaarCipher) = (a.AadhaarLast4, asked.Identifiers.AadhaarIndex, asked.Identifiers.AadhaarCipher);
+            (p.AadhaarConsentAt, p.AadhaarConsentBy) = (asked.Identifiers.AadhaarConsentAt, asked.Identifiers.AadhaarConsentBy);
         }
 
         var words = PatientIdentity.Describe(asked.Before, a, p.IsVip);

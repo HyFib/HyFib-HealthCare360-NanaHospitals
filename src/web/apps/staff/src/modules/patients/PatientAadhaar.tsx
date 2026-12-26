@@ -131,10 +131,7 @@ export function AddAadhaarDialog({
           <DialogTitle>{last4 ? `Add the full number ending ${last4}` : 'Add Aadhaar number'}</DialogTitle>
           <DialogContent>
             <div className={styles.form}>
-              <Text>
-                It is optional: a patient is served the same without it. HC360 keeps the number encrypted and shows
-                staff its last four digits.
-              </Text>
+              <Text>Optional. HC360 keeps the number encrypted and shows staff its last four digits.</Text>
               <Field
                 label="Aadhaar number"
                 validationMessage={invalid ? AADHAAR_INVALID : undefined}

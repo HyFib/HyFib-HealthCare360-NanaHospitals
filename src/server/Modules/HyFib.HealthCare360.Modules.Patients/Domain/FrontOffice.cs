@@ -76,7 +76,7 @@ public sealed class VisitorPass : AuditableEntity, IFacilityScoped
     [SensitiveData]
     public string? AadhaarIndex { get; set; }
 
-    /// <summary>When the attendant agreed to give it.</summary>
+    /// <summary>When the desk ticked that the attendant agreed to give it; whoever issued the pass ticked it.</summary>
     public DateTimeOffset? AadhaarConsentAt { get; set; }
 
     public string? Purpose { get; set; }

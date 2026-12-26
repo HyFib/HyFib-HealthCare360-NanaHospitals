@@ -26,6 +26,13 @@ namespace HyFib.HealthCare360.Server.Persistence.Migrations
                 type: "timestamp with time zone",
                 nullable: true);
 
+            migrationBuilder.AddColumn<Guid>(
+                name: "aadhaar_consent_by",
+                schema: "patients",
+                table: "patients",
+                type: "uuid",
+                nullable: true);
+
             migrationBuilder.AddColumn<string>(
                 name: "aadhaar_cipher",
                 schema: "patients",
@@ -64,6 +71,13 @@ namespace HyFib.HealthCare360.Server.Persistence.Migrations
                 type: "timestamp with time zone",
                 nullable: true);
 
+            migrationBuilder.AddColumn<Guid>(
+                name: "attendant_aadhaar_consent_by",
+                schema: "inpatient",
+                table: "admissions",
+                type: "uuid",
+                nullable: true);
+
             migrationBuilder.AddColumn<string>(
                 name: "attendant_aadhaar_index",
                 schema: "inpatient",
@@ -86,6 +100,20 @@ namespace HyFib.HealthCare360.Server.Persistence.Migrations
                 table: "camp_visitors",
                 type: "character varying(256)",
                 maxLength: 256,
+                nullable: true);
+
+            migrationBuilder.AddColumn<DateTimeOffset>(
+                name: "aadhaar_consent_at",
+                schema: "pharmacy",
+                table: "camp_visitors",
+                type: "timestamp with time zone",
+                nullable: true);
+
+            migrationBuilder.AddColumn<Guid>(
+                name: "aadhaar_consent_by",
+                schema: "pharmacy",
+                table: "camp_visitors",
+                type: "uuid",
                 nullable: true);
 
             migrationBuilder.CreateIndex(
@@ -127,6 +155,11 @@ namespace HyFib.HealthCare360.Server.Persistence.Migrations
                 table: "patients");
 
             migrationBuilder.DropColumn(
+                name: "aadhaar_consent_by",
+                schema: "patients",
+                table: "patients");
+
+            migrationBuilder.DropColumn(
                 name: "aadhaar_cipher",
                 schema: "patients",
                 table: "visitor_passes");
@@ -152,6 +185,11 @@ namespace HyFib.HealthCare360.Server.Persistence.Migrations
                 table: "admissions");
 
             migrationBuilder.DropColumn(
+                name: "attendant_aadhaar_consent_by",
+                schema: "inpatient",
+                table: "admissions");
+
+            migrationBuilder.DropColumn(
                 name: "attendant_aadhaar_index",
                 schema: "inpatient",
                 table: "admissions");
@@ -163,6 +201,16 @@ namespace HyFib.HealthCare360.Server.Persistence.Migrations
 
             migrationBuilder.DropColumn(
                 name: "aadhaar_cipher",
+                schema: "pharmacy",
+                table: "camp_visitors");
+
+            migrationBuilder.DropColumn(
+                name: "aadhaar_consent_at",
+                schema: "pharmacy",
+                table: "camp_visitors");
+
+            migrationBuilder.DropColumn(
+                name: "aadhaar_consent_by",
                 schema: "pharmacy",
                 table: "camp_visitors");
         }

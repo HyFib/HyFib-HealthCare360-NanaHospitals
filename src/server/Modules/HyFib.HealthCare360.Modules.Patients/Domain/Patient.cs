@@ -111,8 +111,11 @@ public sealed class Patient : AuditableEntity
     [SensitiveData]
     public string? AadhaarIndex { get; set; }
 
-    /// <summary>When the desk recorded that the patient, told why it is asked for and that it is their choice, agreed to give the number.</summary>
+    /// <summary>When the desk ticked that the patient agreed to give the number.</summary>
     public DateTimeOffset? AadhaarConsentAt { get; set; }
+
+    /// <summary>The member of staff who ticked it.</summary>
+    public Guid? AadhaarConsentBy { get; set; }
 
     public Guid? PhotoFileId { get; set; }
     public Guid RegisteredFacilityId { get; set; }
@@ -187,18 +190,20 @@ public sealed class Patient : AuditableEntity
         }
     }
 
-    /// <summary>Keeps the Aadhaar number the patient gave, agreeing to it at <paramref name="consentAt"/>.</summary>
-    public void KeepAadhaar(KeptAadhaar number, DateTimeOffset consentAt)
+    /// <summary>Keeps the Aadhaar number the patient gave, with the desk's tick that they agreed.</summary>
+    public void KeepAadhaar(KeptAadhaar number, AadhaarConsent consent)
     {
         ArgumentNullException.ThrowIfNull(number);
-        (AadhaarCipher, AadhaarLast4, AadhaarIndex, AadhaarConsentAt) = (number.Cipher, number.Last4, number.Index, consentAt);
+        ArgumentNullException.ThrowIfNull(consent);
+        (AadhaarCipher, AadhaarLast4, AadhaarIndex) = (number.Cipher, number.Last4, number.Index);
+        (AadhaarConsentAt, AadhaarConsentBy) = (consent.At, consent.By);
     }
 
     /// <summary>Takes the Aadhaar number off the record, with the consent it was kept on.</summary>
     public void RemoveAadhaar()
     {
         AadhaarCipher = AadhaarLast4 = AadhaarIndex = null;
-        AadhaarConsentAt = null;
+        (AadhaarConsentAt, AadhaarConsentBy) = (null, null);
     }
 
     public static string ComposeFullName(string firstName, string? middleName, string? lastName) =>

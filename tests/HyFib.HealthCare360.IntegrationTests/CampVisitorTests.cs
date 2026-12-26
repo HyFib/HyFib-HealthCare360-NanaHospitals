@@ -95,7 +95,7 @@ public sealed class CampVisitorTests(HospitalServer server)
         var admin = await server.SignInAsync(Users.HospitalAdmin);
         var (one, other) = (await CampAsync(pharmacist), await CampAsync(pharmacist, server.Today.AddDays(-3)));
         var first = await admin.PostAsync<CampVisitorSaved>(Path(one), Person("Ponni K.", 45, "98000 31001") with { AlternatePhone = "98000 31002" });
-        var again = await admin.PostAsync<CampVisitorSaved>(Path(other), Person("Ponni Kannan", 45, "98000 31002") with { AadhaarNumber = "2345 6789 0124" });
+        var again = await admin.PostAsync<CampVisitorSaved>(Path(other), Person("Ponni Kannan", 45, "98000 31002") with { AadhaarNumber = "2345 6789 0124", AadhaarConsent = true });
 
         (await FindAsync("9800031001")).ShouldBe([first.Id]);
         (await FindAsync("98000 31002")).ShouldBe([first.Id, again.Id], ignoreOrder: true);
@@ -113,7 +113,7 @@ public sealed class CampVisitorTests(HospitalServer server)
         var pharmacist = await server.SignInAsync(Users.Pharmacist);
         var admin = await server.SignInAsync(Users.HospitalAdmin);
         var camp = await CampAsync(pharmacist);
-        var person = await admin.PostAsync<CampVisitorSaved>(Path(camp), Person("Rani V.", 52, "98000 32001") with { AadhaarNumber = "9999 4105 7058" });
+        var person = await admin.PostAsync<CampVisitorSaved>(Path(camp), Person("Rani V.", 52, "98000 32001") with { AadhaarNumber = "9999 4105 7058", AadhaarConsent = true });
 
         (await admin.GetAsync<CampVisitorDetail>($"{Visitors}/{person.Id}")).AadhaarLast4.ShouldBe("7058");
         await using (var scope = server.Services.CreateAsyncScope())
@@ -125,6 +125,8 @@ public sealed class CampVisitorTests(HospitalServer server)
             row.ShouldNotContain(number);
             row.ShouldContain("7058");
             var visitor = await db.Set<CampVisitor>().AsNoTracking().SingleAsync(v => v.Id == person.Id, Ct);
+            visitor.AadhaarConsentBy.ShouldBe((await admin.GetAsync<AuthUser>("/api/v1/auth/me")).Id, "who ticked that the person agreed");
+            visitor.AadhaarConsentAt.ShouldNotBeNull();
             var id = person.Id.ToString();
             var trail = await db.Set<AuditEvent>().AsNoTracking().Where(a => a.EntityId == id || a.EntityId == camp.ToString()).ToListAsync(Ct);
             trail.ShouldNotBeEmpty();
@@ -152,7 +154,7 @@ public sealed class CampVisitorTests(HospitalServer server)
         }
 
         // The same number again at the camp is asked about, whatever the name; the answer does not repeat it.
-        var repeated = await RefusedAsync(admin, Path(camp), Person("R. Velu", 52, "98000 32002") with { AadhaarNumber = number }, HttpStatusCode.Conflict);
+        var repeated = await RefusedAsync(admin, Path(camp), Person("R. Velu", 52, "98000 32002") with { AadhaarNumber = number, AadhaarConsent = true }, HttpStatusCode.Conflict);
         repeated.GetProperty("code").GetString().ShouldBe("camp_visitor.repeated");
         repeated.ToString().ShouldNotContain("7058");
 

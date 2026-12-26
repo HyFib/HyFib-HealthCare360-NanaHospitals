@@ -25684,6 +25684,10 @@ namespace HyFib.HealthCare360.Server.Persistence.Migrations
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("attendant_aadhaar_consent_at");
 
+                    b.Property<Guid?>("AttendantAadhaarConsentBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("attendant_aadhaar_consent_by");
+
                     b.Property<string>("AttendantAadhaarIndex")
                         .HasMaxLength(64)
                         .HasColumnType("character varying(64)")
@@ -31297,6 +31301,10 @@ namespace HyFib.HealthCare360.Server.Persistence.Migrations
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("aadhaar_consent_at");
 
+                    b.Property<Guid?>("AadhaarConsentBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("aadhaar_consent_by");
+
                     b.Property<string>("AadhaarIndex")
                         .HasMaxLength(64)
                         .HasColumnType("character varying(64)")
@@ -33382,6 +33390,14 @@ namespace HyFib.HealthCare360.Server.Persistence.Migrations
                         .HasColumnType("character varying(256)")
                         .HasColumnName("aadhaar_cipher")
                         .HasAnnotation("HC360:ProtectedValue", true);
+
+                    b.Property<DateTimeOffset?>("AadhaarConsentAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("aadhaar_consent_at");
+
+                    b.Property<Guid?>("AadhaarConsentBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("aadhaar_consent_by");
 
                     b.Property<string>("AadhaarIndex")
                         .HasMaxLength(64)

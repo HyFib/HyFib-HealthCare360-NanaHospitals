@@ -32,8 +32,8 @@ internal static class MergeCarryOver
         // The Aadhaar number moves whole: the full number is then kept once, on the record kept.
         if (kept.AadhaarIndex is null && duplicate.AadhaarIndex is not null)
         {
-            (kept.AadhaarLast4, kept.AadhaarCipher, kept.AadhaarIndex, kept.AadhaarConsentAt) =
-                (duplicate.AadhaarLast4, duplicate.AadhaarCipher, duplicate.AadhaarIndex, duplicate.AadhaarConsentAt);
+            (kept.AadhaarLast4, kept.AadhaarCipher, kept.AadhaarIndex, kept.AadhaarConsentAt, kept.AadhaarConsentBy) =
+                (duplicate.AadhaarLast4, duplicate.AadhaarCipher, duplicate.AadhaarIndex, duplicate.AadhaarConsentAt, duplicate.AadhaarConsentBy);
             duplicate.AadhaarCipher = null;
         }
 

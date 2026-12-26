@@ -15,12 +15,8 @@ export const AADHAAR_RECORD = 'patients.aadhaar.record';
 /** Opening a number in full: a patient's, an attendant's, or a person's at a medical camp. */
 export const AADHAAR_OPEN = 'aadhaar.open';
 
-/**
- * What the desk ticks with every number. The hospital's own consent wording replaces it here, for every screen, once its legal
- * adviser has approved it.
- */
-export const AADHAAR_CONSENT_LABEL =
-  'They were told why the hospital asks for the number and that they need not give it, and agreed.';
+/** The tick beside every number. What the person is told is the hospital's own: HC360 has no wording for it. */
+export const AADHAAR_CONSENT_LABEL = 'The person agreed';
 
 /** The number as it shows: XXXX XXXX 1234. */
 export const maskedAadhaar = (last4: string): string => `XXXX XXXX ${last4}`;

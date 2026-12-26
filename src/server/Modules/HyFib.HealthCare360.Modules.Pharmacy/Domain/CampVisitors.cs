@@ -75,6 +75,12 @@ public sealed class CampVisitor : AuditableEntity, IFacilityScoped
     [SensitiveData]
     public string? AadhaarIndex { get; private set; }
 
+    /// <summary>When it was ticked that the person agreed to give it; null for a number kept before the tick was asked for.</summary>
+    public DateTimeOffset? AadhaarConsentAt { get; private set; }
+
+    /// <summary>The member of staff who ticked it.</summary>
+    public Guid? AadhaarConsentBy { get; private set; }
+
     /// <summary>Temperature as entered, in <see cref="TemperatureUnit"/>.</summary>
     public decimal? Temperature { get; private set; }
 
@@ -133,9 +139,15 @@ public sealed class CampVisitor : AuditableEntity, IFacilityScoped
         return Result.Success();
     }
 
-    /// <summary>Keeps the Aadhaar number the person gave; null takes it off.</summary>
-    public void KeepAadhaar(KeptAadhaar? number) =>
+    /// <summary>
+    /// Keeps the Aadhaar number the person gave, with the tick that they agreed (null when it was not ticked); a null number
+    /// takes it off, with its tick.
+    /// </summary>
+    public void KeepAadhaar(KeptAadhaar? number, AadhaarConsent? consent)
+    {
         (AadhaarCipher, AadhaarLast4, AadhaarIndex) = (number?.Cipher, number?.Last4, number?.Index);
+        (AadhaarConsentAt, AadhaarConsentBy) = number is null ? (null, null) : (consent?.At, consent?.By);
+    }
 
     /// <summary>The day the record is kept until, a period of <paramref name="years"/> from the camp's day.</summary>
     public static DateOnly KeepUntil(DateOnly campDate, int years) => campDate.AddYears(years);

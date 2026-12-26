@@ -9,7 +9,7 @@ namespace HyFib.HealthCare360.Modules.Inpatient.Features.Admissions;
 
 /// <param name="AttendantAadhaarNumber">The attendant's Aadhaar number, if they choose to give it; kept encrypted.</param>
 /// <param name="AttendantAadhaarConsent">
-/// The attendant, told why it is asked for and that giving it is their choice, agreed to give it. Needed with the number.
+/// The desk ticked that the attendant agreed to give it. Needed with the number.
 /// </param>
 public sealed record AdmitPatientRequest(
     Guid PatientId,

@@ -16,6 +16,9 @@ namespace HyFib.HealthCare360.Platform.Security;
 /// </param>
 public sealed record KeptAadhaar(string Cipher, string Last4, string Index);
 
+/// <summary>The desk's tick that the person agreed to give the number: when, and which member of staff ticked it.</summary>
+public sealed record AadhaarConsent(DateTimeOffset At, Guid? By);
+
 /// <summary>How an Aadhaar number is kept, looked for and shown (SECURITY.md, "Aadhaar numbers").</summary>
 public static class AadhaarCustody
 {
@@ -23,11 +26,10 @@ public static class AadhaarCustody
     public const string InvalidMessage = "Enter a valid 12-digit Aadhaar number.";
 
     /// <summary>
-    /// The refusal of a number entered without the person's consent. Nobody has to give a number, and the hospital may keep one
-    /// only for the purpose the person was told (Aadhaar (Sharing of Information) Regulations 2016, reg. 5).
+    /// The refusal of a number entered without the tick beside it. HC360 has no consent wording of its own: what the person is
+    /// told, and how, is the hospital's to settle (SECURITY.md, "Aadhaar numbers").
     /// </summary>
-    public const string ConsentMessage =
-        "Tell the person why the hospital asks for the number and that they need not give it, then tick that they agreed.";
+    public const string ConsentMessage = "Tick \"The person agreed\" to keep the Aadhaar number.";
 
     /// <summary>The twelve digits of an Aadhaar number as typed (spaces and dashes dropped); null for anything else.</summary>
     public static string? Digits(string? typed) =>

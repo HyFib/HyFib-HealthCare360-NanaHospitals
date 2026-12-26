@@ -12,6 +12,7 @@ using HyFib.HealthCare360.Platform.Security;
 using HyFib.HealthCare360.SharedKernel;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using Patient = HyFib.HealthCare360.Modules.Patients.Domain.Patient;
 using Users = HyFib.HealthCare360.IntegrationTests.HospitalServer.Users;
 
 namespace HyFib.HealthCare360.IntegrationTests;
@@ -57,6 +58,11 @@ public sealed class AadhaarCaptureTests(HospitalServer server)
 
         await using var scope = server.Services.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<HospitalDbContext>();
+
+        // Who ticked that they agreed, and when.
+        var kept = await db.Set<Patient>().AsNoTracking().SingleAsync(p => p.Id == patient.Id, Ct);
+        kept.AadhaarConsentBy.ShouldBe((await frontOffice.GetAsync<AuthUser>("/api/v1/auth/me")).Id);
+        kept.AadhaarConsentAt.ShouldNotBeNull().ShouldBeInRange(DateTimeOffset.UtcNow.AddMinutes(-5), DateTimeOffset.UtcNow.AddMinutes(1));
         var row = await db.Database.SqlQuery<string>($"SELECT row_to_json(p)::text AS \"Value\" FROM patients.patients p WHERE id = {patient.Id}").SingleAsync(Ct);
         row.ShouldNotContain(aadhaar);
         (await TrailAsync(patient.Id)).ShouldNotContain(aadhaar);
@@ -106,7 +112,7 @@ public sealed class AadhaarCaptureTests(HospitalServer server)
         await using (var scope = server.Services.CreateAsyncScope())
         {
             await scope.ServiceProvider.GetRequiredService<HospitalDbContext>().Database
-                .ExecuteSqlAsync($"UPDATE patients.patients SET aadhaar_cipher = NULL, aadhaar_consent_at = NULL WHERE id = {patient.Id}", Ct);
+                .ExecuteSqlAsync($"UPDATE patients.patients SET aadhaar_cipher = NULL, aadhaar_consent_at = NULL, aadhaar_consent_by = NULL WHERE id = {patient.Id}", Ct);
         }
 
         (await frontOffice.GetAsync<PatientAadhaarDto>(AadhaarOf(patient.Id))).ShouldBe(new PatientAadhaarDto(aadhaar[^4..], false));
@@ -201,6 +207,13 @@ public sealed class AadhaarCaptureTests(HospitalServer server)
         using (var refused = await frontOffice.SendRawAsync(HttpMethod.Post, $"{Admissions}/{admission.Id}/attendant-aadhaar/open", new OpenAadhaarRequest(Reason)))
         {
             refused.StatusCode.ShouldBe(HttpStatusCode.Forbidden);
+        }
+
+        await using (var scope = server.Services.CreateAsyncScope())
+        {
+            var stay = await scope.ServiceProvider.GetRequiredService<HospitalDbContext>().Set<Admission>().AsNoTracking().SingleAsync(a => a.Id == admission.Id, Ct);
+            stay.AttendantAadhaarConsentBy.ShouldBe((await frontOffice.GetAsync<AuthUser>("/api/v1/auth/me")).Id);
+            stay.AttendantAadhaarConsentAt.ShouldNotBeNull();
         }
 
         // An edit that says nothing of it leaves it. With another attendant's name it goes: the number was not theirs.

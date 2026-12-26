@@ -290,7 +290,7 @@ public sealed class PatientRegistrationService(
         if (protector.AadhaarIndexOf(input.AadhaarNumber) is { } given
             && (patient.AadhaarIndex is null || (patient.AadhaarIndex == given && patient.AadhaarCipher is null)))
         {
-            patient.KeepAadhaar(protector.KeepAadhaar(AadhaarCustody.Digits(input.AadhaarNumber)!), time.GetUtcNow());
+            patient.KeepAadhaar(protector.KeepAadhaar(AadhaarCustody.Digits(input.AadhaarNumber)!), new AadhaarConsent(time.GetUtcNow(), currentUser.UserId));
             audit.Add(PatientAadhaarService.Recorded(patient));
         }
 
@@ -410,6 +410,7 @@ public sealed class PatientRegistrationService(
             AadhaarCipher = patient.AadhaarCipher,
             AadhaarIndex = patient.AadhaarIndex,
             AadhaarConsentAt = patient.AadhaarConsentAt,
+            AadhaarConsentBy = patient.AadhaarConsentBy,
             DateOfBirth = patient.DateOfBirth,
             IsDateOfBirthEstimated = patient.IsDateOfBirthEstimated,
         };
@@ -435,7 +436,8 @@ public sealed class PatientRegistrationService(
                 ? null
                 : new PatientIdentityPayload(patient.Id, before, asked,
                     new PatientIdentifiers(scratch.AbhaNumberCipher, scratch.AbhaNumberIndex, scratch.AadhaarIndex,
-                        aadhaarChanged ? scratch.AadhaarCipher : null, aadhaarChanged ? scratch.AadhaarConsentAt : null),
+                        aadhaarChanged ? scratch.AadhaarCipher : null, aadhaarChanged ? scratch.AadhaarConsentAt : null,
+                        aadhaarChanged ? scratch.AadhaarConsentBy : null),
                     abhaNumberChanged, aadhaarChanged);
         }
 
@@ -933,7 +935,7 @@ public sealed class PatientRegistrationService(
             else if (protector.AadhaarIndexOf(input.AadhaarNumber) is { } index && (patient.AadhaarIndex != index || patient.AadhaarCipher is null))
             {
                 // The number already on the record in full, entered again, is no change; one kept as its last digits is completed.
-                patient.KeepAadhaar(protector.KeepAadhaar(AadhaarCustody.Digits(input.AadhaarNumber)!), time.GetUtcNow());
+                patient.KeepAadhaar(protector.KeepAadhaar(AadhaarCustody.Digits(input.AadhaarNumber)!), new AadhaarConsent(time.GetUtcNow(), currentUser.UserId));
             }
         }
     }

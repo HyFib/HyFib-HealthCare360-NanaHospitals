@@ -378,7 +378,7 @@ export function PatientForm(props: PatientFormProps) {
                     ? props.identifierHints.aadhaarInFull
                       ? `On file: XXXX XXXX ${props.identifierHints.aadhaarLast4}. Leave blank to keep it.`
                       : `On file: only the last digits, ${props.identifierHints.aadhaarLast4}. Enter the number to add the rest.`
-                    : 'Optional. Nobody is refused care for not giving it.'
+                    : 'Optional.'
                 }
               />
               {aadhaarNumber.trim() !== '' && <AadhaarConsentField control={control} name="aadhaarConsent" />}

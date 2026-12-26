@@ -621,7 +621,7 @@ public sealed class AdmissionService(
             // The number already on the stay, entered again, is no change.
             if (admission.AttendantAadhaarIndex != number.Index)
             {
-                admission.KeepAttendantAadhaar(number, time.GetUtcNow());
+                admission.KeepAttendantAadhaar(number, new AadhaarConsent(time.GetUtcNow(), currentUser.UserId));
             }
         }
         else if (aadhaarNumber is not null

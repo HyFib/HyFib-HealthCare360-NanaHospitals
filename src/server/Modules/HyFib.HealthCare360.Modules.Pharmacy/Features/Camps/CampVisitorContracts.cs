@@ -15,6 +15,7 @@ namespace HyFib.HealthCare360.Modules.Pharmacy.Features.Camps;
 /// <param name="ConfirmedNotRepeated">
 /// Someone of the same name and phone number, or the same Aadhaar number, is already recorded at the camp, and this is another person.
 /// </param>
+/// <param name="AadhaarConsent">It was ticked that the person agreed to give the Aadhaar number: kept with it, with who ticked it and when.</param>
 public sealed record SaveCampVisitorRequest(
     string Name,
     int? AgeYears,
@@ -36,7 +37,8 @@ public sealed record SaveCampVisitorRequest(
     string? AadhaarNumber = null,
     bool RemoveAadhaar = false,
     bool ConfirmedNotRepeated = false,
-    uint? Version = null)
+    uint? Version = null,
+    bool AadhaarConsent = false)
 {
     internal CampVisitorDetails ToDetails() => new(
         Name, AgeYears ?? 0, AgeMonths, NoPhone ? null : SharedKernel.Phone.Normalize(Phone), SharedKernel.Phone.Normalize(AlternatePhone), Temperature,

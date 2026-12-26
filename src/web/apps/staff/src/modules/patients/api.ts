@@ -187,7 +187,7 @@ export interface PatientFormPayload {
   abhaNumber: string | null;
   abhaAddress: string | null;
   aadhaarNumber: string | null;
-  /** The patient, told why it is asked for and that it is their choice, agreed to give the number: needed with one. */
+  /** The desk ticked that the patient agreed to give the number: needed with one. */
   aadhaarConsent?: boolean;
   photoFileId: string | null;
   isVip: boolean;

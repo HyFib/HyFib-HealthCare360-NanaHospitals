@@ -8,7 +8,7 @@ namespace HyFib.HealthCare360.Modules.Patients.Features.Patients;
 public sealed record PatientAadhaarDto(string? Last4, bool InFull);
 
 /// <summary>An Aadhaar number a patient gives at a desk, for a record that has none (or only its last four digits).</summary>
-/// <param name="Consent">The patient, told why it is asked for and that giving it is their choice, agreed to give it.</param>
+/// <param name="Consent">The desk ticked that the patient agreed to give it.</param>
 public sealed record RecordPatientAadhaarRequest(string AadhaarNumber, bool Consent);
 
 public sealed class RecordPatientAadhaarRequestValidator : AbstractValidator<RecordPatientAadhaarRequest>

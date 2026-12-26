@@ -26,7 +26,7 @@ public sealed record VisitorPassDto(
 /// "Aadhaar") is kept in full, encrypted.
 /// </param>
 /// <param name="AadhaarConsent">
-/// The attendant, told why the Aadhaar number is asked for and that any other ID will do, agreed to give it.
+/// The desk ticked that the attendant agreed to give the Aadhaar number.
 /// </param>
 public sealed record IssueVisitorPassRequest(
     Guid? PatientId, string VisitorName, string? Phone, string? Relation, string? IdProofType, string? IdProofNumber, string? Purpose,
