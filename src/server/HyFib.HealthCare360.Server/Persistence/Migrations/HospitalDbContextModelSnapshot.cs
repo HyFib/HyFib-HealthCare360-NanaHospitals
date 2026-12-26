@@ -25674,6 +25674,26 @@ namespace HyFib.HealthCare360.Server.Persistence.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("admitting_practitioner_id");
 
+                    b.Property<string>("AttendantAadhaarCipher")
+                        .HasMaxLength(256)
+                        .HasColumnType("character varying(256)")
+                        .HasColumnName("attendant_aadhaar_cipher")
+                        .HasAnnotation("HC360:ProtectedValue", true);
+
+                    b.Property<DateTimeOffset?>("AttendantAadhaarConsentAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("attendant_aadhaar_consent_at");
+
+                    b.Property<string>("AttendantAadhaarIndex")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("attendant_aadhaar_index");
+
+                    b.Property<string>("AttendantAadhaarLast4")
+                        .HasMaxLength(4)
+                        .HasColumnType("character varying(4)")
+                        .HasColumnName("attendant_aadhaar_last4");
+
                     b.Property<string>("AttendantName")
                         .HasMaxLength(200)
                         .HasColumnType("character varying(200)")
@@ -25863,6 +25883,10 @@ namespace HyFib.HealthCare360.Server.Persistence.Migrations
                     b.HasIndex("AdmissionNumber")
                         .IsUnique()
                         .HasDatabaseName("ix_admissions_admission_number");
+
+                    b.HasIndex("AttendantAadhaarIndex")
+                        .HasDatabaseName("ix_admissions_attendant_aadhaar_index")
+                        .HasFilter("attendant_aadhaar_index IS NOT NULL");
 
                     b.HasIndex("BedId")
                         .IsUnique()
@@ -31263,6 +31287,16 @@ namespace HyFib.HealthCare360.Server.Persistence.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("id");
 
+                    b.Property<string>("AadhaarCipher")
+                        .HasMaxLength(256)
+                        .HasColumnType("character varying(256)")
+                        .HasColumnName("aadhaar_cipher")
+                        .HasAnnotation("HC360:ProtectedValue", true);
+
+                    b.Property<DateTimeOffset?>("AadhaarConsentAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("aadhaar_consent_at");
+
                     b.Property<string>("AadhaarIndex")
                         .HasMaxLength(64)
                         .HasColumnType("character varying(64)")
@@ -32834,6 +32868,21 @@ namespace HyFib.HealthCare360.Server.Persistence.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("id");
 
+                    b.Property<string>("AadhaarCipher")
+                        .HasMaxLength(256)
+                        .HasColumnType("character varying(256)")
+                        .HasColumnName("aadhaar_cipher")
+                        .HasAnnotation("HC360:ProtectedValue", true);
+
+                    b.Property<DateTimeOffset?>("AadhaarConsentAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("aadhaar_consent_at");
+
+                    b.Property<string>("AadhaarIndex")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("aadhaar_index");
+
                     b.Property<DateTimeOffset?>("CheckedOutAt")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("checked_out_at");
@@ -32946,6 +32995,10 @@ namespace HyFib.HealthCare360.Server.Persistence.Migrations
 
                     b.HasKey("Id")
                         .HasName("pk_visitor_passes");
+
+                    b.HasIndex("AadhaarIndex")
+                        .HasDatabaseName("ix_visitor_passes_aadhaar_index")
+                        .HasFilter("aadhaar_index IS NOT NULL");
 
                     b.HasIndex("FacilityId")
                         .HasDatabaseName("ix_visitor_passes_facility_id");
@@ -33323,6 +33376,12 @@ namespace HyFib.HealthCare360.Server.Persistence.Migrations
                     b.Property<Guid>("Id")
                         .HasColumnType("uuid")
                         .HasColumnName("id");
+
+                    b.Property<string>("AadhaarCipher")
+                        .HasMaxLength(256)
+                        .HasColumnType("character varying(256)")
+                        .HasColumnName("aadhaar_cipher")
+                        .HasAnnotation("HC360:ProtectedValue", true);
 
                     b.Property<string>("AadhaarIndex")
                         .HasMaxLength(64)
