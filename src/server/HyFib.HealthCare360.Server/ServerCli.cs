@@ -80,7 +80,9 @@ internal static class ServerCli
         name the key each backup needs. Backups made before HC360 named their key open with the original recovery key, 44
         characters long; on the Server Node itself, --key original reads that key from the machine's own data key. Without
         --key the key is read from the HC360_RECOVERY_KEY environment variable, from standard input when it is redirected, or
-        from a hidden prompt, so it never appears in the process list.
+        from a hidden prompt, so it never appears in the process list. A script that keeps this tool's output gives the key
+        in one of the first three ways: the prompt goes to standard error then, and when the script keeps that too, nobody
+        would see it, so the command says so and stops (exit code 2).
 
           documents check --tenant <tenant> --client <application id> --thumbprint <certificate> --drive <drive id> [--folder HC360]
               Signs in to Microsoft 365 as the app registration with this server's certificate (in the Local Computer's
@@ -263,7 +265,7 @@ internal static class ServerCli
             Console.Error.WriteLine($"The backup is not usable: {ex.Message}");
             return 1;
         }
-        catch (RecoveryKeyException ex)
+        catch (Exception ex) when (ex is RecoveryKeyException or UnseenQuestionException)
         {
             Console.Error.WriteLine(ex.Message);
             return 2;
@@ -1108,8 +1110,9 @@ internal static class ServerCli
         var password = Environment.GetEnvironmentVariable(CaPasswordVariable);
         if (string.IsNullOrEmpty(password))
         {
-            password = ReadSecret("Password for the CA file: ");
-            if (confirm && !Console.IsInputRedirected && password != ReadSecret("The same password again: "))
+            const string otherWay = $"in the {CaPasswordVariable} environment variable";
+            password = ReadSecret("Password for the CA file: ", otherWay);
+            if (confirm && !Console.IsInputRedirected && password != ReadSecret("The same password again: ", otherWay))
             {
                 Console.Error.WriteLine("The two passwords differ.");
                 return null;
@@ -1213,7 +1216,8 @@ internal static class ServerCli
 
     private static byte[] ReadRecoveryKey(Dictionary<string, string> options)
     {
-        var key = options.GetValueOrDefault("key") ?? Environment.GetEnvironmentVariable("HC360_RECOVERY_KEY") ?? ReadSecret("Recovery key: ");
+        var key = options.GetValueOrDefault("key") ?? Environment.GetEnvironmentVariable("HC360_RECOVERY_KEY")
+            ?? ReadSecret("Recovery key: ", "with --key (on the Server Node, --key original for the original recovery key), in the HC360_RECOVERY_KEY environment variable");
         if (string.IsNullOrWhiteSpace(key))
         {
             throw new RecoveryKeyException("A recovery key is required.");
@@ -1260,21 +1264,29 @@ internal static class ServerCli
         }
     }
 
-    private static string? ReadSecret(string prompt)
+    /// <summary>
+    /// A secret from standard input when it is redirected, or else from a hidden prompt in the window. When nobody would
+    /// see the prompt (<see cref="PromptWriter"/>), the command stops instead, and says to give the secret
+    /// <paramref name="otherWay"/>: it would wait, without a word, for an answer nobody knows it wants.
+    /// </summary>
+    private static string? ReadSecret(string prompt, string otherWay)
     {
         if (Console.IsInputRedirected)
         {
             return Console.In.ReadLine()?.Trim();
         }
 
-        Console.Write(prompt);
+        var window = PromptWriter(Console.Out, Console.IsOutputRedirected, Console.Error, Console.IsErrorRedirected)
+            ?? throw new UnseenQuestionException(
+                $"This command asks for a secret (\"{prompt.Trim()}\"), but a script or a file keeps what it says, so nobody would see the question. Give it {otherWay}, or on standard input.");
+        window.Write(prompt);
         var buffer = new System.Text.StringBuilder();
         while (true)
         {
             var key = Console.ReadKey(intercept: true);
             if (key.Key == ConsoleKey.Enter)
             {
-                Console.WriteLine();
+                window.WriteLine();
                 return buffer.ToString().Trim();
             }
 
@@ -1290,6 +1302,21 @@ internal static class ServerCli
                 buffer.Append(key.KeyChar);
             }
         }
+    }
+
+    /// <summary>
+    /// Where the person who runs a command sees a prompt: on <paramref name="output"/>, or on <paramref name="error"/>
+    /// when a script or a file keeps the output, and the prompt would go with it. Null when both are kept, and nobody
+    /// would see it.
+    /// </summary>
+    internal static TextWriter? PromptWriter(TextWriter output, bool outputKept, TextWriter error, bool errorKept)
+    {
+        if (!outputKept)
+        {
+            return output;
+        }
+
+        return errorKept ? null : error;
     }
 
     /// <summary>The arguments that are neither an option ("--name") nor its value: the addresses 'certificates probe' checks.</summary>
@@ -1349,4 +1376,7 @@ internal static class ServerCli
     }
 
     private sealed class RecoveryKeyException(string message) : Exception(message);
+
+    /// <summary>A secret must be typed in, and nobody would see it asked for.</summary>
+    private sealed class UnseenQuestionException(string message) : Exception(message);
 }
