@@ -459,7 +459,6 @@ const TRANSFERS: TransferListItem[] = [
     status: 'InTransit',
     dispatchedAt: hoursAgo(2),
     receivedAt: null,
-    totalValue: 61,
     lineCount: 1,
   },
   {
@@ -472,7 +471,6 @@ const TRANSFERS: TransferListItem[] = [
     status: 'Received',
     dispatchedAt: hoursAgo(30),
     receivedAt: hoursAgo(28),
-    totalValue: 61,
     lineCount: 1,
   },
 ];
@@ -490,7 +488,6 @@ const TRANSFER: TransferDetail = {
   cancelledAt: null,
   cancelReason: null,
   remarks: null,
-  totalValue: 61,
   lines: [
     {
       id: id('611'),
@@ -499,8 +496,6 @@ const TRANSFER: TransferDetail = {
       batchNumber: 'TRM2406',
       expiryDate: dateIn(233),
       quantity: 10,
-      mrp: 9.5,
-      purchaseRate: 6.1,
       sourceBatchId: '0192a000-0000-7000-8000-000000000e54',
       destinationBatchId: null,
     },
