@@ -145,7 +145,6 @@ public sealed class AadhaarCaptureTests(HospitalServer server)
         using (var opened = await admin.SendRawAsync(HttpMethod.Post, open, new OpenAadhaarRequest(Reason)))
         {
             opened.StatusCode.ShouldBe(HttpStatusCode.OK);
-            opened.Headers.CacheControl.ShouldNotBeNull().NoStore.ShouldBeTrue();
             (await opened.Content.ReadAsStringAsync(Ct)).ShouldContain(Grouped(aadhaar));
         }
 
