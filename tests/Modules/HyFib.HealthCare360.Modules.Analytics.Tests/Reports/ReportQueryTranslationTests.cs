@@ -129,6 +129,22 @@ public sealed class ReportQueryTranslationTests
     }
 
     [Fact]
+    public async Task The_consumables_report_leaves_out_medicines_and_goods_sent_to_a_pharmacy_and_keeps_a_removed_items_issues()
+    {
+        var sql = (await SqlOfAsync("department-consumables"))[0];
+
+        sql.ShouldContain("indent_issue_lines");
+        sql.ShouldContain("LEFT JOIN");
+        sql.ShouldContain("'Drug'");
+        sql.ShouldContain("'Pharmacy'");
+        sql.ShouldContain("'Central'");
+
+        // The facility's own slips, the removed ones left out; an item or a store removed since still names its issues.
+        sql.ShouldContain("facility_id");
+        System.Text.RegularExpressions.Regex.Count(sql, @"NOT \(?\w+\.is_deleted").ShouldBe(1, sql);
+    }
+
+    [Fact]
     public async Task The_near_expiry_report_leaves_out_what_has_expired_and_other_stores_only_when_asked()
     {
         const string NotExpired = "expiry_date >= ";

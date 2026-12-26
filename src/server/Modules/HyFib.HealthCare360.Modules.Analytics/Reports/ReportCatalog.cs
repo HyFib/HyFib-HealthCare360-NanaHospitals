@@ -101,6 +101,7 @@ internal sealed class ReportCatalog
         new NearExpiryStockReport(),
         new DeadStockReport(),
         new PurchaseVsConsumptionReport(),
+        new DepartmentConsumablesReport(),
 
         // Pharmacy: purchase
         new PurchaseRegisterReport(),

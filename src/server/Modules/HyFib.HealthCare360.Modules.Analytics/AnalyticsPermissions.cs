@@ -21,6 +21,13 @@ public static class AnalyticsPermissions
     /// as the viewer may see them.
     /// </summary>
     public const string PharmacyPatientsRead = "analytics.pharmacy.patients.read";
+
+    /// <summary>
+    /// The consumables by department report alone, for a role that needs it and none of the other MIS reports (the
+    /// housekeeping in-charge). A reader of MIS or finance reports opens it without this.
+    /// </summary>
+    public const string ConsumablesRead = "analytics.consumables.read";
+
     public const string DashboardsManage = "analytics.dashboards.manage";
     public const string SchedulesManage = "analytics.schedules.manage";
     public const string KpiTargetsManage = "analytics.kpi_targets.manage";
@@ -39,11 +46,11 @@ public static class AnalyticsPermissions
     public const string ExecutiveMonthly = "analytics.executive.monthly";
 
     /// <summary>Any analytics reader (the catalogue and dashboards are filtered per report afterwards).</summary>
-    public static readonly string[] AnyRead = [MisRead, FinanceRead, ClinicalRead, PharmacyRead, PharmacyPatientsRead];
+    public static readonly string[] AnyRead = [MisRead, FinanceRead, ClinicalRead, PharmacyRead, PharmacyPatientsRead, ConsumablesRead];
 
     /// <summary>
     /// Those the hospital's headline figures (KPIs) are given to: a reader of MIS, clinical or finance reports. Which
-    /// figures each sees is <c>KpiService</c>'s; a reader of the pharmacy's reports alone is given none.
+    /// figures each sees is <c>KpiService</c>'s; a reader of the pharmacy's reports, or of the consumables report, alone is given none.
     /// </summary>
     public static readonly string[] KpiRead = [MisRead, ClinicalRead, FinanceRead];
 
@@ -60,6 +67,7 @@ public static class AnalyticsPermissions
         new(PharmacyPatientsRead, "Analytics",
             "View and download the pharmacy reports that list individual patients: the patient-wise sales report and the Schedule H register (audited)",
             [SystemRoles.Pharmacist, SystemRoles.FrontOffice, SystemRoles.HospitalAdmin]),
+        new(ConsumablesRead, "Analytics", "View and download the consumables by department report: what the stores issued to each department", [SystemRoles.HospitalAdmin]),
         new(DashboardsManage, "Analytics", "Build, share and edit BI dashboards", [SystemRoles.HospitalAdmin, SystemRoles.MisAnalyst]),
         new(SchedulesManage, "Analytics", "Schedule reports to be e-mailed as Excel, CSV or PDF files, and BI extracts for tools such as Power BI", [SystemRoles.HospitalAdmin, SystemRoles.MisAnalyst]),
         new(KpiTargetsManage, "Analytics", "Set each KPI's target and amber and red thresholds for the facility, and who is told when it is missed", [SystemRoles.HospitalAdmin]),

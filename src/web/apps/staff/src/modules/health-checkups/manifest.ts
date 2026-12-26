@@ -24,7 +24,7 @@ const manifest: ModuleManifest = {
     {
       label: 'Packages',
       to: '/health-checkups/packages',
-      permission: 'healthcheck.manage',
+      permission: ['healthcheck.manage', 'healthcheck.packages.manage'],
       keywords: ['health package', 'price', 'tests'],
     },
     {

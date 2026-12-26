@@ -113,7 +113,7 @@ public sealed class MedicalRecordsPrivacyTests(HospitalServer server)
         var confidential = await LabVerificationTests.RegisterPatientAsync(server);
         var ordinary = await LabVerificationTests.RegisterPatientAsync(server);
         var day = server.Services.GetRequiredService<TimeProvider>().Today().AddDays(20);
-        var package = await server.SaveCheckupPackageAsync(frontOffice, new SavePackageRequest(
+        var package = await server.SaveCheckupPackageAsync(new SavePackageRequest(
             "HC-PV" + Guid.NewGuid().ToString("N")[..8].ToUpperInvariant(), "Physician review", null, PackageGender.Any, MinAgeYears: null, MaxAgeYears: null,
             Price: 900m, IsActive: true, [new PackageItemRequest(PackageItemKind.Consultation, null, "GM", PackageGender.Any, null)], Version: null));
         foreach (var patient in new[] { restricted, confidential, ordinary })

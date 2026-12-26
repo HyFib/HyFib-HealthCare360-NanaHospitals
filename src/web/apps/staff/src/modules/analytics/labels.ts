@@ -22,6 +22,7 @@ export const ANALYTICS_PERMISSIONS = {
   clinicalRead: 'analytics.clinical.read',
   pharmacyRead: 'analytics.pharmacy.read',
   pharmacyPatientsRead: 'analytics.pharmacy.patients.read',
+  consumablesRead: 'analytics.consumables.read',
   dashboardsManage: 'analytics.dashboards.manage',
   schedulesManage: 'analytics.schedules.manage',
   kpiTargetsManage: 'analytics.kpi_targets.manage',
@@ -34,11 +35,12 @@ export const ANY_ANALYTICS: readonly string[] = [
   ANALYTICS_PERMISSIONS.clinicalRead,
   ANALYTICS_PERMISSIONS.pharmacyRead,
   ANALYTICS_PERMISSIONS.pharmacyPatientsRead,
+  ANALYTICS_PERMISSIONS.consumablesRead,
 ];
 
 /**
  * Those the server gives the hospital's headline figures (KPIs) to: a reader of MIS, clinical or finance reports
- * (KpiService). A reader of the pharmacy's reports alone is refused them.
+ * (KpiService). A reader of the pharmacy's reports, or of the consumables report, alone is refused them.
  */
 export const KPI_READERS: readonly string[] = [
   ANALYTICS_PERMISSIONS.misRead,

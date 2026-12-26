@@ -94,7 +94,7 @@ public sealed class ClinicalRegisterNumberTests(HospitalServer server)
             CreditDays: 45, DefaultCoPayPercent: 0m, PortalUrl: null, IsActive: true, Notes: null, Version: null));
         var test = await server.CreateServiceAsync(admin, new SaveServiceItemRequest(
             "SV-" + suffix, "Serum zinc (register test)", null, ServiceCategory.Laboratory, null, 300m, 0m, null, true, false, null, true, null));
-        var package = await server.SaveCheckupPackageAsync(frontOffice, new SavePackageRequest(
+        var package = await server.SaveCheckupPackageAsync(new SavePackageRequest(
             "HC-RG" + suffix, "Zinc screen", null, PackageGender.Any, MinAgeYears: null, MaxAgeYears: null, Price: 900m, IsActive: true,
             [new PackageItemRequest(PackageItemKind.Investigation, test.Id, null, PackageGender.Any, null)], Version: null));
         var employee = await LabVerificationTests.RegisterPatientAsync(server);

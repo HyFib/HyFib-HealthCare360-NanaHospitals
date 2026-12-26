@@ -922,7 +922,7 @@ These are covered in → see 09-people-insights-admin.md, Privacy.
 - **Checking in a booking made at another facility.** **Link to today's visit** is not offered: "This check-up was booked at *booking facility*, so its fee is billed there, to the patient: a visit of this facility cannot be linked to it. To bill it to an insurer or a company, check the patient in at *booking facility*, on a visit there." A visit chosen before the session moved to another facility (from another window of the app) is dropped the same way. The server refuses such a visit all the same: "Visit *number* is at *this facility*, and this check-up is billed at *booking facility*, where it was booked. Check in without linking a visit: the package is billed at *booking facility*." Checked in without a visit, the package fee goes on the bill of the facility that booked the check-up.
 
 ### 23. Health packages
-**Where:** Health check-ups › **Packages** · **Route:** `/health-checkups/packages` · **Used by:** Front office (`healthcheck.manage`)
+**Where:** Health check-ups › **Packages** · **Route:** `/health-checkups/packages` · **Used by:** Front office (`healthcheck.manage`), to read; the hospital administrator (`healthcheck.packages.manage`), to edit
 
 **Purpose.** "Each package is also a billable service: the patient pays the package price once, the tests are not charged separately."
 
@@ -937,13 +937,13 @@ These are covered in → see 09-people-insights-admin.md, Privacy.
   - Status: **Offered** or **Not offered**.
 
 **What you can do.**
-- **New package**.
-- Click a package to edit it (screen 24).
+- Click a package to read what it holds and costs.
+- With permission to edit packages (`healthcheck.packages.manage`): **New package**, or click a package to edit it (screen 24).
 
 ### 24. Health package editor
-**Where:** Packages › **New package**, or a package from the list · **Route:** `/health-checkups/packages/$packageId` · **Used by:** Front office (`healthcheck.manage`)
+**Where:** Packages › **New package**, or a package from the list · **Route:** `/health-checkups/packages/$packageId` · **Used by:** the hospital administrator (`healthcheck.packages.manage`); the front office (`healthcheck.manage`) reads it
 
-**Purpose.** Sets a package's code, price, who it is for, and the tests and consultations it includes.
+**Purpose.** Sets a package's code, price, who it is for, and the tests and consultations it includes. Whoever books check-ups but may not edit packages sees the same details with nothing to change: "You can read this package but not change it."
 
 **What you can do.**
 - Enter the package details:

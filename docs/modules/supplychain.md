@@ -22,7 +22,8 @@ are local (IST) calendar dates through `HospitalClock` / `TimeProvider`.
 | `inventory.items.manage` | Item master, categories, stores; block/unblock batches | StoreKeeper, HospitalAdmin, PurchaseOfficer |
 | `inventory.stock.read` | Stock, batches, stock ledger, inventory reports | StoreKeeper, HospitalAdmin, PurchaseOfficer, Pharmacist |
 | `inventory.indents.raise` | Raise (and cancel own) indents | StoreKeeper, HospitalAdmin, Nurse, Pharmacist |
-| `inventory.indents.issue` | Approve (reserve), issue, reject and close indents | StoreKeeper, HospitalAdmin |
+| `inventory.indents.approve` | Approve (reserve) and reject indents someone else raised | StoreKeeper, HospitalAdmin |
+| `inventory.indents.issue` | Issue approved indents and close part-issued ones; cancel | StoreKeeper, HospitalAdmin |
 | `inventory.transfers` | Dispatch, receive and cancel transfers | StoreKeeper, HospitalAdmin, Pharmacist |
 | `inventory.adjustments.approve` | Approve/reject adjustments and write-offs (never your own, nor a count's variances you entered counts for), and a transfer received short (neither the receiver nor the dispatcher) | HospitalAdmin |
 | `inventory.recall.release` | Approve a batch held on a recall, or a batch held after a cold-chain excursion, released for use (not one's own request) | Pharmacist, HospitalAdmin |
@@ -42,7 +43,7 @@ are local (IST) calendar dates through `HospitalClock` / `TimeProvider`.
 
 Reader sets used below:
 * **Catalog readers**: any of `inventory.items.manage`, `inventory.stock.read`, `inventory.indents.raise`,
-  `inventory.indents.issue`, `inventory.transfers`, `inventory.counts`, `purchase.manage`, `purchase.grn.receive`, `purchase.entry`.
+  `inventory.indents.approve`, `inventory.indents.issue`, `inventory.transfers`, `inventory.counts`, `purchase.manage`, `purchase.grn.receive`, `purchase.entry`.
 * **Batch readers**: any of `inventory.stock.read`, `inventory.indents.issue`, `inventory.transfers`,
   `inventory.counts`, `purchase.grn.receive`, `inventory.adjustments.approve`.
 * **Vendor readers**: any of `purchase.manage`, `purchase.approve`, `purchase.grn.receive`, `purchase.grn.approve`,
@@ -93,12 +94,12 @@ Failures return problem details that carry the error `code`: 400 validation, 404
 ### Indents — `/api/v1/inventory/indents` (INV-05)
 | Method | Path | Permission | Request → response |
 |---|---|---|---|
-| GET | `/?page&status&fromStoreId&toStoreId&departmentId&openOnly` | any of `inventory.indents.raise`, `inventory.indents.issue`, `inventory.stock.read` | → paged `IndentListItem` (urgent first, then oldest) |
+| GET | `/?page&status&fromStoreId&toStoreId&departmentId&openOnly` | any of `inventory.indents.raise`, `inventory.indents.approve`, `inventory.indents.issue`, `inventory.stock.read` | → paged `IndentListItem` (urgent first, then oldest) |
 | GET | `/{id}` · `/{id}/issues` | same | → `IndentDetail` · `IndentIssueDto[]` |
 | POST | `/` | `inventory.indents.raise` | `CreateIndentRequest` (fromStoreId, toStoreId (sub-store) or departmentId, priority Routine/Urgent, remarks, lines[itemId, quantity, remarks]) → 201 `DocumentCreated` |
-| POST | `/{id}/approve` | `inventory.indents.issue` | `ApproveIndentRequest` (lines[lineId, approvedQuantity]) → 204; reserves stock FEFO. Never by whoever raised the indent (403 `indent.approve_own`) |
-| POST | `/{id}/issue` | `inventory.indents.issue` | `IssueIndentRequest` (lines[lineId, quantity, batchId?], receivedByName, remarks) → 200 `DocumentCreated` (issue slip). Never by whoever raised the indent (403 `indent.issue_own`) |
-| POST | `/{id}/reject` · `/{id}/close` | `inventory.indents.issue` | `InventoryReasonRequest` → 204 (releases reservations) |
+| POST | `/{id}/approve` | `inventory.indents.approve` | `ApproveIndentRequest` (lines[lineId, approvedQuantity]) → 204; reserves stock FEFO. Never by whoever raised the indent (403 `indent.approve_own`) |
+| POST | `/{id}/issue` | `inventory.indents.issue` | `IssueIndentRequest` (lines[lineId, quantity, batchId?], receivedByName, remarks) → 200 `DocumentCreated` (issue slip). Only once approved (422 `indent.not_approved`); an indent part-issued before approval was asked for is still issued. Never by whoever raised the indent (403 `indent.issue_own`) |
+| POST | `/{id}/reject` · `/{id}/close` | reject: `inventory.indents.approve`; close: `inventory.indents.issue` | `InventoryReasonRequest` → 204 (releases reservations) |
 | POST | `/{id}/cancel` | `inventory.indents.raise` or `inventory.indents.issue` | `InventoryReasonRequest` → 204 |
 
 ### Transfers — `/api/v1/inventory/transfers` (INV-06, PH-04)

@@ -25,6 +25,15 @@ public sealed class ClinicalModuleTests
     }
 
     [Fact]
+    public void The_front_office_books_checkups_and_only_the_hospital_admin_edits_their_packages()
+    {
+        string[] RolesOf(string permission) => ClinicalPermissions.All.Single(p => p.Name == permission).DefaultRoles!;
+
+        RolesOf(ClinicalPermissions.HealthCheckManage).ShouldBe([SystemRoles.HospitalAdmin, SystemRoles.FrontOffice], ignoreOrder: true);
+        RolesOf(ClinicalPermissions.HealthCheckPackagesManage).ShouldBe([SystemRoles.HospitalAdmin]);
+    }
+
+    [Fact]
     public void Every_permission_has_default_roles_and_a_description() =>
         ClinicalPermissions.All.ShouldAllBe(p => p.DefaultRoles != null && p.DefaultRoles.Length > 0 && p.Description.Length > 0);
 

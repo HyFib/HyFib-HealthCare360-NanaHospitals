@@ -44,6 +44,7 @@ public sealed class ReportCatalogTests
     [InlineData("near-expiry-stock")]
     [InlineData("dead-stock")]
     [InlineData("purchase-vs-consumption")]
+    [InlineData("department-consumables")]
     [InlineData("ot-utilisation")]
     [InlineData("ot-register")]
     [InlineData("dialysis-sessions")]
@@ -160,6 +161,12 @@ public sealed class ReportCatalogTests
             catalog.VisibleTo(Actor(reader)).Select(r => r.Descriptor.Id).Where(camps.Contains).ShouldBe(camps, ignoreOrder: true, reader);
         }
 
+        // The consumables report has a permission of its own, for a role that needs no other report; MIS and accounts read it too.
+        catalog.VisibleTo(Actor(AnalyticsPermissions.ConsumablesRead)).Select(r => r.Descriptor.Id).ShouldBe(["department-consumables"]);
+        mis.ShouldContain(r => r.Id == "department-consumables");
+        finance.ShouldContain(r => r.Id == "department-consumables");
+        withPatients.ShouldNotContain(r => r.Id == "department-consumables");
+
         catalog.VisibleTo(Actor("*")).Count().ShouldBe(Reports.Count);
         catalog.VisibleTo(Actor("lab.results.verify")).ShouldBeEmpty();
     }
@@ -174,6 +181,7 @@ public sealed class ReportCatalogTests
         definitions[AnalyticsPermissions.ClinicalRead].DefaultRoles.ShouldBe(["HospitalAdmin", "QualityManager", "MrdOfficer"], ignoreOrder: true);
         definitions[AnalyticsPermissions.PharmacyRead].DefaultRoles.ShouldBe(["Pharmacist", "FrontOffice", "HospitalAdmin"], ignoreOrder: true);
         definitions[AnalyticsPermissions.PharmacyPatientsRead].DefaultRoles.ShouldBe(["Pharmacist", "FrontOffice", "HospitalAdmin"], ignoreOrder: true);
+        definitions[AnalyticsPermissions.ConsumablesRead].DefaultRoles.ShouldBe(["HospitalAdmin"]);
         definitions[AnalyticsPermissions.DashboardsManage].DefaultRoles.ShouldBe(["HospitalAdmin", "MisAnalyst"], ignoreOrder: true);
         definitions[AnalyticsPermissions.SchedulesManage].DefaultRoles.ShouldBe(["HospitalAdmin", "MisAnalyst"], ignoreOrder: true);
     }

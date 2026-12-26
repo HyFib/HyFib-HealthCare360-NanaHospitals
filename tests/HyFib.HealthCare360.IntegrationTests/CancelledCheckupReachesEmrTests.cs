@@ -88,7 +88,7 @@ public sealed class CancelledCheckupReachesEmrTests(HospitalServer server)
     private async Task<BookingDto> BookAsync(ApiClient frontOffice, ApiClient doctor, Guid patientId)
     {
         var cbc = (await doctor.GetAsync<List<ServiceItemDto>>($"/api/v1/masters/lookups/services?search={Cbc}")).Single(s => s.Code == Cbc).Id;
-        var package = await server.SaveCheckupPackageAsync(frontOffice, new SavePackageRequest(
+        var package = await server.SaveCheckupPackageAsync(new SavePackageRequest(
             "HC-EM" + Letters(8), "Fever screen", null, PackageGender.Any, MinAgeYears: null, MaxAgeYears: null, Price: 1500m, IsActive: true,
             [new PackageItemRequest(PackageItemKind.Investigation, cbc, null, PackageGender.Any, null)], Version: null));
         var today = server.Services.GetRequiredService<TimeProvider>().Today();

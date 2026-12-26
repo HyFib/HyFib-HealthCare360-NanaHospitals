@@ -24,8 +24,7 @@ public sealed class CheckupReportConfidentialityTests(HospitalServer server)
     {
         var frontOffice = await server.SignInAsync(HospitalServer.Users.FrontOffice);
         var doctor = await server.SignInAsync(HospitalServer.Users.Doctor);
-        var admin = await server.SignInAsync(HospitalServer.Users.HospitalAdmin);
-        var package = await server.SaveCheckupPackageAsync(admin, new SavePackageRequest(
+        var package = await server.SaveCheckupPackageAsync(new SavePackageRequest(
             $"HC-CF{Letters(8).ToUpperInvariant()}", "Executive check-up", null, PackageGender.Any, MinAgeYears: null, MaxAgeYears: null, Price: 3200m,
             IsActive: true, [new PackageItemRequest(PackageItemKind.Consultation, null, "GM", PackageGender.Any, null)], Version: null));
         var patient = await RegisterAsync(frontOffice);
