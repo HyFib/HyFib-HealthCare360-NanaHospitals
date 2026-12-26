@@ -20637,6 +20637,10 @@ namespace HyFib.HealthCare360.Server.Persistence.Migrations
                         .HasColumnType("integer")
                         .HasColumnName("age_years");
 
+                    b.Property<Guid?>("CampVisitorId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("camp_visitor_id");
+
                     b.Property<Guid?>("CampaignId")
                         .HasColumnType("uuid")
                         .HasColumnName("campaign_id");
@@ -20777,6 +20781,11 @@ namespace HyFib.HealthCare360.Server.Persistence.Migrations
 
                     b.HasKey("Id")
                         .HasName("pk_leads");
+
+                    b.HasIndex("CampVisitorId")
+                        .IsUnique()
+                        .HasDatabaseName("ix_leads_camp_visitor_id")
+                        .HasFilter("camp_visitor_id IS NOT NULL");
 
                     b.HasIndex("ConvertedPatientId")
                         .HasDatabaseName("ix_leads_converted_patient_id");
@@ -33508,6 +33517,10 @@ namespace HyFib.HealthCare360.Server.Persistence.Migrations
                     b.Property<bool>("IsEnteredInError")
                         .HasColumnType("boolean")
                         .HasColumnName("is_entered_in_error");
+
+                    b.Property<bool>("MayContact")
+                        .HasColumnType("boolean")
+                        .HasColumnName("may_contact");
 
                     b.Property<string>("Name")
                         .IsRequired()
@@ -59301,6 +59314,12 @@ namespace HyFib.HealthCare360.Server.Persistence.Migrations
 
             modelBuilder.Entity("HyFib.HealthCare360.Modules.Engagement.Domain.Lead", b =>
                 {
+                    b.HasOne("HyFib.HealthCare360.Modules.Pharmacy.Domain.CampVisitor", null)
+                        .WithMany()
+                        .HasForeignKey("CampVisitorId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .HasConstraintName("fk_leads_camp_visitors_camp_visitor_id");
+
                     b.HasOne("HyFib.HealthCare360.Modules.Patients.Domain.Patient", null)
                         .WithMany()
                         .HasForeignKey("ConvertedPatientId")
