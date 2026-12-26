@@ -69,15 +69,15 @@ all-access); the table shows the defaults.
 
 ### The 32 built-in roles
 
-313 permissions are declared. 1922 of the API's endpoints ask for one or more of them; the column *Endpoints* counts those the role's default permissions open.
+313 permissions are declared. 1924 of the API's endpoints ask for one or more of them; the column *Endpoints* counts those the role's default permissions open.
 
 | Role | Responsibility | Default permissions | Endpoints | Two-step verification | Can be turned off |
 |---|---|---:|---:|---|---|
-| `SuperAdmin` | Full access to everything, including security settings | all (`*`) | 1922 | Required (role) | No, always in use |
-| `HospitalAdmin` | Hospital administration, masters, users and reports | 227 | 1411 | Required (role) | Yes |
+| `SuperAdmin` | Full access to everything, including security settings | all (`*`) | 1924 | Required (role) | No, always in use |
+| `HospitalAdmin` | Hospital administration, masters, users and reports | 227 | 1413 | Required (role) | Yes |
 | `Doctor` | Consultants and residents: EMR, orders, e-prescriptions | 92 | 555 | If the user sets it up | Yes |
-| `Nurse` | Nursing care, vitals, ward operations | 89 | 589 | If the user sets it up | Yes |
-| `FrontOffice` | Registration, visits, queue and enquiries | 46 | 359 | If the user sets it up | Yes |
+| `Nurse` | Nursing care, vitals, ward operations | 89 | 591 | If the user sets it up | Yes |
+| `FrontOffice` | Registration, visits, queue and enquiries | 46 | 361 | If the user sets it up | Yes |
 | `Billing` | OP/IP billing and charge management | 30 | 264 | If the user sets it up | Yes |
 | `Cashier` | Payments, receipts and day-end closing | 23 | 210 | If the user sets it up | Yes |
 | `InsuranceDesk` | Insurance verification, pre-authorisation and claims | 23 | 236 | If the user sets it up | Yes |
