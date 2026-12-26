@@ -8,8 +8,8 @@ namespace HyFib.HealthCare360.Modules.Pharmacy.Features.Camps;
 /// <param name="NoPhone">The person has no phone; otherwise the number is required.</param>
 /// <param name="AlternatePhone">Another number to reach or find the person by, such as a relative's.</param>
 /// <param name="AadhaarNumber">
-/// Optional. Only the last four digits and a code to find the person by are kept, never the number. Left out of a correction,
-/// what is on record stays.
+/// Optional: nobody is turned away for not giving one. Kept encrypted, and shown by its last four digits. Left out of a
+/// correction, what is on record stays.
 /// </param>
 /// <param name="RemoveAadhaar">A correction takes the Aadhaar number off the record.</param>
 /// <param name="ConfirmedNotRepeated">
@@ -71,9 +71,10 @@ public sealed record CampForVisitors(
     int? WithoutVitals);
 
 /// <param name="Phone">Masked, like the alternate number; opening the person shows both in full.</param>
-/// <param name="AadhaarLast4">The last four digits, all that is kept of the Aadhaar number.</param>
+/// <param name="AadhaarLast4">The last four digits, all that is shown of the Aadhaar number.</param>
 /// <param name="KeepUntil">The day the record is kept until: the camp's day and the hospital's period for camp records.</param>
 /// <param name="Flags">The vital signs outside the usual range for the age.</param>
+/// <param name="AadhaarInFull">The full Aadhaar number is on record, for those who may open it.</param>
 public sealed record CampVisitorListItem(
     Guid Id,
     Guid CampId,
@@ -102,7 +103,8 @@ public sealed record CampVisitorListItem(
     IReadOnlyList<VitalFlag> Flags,
     DateTimeOffset RecordedAt,
     string? RecordedBy,
-    DateOnly KeepUntil);
+    DateOnly KeepUntil,
+    bool AadhaarInFull = false);
 
 /// <param name="CampStatus">Someone at a closed camp can be corrected, but not taken off its count.</param>
 public sealed record CampVisitorDetail(

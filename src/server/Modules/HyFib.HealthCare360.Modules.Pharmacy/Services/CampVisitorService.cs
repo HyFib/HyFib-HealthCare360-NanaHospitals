@@ -82,7 +82,7 @@ public sealed class CampVisitorService(HospitalDbContext db, IFieldProtector pro
 
         if (request.RemoveAadhaar)
         {
-            visitor.LinkAadhaar(null, null);
+            visitor.KeepAadhaar(null);
         }
         else if (request.AadhaarDigits() is { } aadhaar)
         {
@@ -155,7 +155,7 @@ public sealed class CampVisitorService(HospitalDbContext db, IFieldProtector pro
     private static Error Repeated(string message) => Error.Conflict("camp_visitor.repeated", message);
 
     private void Link(CampVisitor visitor, string? aadhaar) =>
-        visitor.LinkAadhaar(aadhaar is null ? null : AadhaarNumber.Last4(aadhaar), aadhaar is null ? null : protector.FixedBlindIndex(aadhaar));
+        visitor.KeepAadhaar(aadhaar is null ? null : protector.KeepAadhaar(aadhaar));
 
     private static CampVisitorSaved Saved(CampVisitor visitor, MedicalCamp camp) =>
         new(visitor.Id, visitor.SerialNumber, visitor.Flags(camp.CampDate), visitor.Version);

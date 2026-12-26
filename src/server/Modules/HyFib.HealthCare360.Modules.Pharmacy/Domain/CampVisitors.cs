@@ -23,7 +23,7 @@ public sealed record CampVisitorDetails(
 
 /// <summary>
 /// A person seen at a <see cref="MedicalCamp"/>: name, age, phone numbers and vital signs, as the hospital keeps them for every
-/// camp, with the last four digits of the Aadhaar number of whoever chooses to give it. A light record of its own, not a
+/// camp, with the Aadhaar number, encrypted, of whoever chooses to give it. A light record of its own, not a
 /// registered patient: a camp sees many people quickly, few of whom come to the hospital, so it takes no UHID and is in no
 /// chart, bill or patient list (a blood donor is kept apart the same way). The name, age and phone number are kept as
 /// registration keeps them, so one who does come is registered from them.
@@ -55,15 +55,22 @@ public sealed class CampVisitor : AuditableEntity, IFacilityScoped
     public string? AlternatePhone { get; private set; }
 
     /// <summary>
-    /// The last four digits of the Aadhaar number, all that is shown or kept of it, as for a registered patient. Null for the
-    /// many who do not give one: nobody is turned away for it.
+    /// The last four digits of the Aadhaar number, all that is shown of it, as for a registered patient. Null for the many who
+    /// do not give one: nobody is turned away for it.
     /// </summary>
     [SensitiveData]
     public string? AadhaarLast4 { get; private set; }
 
     /// <summary>
-    /// Blind index of the Aadhaar number, to find the person by it. On the original key for good (FixedBlindIndex), as the
-    /// number itself is not kept; left out of the audit trail.
+    /// The Aadhaar number, encrypted (<see cref="KeptAadhaar"/>); left out of the audit trail. Null with
+    /// <see cref="AadhaarLast4"/> set for a person recorded before HC360 kept the number in full.
+    /// </summary>
+    [SensitiveData]
+    public string? AadhaarCipher { get; private set; }
+
+    /// <summary>
+    /// Blind index of the Aadhaar number, to find the person by it. On the original key for good (FixedBlindIndex), as a
+    /// registered patient's is; left out of the audit trail.
     /// </summary>
     [SensitiveData]
     public string? AadhaarIndex { get; private set; }
@@ -126,8 +133,9 @@ public sealed class CampVisitor : AuditableEntity, IFacilityScoped
         return Result.Success();
     }
 
-    /// <summary>Links the Aadhaar number the person gave, as its last four digits and blind index; null for both takes it off.</summary>
-    public void LinkAadhaar(string? last4, string? index) => (AadhaarLast4, AadhaarIndex) = (last4, index);
+    /// <summary>Keeps the Aadhaar number the person gave; null takes it off.</summary>
+    public void KeepAadhaar(KeptAadhaar? number) =>
+        (AadhaarCipher, AadhaarLast4, AadhaarIndex) = (number?.Cipher, number?.Last4, number?.Index);
 
     /// <summary>The day the record is kept until, a period of <paramref name="years"/> from the camp's day.</summary>
     public static DateOnly KeepUntil(DateOnly campDate, int years) => campDate.AddYears(years);

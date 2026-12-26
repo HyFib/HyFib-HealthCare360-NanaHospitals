@@ -107,7 +107,7 @@ public sealed class CampVisitorTests(HospitalServer server)
     }
 
     [Fact]
-    public async Task An_Aadhaar_number_is_kept_as_its_last_four_digits_and_stays_out_of_the_audit_trail()
+    public async Task An_Aadhaar_number_is_kept_encrypted_shows_its_last_four_digits_and_stays_out_of_the_audit_trail()
     {
         const string number = "999941057058";
         var pharmacist = await server.SignInAsync(Users.Pharmacist);
@@ -120,7 +120,7 @@ public sealed class CampVisitorTests(HospitalServer server)
         {
             var db = scope.ServiceProvider.GetRequiredService<HospitalDbContext>();
 
-            // The whole row as text, so no column can hold it unseen.
+            // The whole row as text, so no column can hold it in the clear.
             var row = await db.Database.SqlQuery<string>($"SELECT row_to_json(v)::text AS \"Value\" FROM pharmacy.camp_visitors v WHERE id = {person.Id}").SingleAsync(Ct);
             row.ShouldNotContain(number);
             row.ShouldContain("7058");
@@ -132,6 +132,23 @@ public sealed class CampVisitorTests(HospitalServer server)
             written.ShouldNotContain(number);
             written.ShouldNotContain("7058");
             written.ShouldNotContain(visitor.AadhaarIndex!);
+        }
+
+        // The administration opens it in full, saying why; the opening is on record, the number is not.
+        var full = await admin.PostAsync<OpenedAadhaar>($"{Visitors}/{person.Id}/aadhaar/open", new OpenAadhaarRequest("Tracing the person for a legal notice"));
+        full.Number.ShouldBe("9999 4105 7058");
+        using (var refusedOpening = await pharmacist.SendRawAsync(HttpMethod.Post, $"{Visitors}/{person.Id}/aadhaar/open", new OpenAadhaarRequest("Tracing the person for a legal notice")))
+        {
+            refusedOpening.StatusCode.ShouldBe(HttpStatusCode.Forbidden);
+        }
+
+        await using (var scope = server.Services.CreateAsyncScope())
+        {
+            var id = person.Id.ToString();
+            var opening = await scope.ServiceProvider.GetRequiredService<HospitalDbContext>().Set<AuditEvent>().AsNoTracking()
+                .SingleAsync(a => a.Action == AadhaarOpening.Action && a.EntityId == id, Ct);
+            opening.Category.ShouldBe(AuditCategories.PhiAccess);
+            JsonSerializer.Serialize(opening).ShouldNotContain(number);
         }
 
         // The same number again at the camp is asked about, whatever the name; the answer does not repeat it.

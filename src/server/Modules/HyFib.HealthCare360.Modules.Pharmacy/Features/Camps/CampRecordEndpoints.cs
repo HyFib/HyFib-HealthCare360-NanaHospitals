@@ -31,6 +31,11 @@ internal static class CampRecordEndpoints
         group.MapGet("/visitors", List).RequirePermission(PharmacyPermissions.CampRecordsManage);
         group.MapGet("/visitors/{id:guid}", Get).RequirePermission(PharmacyPermissions.CampRecordsManage);
 
+        // Those who see the camps' people and may open an Aadhaar number in full; both, as either alone shows its last four digits.
+        group.MapPost("/visitors/{id:guid}/aadhaar/open", OpenAadhaar)
+            .RequirePermission(PharmacyPermissions.CampRecordsManage).RequirePermission(PlatformPermissions.AadhaarOpen)
+            .WithValidation<OpenAadhaarRequest>().WithoutStoredResponse();
+
         // Whoever recorded a person corrects that one, from what they typed: the service refuses them anyone else's.
         group.MapPut("/visitors/{id:guid}", async (Guid id, SaveCampVisitorRequest r, CampVisitorService visitors, CancellationToken ct) =>
                 (await visitors.CorrectAsync(id, r, ct)).ToOk())
@@ -138,7 +143,8 @@ internal static class CampRecordEndpoints
             return new CampVisitorListItem(
                 v.Id, c.Id, c.Number, c.Name, c.CampDate, v.SerialNumber, v.Name, v.AgeYears, v.AgeMonths, Masked(v.Phone), Masked(v.AlternatePhone), v.AadhaarLast4,
                 v.HasVitals, v.TemperatureCelsius, v.Pulse, v.RespiratoryRate, v.SystolicBp, v.DiastolicBp, v.SpO2, v.HeightCm, v.WeightKg, v.Bmi, v.BloodGlucose,
-                v.GlucoseTiming, v.Flags(c.CampDate), v.CreatedAt, v.CreatedBy is { } by ? users.GetValueOrDefault(by) : null, CampVisitor.KeepUntil(c.CampDate, years));
+                v.GlucoseTiming, v.Flags(c.CampDate), v.CreatedAt, v.CreatedBy is { } by ? users.GetValueOrDefault(by) : null, CampVisitor.KeepUntil(c.CampDate, years),
+                AadhaarInFull: v.AadhaarCipher is not null);
         }));
     }
 
@@ -149,7 +155,7 @@ internal static class CampRecordEndpoints
         var serial = inOneCamp && int.TryParse(term, NumberStyles.None, CultureInfo.InvariantCulture, out var number) ? number : -1;
 
         // +91 and a mobile number is twelve digits too, so a number is looked for as both.
-        var aadhaar = AadhaarNumber.Normalize(term) is { } digits && AadhaarNumber.IsAadhaar(digits) ? protector.FixedBlindIndex(digits) : null;
+        var aadhaar = protector.AadhaarIndexOf(term);
         return visitors.Where(v => v.SerialNumber == serial
                                    || EF.Functions.ILike(v.Name, like, QueryExtensions.LikeEscape)
                                    || (phone != null && (v.Phone == phone || v.AlternatePhone == phone))
@@ -171,6 +177,18 @@ internal static class CampRecordEndpoints
             v.Temperature, v.TemperatureUnit, v.Pulse, v.RespiratoryRate, v.SystolicBp, v.DiastolicBp, v.SpO2, v.HeightCm, v.WeightKg, v.Bmi, v.BloodGlucose,
             v.GlucoseTiming, v.Flags(camp.CampDate), v.IsEnteredInError, v.EnteredInErrorReason,
             CampVisitor.KeepUntil(camp.CampDate, await RecordRetention.CampYearsAsync(settings, ct)), v.Version));
+    }
+
+    private static async Task<IResult> OpenAadhaar(Guid id, OpenAadhaarRequest request, HospitalDbContext db, AadhaarOpening opening, CancellationToken ct)
+    {
+        var visitor = await db.Set<CampVisitor>().AsNoTracking()
+            .Join(db.Set<MedicalCamp>(), v => v.CampId, c => c.Id, (v, c) => new { v.Id, v.SerialNumber, v.AadhaarCipher, Camp = c.Number })
+            .FirstOrDefaultAsync(v => v.Id == id, ct);
+        return visitor is null
+            ? Error.NotFound(nameof(CampVisitor), id).ToProblem()
+            : (await opening.OpenAsync(visitor.AadhaarCipher,
+                new AadhaarHolder(string.Create(CultureInfo.InvariantCulture, $"No. {visitor.SerialNumber} of camp {visitor.Camp}"), nameof(CampVisitor), id, null),
+                request.Reason, ct)).ToOk();
     }
 
     private static string? Masked(string? phone) => phone is null ? null : Phone.Mask(phone);
