@@ -2419,6 +2419,8 @@
     "POST /api/v1/feedback/responses feedback.manage|crm.followups.manage",
     "POST /api/v1/files files.write",
     "POST /api/v1/front-office/enquiries frontoffice.enquiries",
+    "POST /api/v1/front-office/hospital-visits frontoffice.visitors",
+    "POST /api/v1/front-office/hospital-visits/{id:guid}/repair-done frontoffice.visitors",
     "POST /api/v1/front-office/visitor-passes frontoffice.visitors",
     "POST /api/v1/front-office/visitor-passes/{id:guid}/checkout frontoffice.visitors",
     "POST /api/v1/front-office/visitor-passes/{id:guid}/revoke frontoffice.visitors",
