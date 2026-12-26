@@ -1405,6 +1405,7 @@
      "to": "/inventory/indents",
      "permission": [
       "inventory.indents.raise",
+      "inventory.indents.approve",
       "inventory.indents.issue",
       "inventory.stock.read"
      ]
@@ -1450,6 +1451,7 @@
       "inventory.items.manage",
       "inventory.stock.read",
       "inventory.indents.raise",
+      "inventory.indents.approve",
       "inventory.indents.issue",
       "inventory.transfers",
       "inventory.counts",
@@ -1465,6 +1467,7 @@
       "inventory.items.manage",
       "inventory.stock.read",
       "inventory.indents.raise",
+      "inventory.indents.approve",
       "inventory.indents.issue",
       "inventory.transfers",
       "inventory.counts",
@@ -1480,6 +1483,7 @@
       "inventory.items.manage",
       "inventory.stock.read",
       "inventory.indents.raise",
+      "inventory.indents.approve",
       "inventory.indents.issue",
       "inventory.transfers",
       "inventory.counts",
@@ -3844,6 +3848,7 @@
        "to": "/inventory/indents",
        "permission": [
         "inventory.indents.raise",
+        "inventory.indents.approve",
         "inventory.indents.issue",
         "inventory.stock.read"
        ]
@@ -3889,6 +3894,7 @@
         "inventory.items.manage",
         "inventory.stock.read",
         "inventory.indents.raise",
+        "inventory.indents.approve",
         "inventory.indents.issue",
         "inventory.transfers",
         "inventory.counts",
@@ -3904,6 +3910,7 @@
         "inventory.items.manage",
         "inventory.stock.read",
         "inventory.indents.raise",
+        "inventory.indents.approve",
         "inventory.indents.issue",
         "inventory.transfers",
         "inventory.counts",
@@ -3919,6 +3926,7 @@
         "inventory.items.manage",
         "inventory.stock.read",
         "inventory.indents.raise",
+        "inventory.indents.approve",
         "inventory.indents.issue",
         "inventory.transfers",
         "inventory.counts",
@@ -5411,8 +5419,12 @@
      "description": "Approve a drug made less strictly handled (no longer controlled or high-alert, or a lower schedule) or an item taken off the cold chain (not your own)"
     },
     {
+     "name": "inventory.indents.approve",
+     "description": "Approve or reject indents (stock requests) raised by someone else"
+    },
+    {
      "name": "inventory.indents.issue",
-     "description": "Approve, reserve and issue indents from a store"
+     "description": "Issue approved indents from a store, and short-close them"
     },
     {
      "name": "inventory.indents.raise",
@@ -7018,6 +7030,7 @@
        "to": "/inventory/indents",
        "permission": [
         "inventory.indents.raise",
+        "inventory.indents.approve",
         "inventory.indents.issue",
         "inventory.stock.read"
        ]
@@ -7063,6 +7076,7 @@
         "inventory.items.manage",
         "inventory.stock.read",
         "inventory.indents.raise",
+        "inventory.indents.approve",
         "inventory.indents.issue",
         "inventory.transfers",
         "inventory.counts",
@@ -7078,6 +7092,7 @@
         "inventory.items.manage",
         "inventory.stock.read",
         "inventory.indents.raise",
+        "inventory.indents.approve",
         "inventory.indents.issue",
         "inventory.transfers",
         "inventory.counts",
@@ -7093,6 +7108,7 @@
         "inventory.items.manage",
         "inventory.stock.read",
         "inventory.indents.raise",
+        "inventory.indents.approve",
         "inventory.indents.issue",
         "inventory.transfers",
         "inventory.counts",
@@ -10083,6 +10099,7 @@
        "to": "/inventory/indents",
        "permission": [
         "inventory.indents.raise",
+        "inventory.indents.approve",
         "inventory.indents.issue",
         "inventory.stock.read"
        ]
@@ -10094,6 +10111,7 @@
         "inventory.items.manage",
         "inventory.stock.read",
         "inventory.indents.raise",
+        "inventory.indents.approve",
         "inventory.indents.issue",
         "inventory.transfers",
         "inventory.counts",
@@ -10109,6 +10127,7 @@
         "inventory.items.manage",
         "inventory.stock.read",
         "inventory.indents.raise",
+        "inventory.indents.approve",
         "inventory.indents.issue",
         "inventory.transfers",
         "inventory.counts",
@@ -10124,6 +10143,7 @@
         "inventory.items.manage",
         "inventory.stock.read",
         "inventory.indents.raise",
+        "inventory.indents.approve",
         "inventory.indents.issue",
         "inventory.transfers",
         "inventory.counts",
@@ -13543,6 +13563,7 @@
        "to": "/inventory/indents",
        "permission": [
         "inventory.indents.raise",
+        "inventory.indents.approve",
         "inventory.indents.issue",
         "inventory.stock.read"
        ]
@@ -13588,6 +13609,7 @@
         "inventory.items.manage",
         "inventory.stock.read",
         "inventory.indents.raise",
+        "inventory.indents.approve",
         "inventory.indents.issue",
         "inventory.transfers",
         "inventory.counts",
@@ -13603,6 +13625,7 @@
         "inventory.items.manage",
         "inventory.stock.read",
         "inventory.indents.raise",
+        "inventory.indents.approve",
         "inventory.indents.issue",
         "inventory.transfers",
         "inventory.counts",
@@ -13618,6 +13641,7 @@
         "inventory.items.manage",
         "inventory.stock.read",
         "inventory.indents.raise",
+        "inventory.indents.approve",
         "inventory.indents.issue",
         "inventory.transfers",
         "inventory.counts",
@@ -15382,8 +15406,12 @@
      "description": "Run physical stock counts and raise stock adjustments"
     },
     {
+     "name": "inventory.indents.approve",
+     "description": "Approve or reject indents (stock requests) raised by someone else"
+    },
+    {
      "name": "inventory.indents.issue",
-     "description": "Approve, reserve and issue indents from a store"
+     "description": "Issue approved indents from a store, and short-close them"
     },
     {
      "name": "inventory.indents.raise",
@@ -15597,6 +15625,7 @@
        "to": "/inventory/indents",
        "permission": [
         "inventory.indents.raise",
+        "inventory.indents.approve",
         "inventory.indents.issue",
         "inventory.stock.read"
        ]
@@ -15642,6 +15671,7 @@
         "inventory.items.manage",
         "inventory.stock.read",
         "inventory.indents.raise",
+        "inventory.indents.approve",
         "inventory.indents.issue",
         "inventory.transfers",
         "inventory.counts",
@@ -15657,6 +15687,7 @@
         "inventory.items.manage",
         "inventory.stock.read",
         "inventory.indents.raise",
+        "inventory.indents.approve",
         "inventory.indents.issue",
         "inventory.transfers",
         "inventory.counts",
@@ -15672,6 +15703,7 @@
         "inventory.items.manage",
         "inventory.stock.read",
         "inventory.indents.raise",
+        "inventory.indents.approve",
         "inventory.indents.issue",
         "inventory.transfers",
         "inventory.counts",
@@ -16082,6 +16114,7 @@
        "to": "/inventory/indents",
        "permission": [
         "inventory.indents.raise",
+        "inventory.indents.approve",
         "inventory.indents.issue",
         "inventory.stock.read"
        ]
@@ -16127,6 +16160,7 @@
         "inventory.items.manage",
         "inventory.stock.read",
         "inventory.indents.raise",
+        "inventory.indents.approve",
         "inventory.indents.issue",
         "inventory.transfers",
         "inventory.counts",
@@ -16142,6 +16176,7 @@
         "inventory.items.manage",
         "inventory.stock.read",
         "inventory.indents.raise",
+        "inventory.indents.approve",
         "inventory.indents.issue",
         "inventory.transfers",
         "inventory.counts",
@@ -16157,6 +16192,7 @@
         "inventory.items.manage",
         "inventory.stock.read",
         "inventory.indents.raise",
+        "inventory.indents.approve",
         "inventory.indents.issue",
         "inventory.transfers",
         "inventory.counts",

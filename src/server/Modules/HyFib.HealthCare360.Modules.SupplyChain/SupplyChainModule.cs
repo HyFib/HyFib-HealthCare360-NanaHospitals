@@ -28,6 +28,12 @@ public static class SupplyChainPermissions
     public const string DrugClassApprove = "inventory.drug_class.approve";
     public const string StockRead = "inventory.stock.read";
     public const string IndentsRaise = "inventory.indents.raise";
+
+    /// <summary>
+    /// Decide an indent, approve or reject it: apart from <see cref="IndentsIssue"/>, so that a department's own staff can
+    /// issue the goods while someone else decides. Nothing is issued before the indent is approved.
+    /// </summary>
+    public const string IndentsApprove = "inventory.indents.approve";
     public const string IndentsIssue = "inventory.indents.issue";
     public const string Transfers = "inventory.transfers";
     public const string AdjustmentsApprove = "inventory.adjustments.approve";
@@ -61,7 +67,8 @@ public static class SupplyChainPermissions
     public const string AssetsMaintenance = "assets.maintenance";
 
     /// <summary>Everyone who picks items or stores on a screen (indents, POs, GRNs, counts, transfers).</summary>
-    internal static readonly string[] CatalogReaders = [ItemsManage, StockRead, IndentsRaise, IndentsIssue, Transfers, Counts, PurchaseManage, GrnReceive, PurchaseEntry];
+    internal static readonly string[] CatalogReaders =
+        [ItemsManage, StockRead, IndentsRaise, IndentsApprove, IndentsIssue, Transfers, Counts, PurchaseManage, GrnReceive, PurchaseEntry];
 
     internal static readonly string[] VendorReaders = [PurchaseManage, PurchaseApprove, GrnReceive, PurchaseEntry, GrnApprove, AssetsManage, AssetsMaintenance, PaymentsManage];
 
@@ -89,7 +96,11 @@ public static class SupplyChainPermissions
 
         // Every department indents; the pharmacy replenishes from the central store through indents too.
         new(IndentsRaise, "Inventory", "Raise indents (stock requests) to a store", [.. StoreStaff, SystemRoles.Nurse, SystemRoles.Pharmacist]),
-        new(IndentsIssue, "Inventory", "Approve, reserve and issue indents from a store", StoreStaff),
+
+        // Two permissions, so that a hospital can keep the decision with its administrators and let others issue. The store
+        // keeper has both by default, as before they were two.
+        new(IndentsApprove, "Inventory", "Approve or reject indents (stock requests) raised by someone else", StoreStaff),
+        new(IndentsIssue, "Inventory", "Issue approved indents from a store, and short-close them", StoreStaff),
 
         // PH-04: pharmacies move stock between OP and IP pharmacy and back to the central store.
         new(Transfers, "Inventory", "Dispatch and receive stock transfers between stores", [.. StoreStaff, SystemRoles.Pharmacist]),

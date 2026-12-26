@@ -1,17 +1,18 @@
 import type * as Core from '@hc360/core';
 import { expectNoAxeViolations } from '@hc360/ui/testing';
-import { screen, waitFor, within } from '@testing-library/react';
+import { cleanup, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { ReactNode } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { RecallTrace } from '@/modules/pharmacy/recallTrace';
-import { fakeServer, openScreen, SCREEN_TESTS, SLOW, stubBrowserApis } from '@/test/appScreen';
+import { fakeServer, openScreen, SCREEN_TESTS, SLOW, STAFF_USER, stubBrowserApis } from '@/test/appScreen';
 import { ANSWERS } from '@/test/roleAccess/inventory';
 import { RECORD_ID } from '@/test/roleAccessIds';
-import type { ItemLookup } from './api';
+import type { IndentDetail, ItemLookup } from './api';
 
-// The store's second-person controls on screen: a transfer counted short is sent for approval instead of booked in, and
-// the recall trace lists every patient who had a batch, run only when asked.
+// The store's second-person controls on screen: a transfer counted short is sent for approval instead of booked in, an
+// indent is issued only once someone has approved it, and the recall trace lists every patient who had a batch, run
+// only when asked.
 
 vi.mock('@hc360/core', async (importOriginal) => ({
   ...(await importOriginal<typeof Core>()),
@@ -130,6 +131,50 @@ describe('a transfer counted in at the receiving store', SCREEN_TESTS, () => {
         }),
       SLOW,
     );
+  });
+});
+
+describe('an indent', SCREEN_TESTS, () => {
+  const PATH = `/api/v1/inventory/indents/${RECORD_ID}`;
+  const WAITS = /Items can be issued once someone approves this indent/;
+  const waiting = ANSWERS[`GET ${PATH}`] as IndentDetail;
+  const approved: IndentDetail = {
+    ...waiting,
+    status: 'Approved',
+    lines: waiting.lines.map((l) => ({ ...l, approvedQuantity: l.requestedQuantity })),
+  };
+  const holding = (permission: string) => ({ ...STAFF_USER, roles: ['Theatre stores'], permissions: [permission] });
+  const actions = () =>
+    ['Approve', 'Reject', 'Issue items'].filter((name) => screen.queryByRole('button', { name }) !== null);
+
+  it('waits for approval before whoever issues it can issue, and offers them no decision', async () => {
+    stubBrowserApis();
+    fakeServer({ ...ANSWERS });
+    openScreen(`/inventory/indents/${RECORD_ID}`, holding('inventory.indents.issue'));
+    expect(await screen.findByText(WAITS, {}, SLOW)).toBeInTheDocument();
+    expect(actions()).toEqual([]);
+    await expectNoAxeViolations();
+    cleanup();
+
+    fakeServer({ ...ANSWERS, [`GET ${PATH}`]: approved });
+    openScreen(`/inventory/indents/${RECORD_ID}`, holding('inventory.indents.issue'));
+    expect(await screen.findByRole('button', { name: 'Issue items' }, SLOW)).toBeInTheDocument();
+    expect(screen.queryByText(WAITS)).toBeNull();
+    expect(actions()).toEqual(['Issue items']);
+  });
+
+  it('is decided, and not issued, by whoever holds only the approval', async () => {
+    stubBrowserApis();
+    fakeServer({ ...ANSWERS });
+    openScreen(`/inventory/indents/${RECORD_ID}`, holding('inventory.indents.approve'));
+    expect(await screen.findByRole('button', { name: 'Approve' }, SLOW)).toBeInTheDocument();
+    expect(actions()).toEqual(['Approve', 'Reject']);
+    cleanup();
+
+    fakeServer({ ...ANSWERS, [`GET ${PATH}`]: approved });
+    openScreen(`/inventory/indents/${RECORD_ID}`, holding('inventory.indents.approve'));
+    expect(await screen.findByRole('button', { name: 'Reject' }, SLOW)).toBeInTheDocument();
+    expect(actions()).toEqual(['Reject']);
   });
 });
 

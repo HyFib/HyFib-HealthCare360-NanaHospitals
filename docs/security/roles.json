@@ -3,7 +3,7 @@
   "version": 1,
   "totals": {
     "roles": 32,
-    "permissions": 315,
+    "permissions": 316,
     "guardedEndpoints": 1922,
     "approvalKinds": 96
   },
@@ -167,6 +167,7 @@
         "inventory.cold_chain.record",
         "inventory.counts",
         "inventory.drug_class.approve",
+        "inventory.indents.approve",
         "inventory.indents.issue",
         "inventory.indents.raise",
         "inventory.items.manage",
@@ -852,6 +853,7 @@
         "inventory.cold_chain.manage",
         "inventory.cold_chain.record",
         "inventory.counts",
+        "inventory.indents.approve",
         "inventory.indents.issue",
         "inventory.indents.raise",
         "inventory.items.manage",
@@ -3478,15 +3480,26 @@
       "endpoints": 0
     },
     {
-      "name": "inventory.indents.issue",
+      "name": "inventory.indents.approve",
       "area": "Inventory",
-      "description": "Approve, reserve and issue indents from a store",
+      "description": "Approve or reject indents (stock requests) raised by someone else",
       "defaultRoles": [
         "HospitalAdmin",
         "StoreKeeper"
       ],
       "administrative": false,
-      "endpoints": 18
+      "endpoints": 13
+    },
+    {
+      "name": "inventory.indents.issue",
+      "area": "Inventory",
+      "description": "Issue approved indents from a store, and short-close them",
+      "defaultRoles": [
+        "HospitalAdmin",
+        "StoreKeeper"
+      ],
+      "administrative": false,
+      "endpoints": 16
     },
     {
       "name": "inventory.indents.raise",

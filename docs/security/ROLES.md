@@ -69,12 +69,12 @@ all-access); the table shows the defaults.
 
 ### The 32 built-in roles
 
-315 permissions are declared. 1922 of the API's endpoints ask for one or more of them; the column *Endpoints* counts those the role's default permissions open.
+316 permissions are declared. 1922 of the API's endpoints ask for one or more of them; the column *Endpoints* counts those the role's default permissions open.
 
 | Role | Responsibility | Default permissions | Endpoints | Two-step verification | Can be turned off |
 |---|---|---:|---:|---|---|
 | `SuperAdmin` | Full access to everything, including security settings | all (`*`) | 1922 | Required (role) | No, always in use |
-| `HospitalAdmin` | Hospital administration, masters, users and reports | 229 | 1411 | Required (role) | Yes |
+| `HospitalAdmin` | Hospital administration, masters, users and reports | 230 | 1411 | Required (role) | Yes |
 | `Doctor` | Consultants and residents: EMR, orders, e-prescriptions | 92 | 555 | If the user sets it up | Yes |
 | `Nurse` | Nursing care, vitals, ward operations | 89 | 589 | If the user sets it up | Yes |
 | `FrontOffice` | Registration, visits, queue and enquiries | 46 | 357 | If the user sets it up | Yes |
@@ -88,7 +88,7 @@ all-access); the table shows the defaults.
 | `Radiologist` | Imaging reporting and sign-off | 21 | 154 | If the user sets it up | Yes |
 | `CardiologyTechnician` | ECG/Echo/TMT acquisition | 15 | 125 | If the user sets it up | Yes |
 | `Cardiologist` | Cardiology reporting and sign-off (give cardiologists the Doctor role as well) | 15 | 122 | If the user sets it up | Yes |
-| `StoreKeeper` | Stores, stock issues and receipts | 22 | 211 | If the user sets it up | Yes |
+| `StoreKeeper` | Stores, stock issues and receipts | 23 | 211 | If the user sets it up | Yes |
 | `PurchaseOfficer` | Purchase requisitions, orders and vendors | 16 | 179 | If the user sets it up | Yes |
 | `MrdOfficer` | Medical records, coding and record requests | 41 | 314 | If the user sets it up | Yes |
 | `OtCoordinator` | Operation theatre scheduling and records | 24 | 165 | If the user sets it up | Yes |
@@ -113,7 +113,7 @@ Each permission is listed with its name, by the area that declares it.
 - **`SuperAdmin`**: every permission (`*`), including those added by future updates.
 
 <details>
-<summary><strong>HospitalAdmin</strong>: Hospital administration, masters, users and reports (229 permissions)</summary>
+<summary><strong>HospitalAdmin</strong>: Hospital administration, masters, users and reports (230 permissions)</summary>
 
 | Area | May |
 |---|---|
@@ -147,7 +147,7 @@ Each permission is listed with its name, by the area that declares it.
 | Insurance | Submit claims, record queries and settlements, view receivable ageing (`insurance.claims.manage`); Approve an insurance write-off someone else asked for: the insurer's deductions, or a rejected claim's unpaid balance (`insurance.claims.writeoff.approve`); Maintain insurers, TPAs, corporates, schemes and non-payable items (`insurance.payers.manage`); Record and verify patient insurance policies (`insurance.policies.manage`); Manage cashless pre-authorisations and enhancements (`insurance.preauth.manage`) |
 | Integrations | Set up analyser connections: network ports, allowed addresses, serial ports and lab agents (`integrations.lab.connections`); See whether lab analysers and their agents are connected (`integrations.lab.status`); Print barcode/QR labels (UHID cards, wristbands, sample, pharmacy and asset tags) (`integrations.labels.print`); Choose the printers a workstation uses for labels, wristbands, receipts and documents, and its serial barcode scanner (`integrations.printers.setup`) |
 | Interoperability | Export discharge summaries, lab reports, radiology and cardiology reports, consultation notes, prescriptions and bills as ABDM health records, and link them to the patient's ABHA (every export and link is audited). Staff only: it does not check the record-sharing consent, so never give it to an integration service account (`abdm.export`); Register partner applications that read the FHIR API with SMART on FHIR tokens, and suspend them (a registration waits for a second administrator's approval; every token still reads only what patients' consents allow) (`fhir.clients.manage`); Read and search patient records through the HL7 FHIR R4 API (patients with record-sharing consent only; every access is audited) (`fhir.read`) |
-| Inventory | Approve stock adjustments and write-offs (not your own) (`inventory.adjustments.approve`); Set up refrigerators and freezers, their allowed temperatures and their data loggers; decide the batches an excursion held: usable (a second person approves) or discard (`inventory.cold_chain.manage`); Record refrigerator and freezer temperatures and the action taken on an excursion (`inventory.cold_chain.record`); Run physical stock counts and raise stock adjustments (`inventory.counts`); Approve a drug made less strictly handled (no longer controlled or high-alert, or a lower schedule) or an item taken off the cold chain (not your own) (`inventory.drug_class.approve`); Approve, reserve and issue indents from a store (`inventory.indents.issue`); Raise indents (stock requests) to a store (`inventory.indents.raise`); Maintain the item master, categories and stores (`inventory.items.manage`); Approve a recalled batch, or a batch held after a cold-chain temperature excursion, released for use (not your own request) (`inventory.recall.release`); View stock, batches, the stock ledger and inventory reports (`inventory.stock.read`); Dispatch and receive stock transfers between stores (`inventory.transfers`) |
+| Inventory | Approve stock adjustments and write-offs (not your own) (`inventory.adjustments.approve`); Set up refrigerators and freezers, their allowed temperatures and their data loggers; decide the batches an excursion held: usable (a second person approves) or discard (`inventory.cold_chain.manage`); Record refrigerator and freezer temperatures and the action taken on an excursion (`inventory.cold_chain.record`); Run physical stock counts and raise stock adjustments (`inventory.counts`); Approve a drug made less strictly handled (no longer controlled or high-alert, or a lower schedule) or an item taken off the cold chain (not your own) (`inventory.drug_class.approve`); Approve or reject indents (stock requests) raised by someone else (`inventory.indents.approve`); Issue approved indents from a store, and short-close them (`inventory.indents.issue`); Raise indents (stock requests) to a store (`inventory.indents.raise`); Maintain the item master, categories and stores (`inventory.items.manage`); Approve a recalled batch, or a batch held after a cold-chain temperature excursion, released for use (not your own request) (`inventory.recall.release`); View stock, batches, the stock ledger and inventory reports (`inventory.stock.read`); Dispatch and receive stock transfers between stores (`inventory.transfers`) |
 | Laboratory | Manage the test master, reference ranges, analysers and reference labs (`lab.masters.manage`) |
 | Linen | Issue, receive, wash and condemn linen, and set ward par levels (`linen.manage`); Send a ward's soiled linen to the laundry and report what it has lost (`linen.ward`) |
 | Masters | Edit facilities, departments, doctors and services (`masters.manage`); Approve the changes another person makes to a service's price, GST and use, to tariff plans, packages and payers' terms, and to the PM-JAY HBP master (`masters.prices.approve`); View facilities, departments, doctors and services (`masters.read`) |
@@ -496,7 +496,7 @@ Each permission is listed with its name, by the area that declares it.
 </details>
 
 <details>
-<summary><strong>StoreKeeper</strong>: Stores, stock issues and receipts (22 permissions)</summary>
+<summary><strong>StoreKeeper</strong>: Stores, stock issues and receipts (23 permissions)</summary>
 
 | Area | May |
 |---|---|
@@ -505,7 +505,7 @@ Each permission is listed with its name, by the area that declares it.
 | Documents | Download stored documents (`files.read`); Upload documents (`files.write`) |
 | HR | Employee self-service: own profile, attendance, leave and payslips (`hr.self`) |
 | Integrations | Print barcode/QR labels (UHID cards, wristbands, sample, pharmacy and asset tags) (`integrations.labels.print`) |
-| Inventory | Set up refrigerators and freezers, their allowed temperatures and their data loggers; decide the batches an excursion held: usable (a second person approves) or discard (`inventory.cold_chain.manage`); Record refrigerator and freezer temperatures and the action taken on an excursion (`inventory.cold_chain.record`); Run physical stock counts and raise stock adjustments (`inventory.counts`); Approve, reserve and issue indents from a store (`inventory.indents.issue`); Raise indents (stock requests) to a store (`inventory.indents.raise`); Maintain the item master, categories and stores (`inventory.items.manage`); View stock, batches, the stock ledger and inventory reports (`inventory.stock.read`); Dispatch and receive stock transfers between stores (`inventory.transfers`) |
+| Inventory | Set up refrigerators and freezers, their allowed temperatures and their data loggers; decide the batches an excursion held: usable (a second person approves) or discard (`inventory.cold_chain.manage`); Record refrigerator and freezer temperatures and the action taken on an excursion (`inventory.cold_chain.record`); Run physical stock counts and raise stock adjustments (`inventory.counts`); Approve or reject indents (stock requests) raised by someone else (`inventory.indents.approve`); Issue approved indents from a store, and short-close them (`inventory.indents.issue`); Raise indents (stock requests) to a store (`inventory.indents.raise`); Maintain the item master, categories and stores (`inventory.items.manage`); View stock, batches, the stock ledger and inventory reports (`inventory.stock.read`); Dispatch and receive stock transfers between stores (`inventory.transfers`) |
 | Linen | Issue, receive, wash and condemn linen, and set ward par levels (`linen.manage`) |
 | Masters | View facilities, departments, doctors and services (`masters.read`) |
 | Purchase | Receive goods against vendor invoices (GRN) (`purchase.grn.receive`); Vendors, purchase requisitions and purchase orders (`purchase.manage`) |

@@ -307,7 +307,7 @@ Ask for the Aadhaar number only if the person agrees, and never turn anyone away
 **What it shows.** Date and time, item and batch, movement (**Goods receipt**, **Issued**, **Transfer in/out**, **Returned**, **Adjustment**, **Counter sale**, **Dispensed**, **Consumed**, **Expiry write-off**, **Opening balance**), in, out, balance, unit cost, document and the user. Filters: store, item, **From**/**To** (defaults to the last 30 days), **Movement**, **Document or batch**, **Newest first**.
 
 ### 13. Indents
-**Where:** Pharmacy & stores › Stores and inventory › Indents · **Route:** `/inventory/indents` (detail `/inventory/indents/$indentId`) · **Used by:** Nurse, Pharmacist, Store keeper raise (`inventory.indents.raise`); Store keeper issue (`inventory.indents.issue`)
+**Where:** Pharmacy & stores › Stores and inventory › Indents · **Route:** `/inventory/indents` (detail `/inventory/indents/$indentId`) · **Used by:** Nurse, Pharmacist, Store keeper raise (`inventory.indents.raise`); Store keeper approve (`inventory.indents.approve`) and issue (`inventory.indents.issue`)
 
 **Purpose.** Requests from sub-stores and departments to an issuing store. Urgent requests come first. (Ward medicine indents to the pharmacy are a different screen, see 03-inpatient.md.)
 
@@ -316,6 +316,8 @@ Ask for the Aadhaar number only if the person agrees, and never turn anyone away
 **What you can do.**
 - **Raise indent** — choose the issuing store, whether it is for **A sub-store** (stock moves into it) or **A department (consumed)** (booked as used), priority **Routine** or **Urgent**, items with quantities and notes, remarks. A store cannot indent from itself.
 - On the indent page: **Approve** (lower a quantity, or 0 to leave a line out; approval sets stock aside), **Issue items** (the set-aside stock first, then earliest expiry; enter **Collected by**; an issue slip prints), **Reject**, **Cancel** (before issue), **Short-close** (after a partial issue: what was issued stays, the balance is not supplied and set-aside stock is released). Issue slips can be reprinted.
+
+**Rules and checks.** Approving or rejecting (`inventory.indents.approve`) and issuing (`inventory.indents.issue`) are separate permissions. The store keeper and the hospital administrator have both by default; a hospital can let a department's staff issue and keep the approval with its administrators. Nothing is issued until the indent is approved. Whoever raised an indent neither approves nor issues it.
 
 ### 14. Transfers
 **Where:** Pharmacy & stores › Stores and inventory › Transfers · **Route:** `/inventory/transfers` · **Used by:** Pharmacist, Store keeper (`inventory.transfers`); stock readers can view
