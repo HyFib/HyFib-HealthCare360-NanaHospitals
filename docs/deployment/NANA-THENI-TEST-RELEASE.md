@@ -1,6 +1,7 @@
 # Nana Hospitals, Theni: the test release and the load test, end to end
 
 **Status: to use from 13 December 2026.** Written from `main` at `86afd995` and brought up to date with `main` at `b883c9bb`.
+Section 11, of 26 December 2026, is how the test server is updated, and the record of its updates.
 
 This is wave 0 of the rollout: HC360 installed on the hospital's own server machine as a **test server**, with no
 patient data, loaded the way a busy hour loads it, measured against SRS §7.3, and then removed. It is phase E of the
@@ -19,7 +20,7 @@ Read from the repository and its GitHub Actions runs on that date, not from the 
 | | State | What it means for the test release |
 |---|---|---|
 | **The load test on `main`** | **Failing since 5 December.** The weekly run of 7 December ([run 47732401653](https://github.com/HyFib/HyFib-HealthCare360-NanaHospitals/actions/runs/47732401653)) had 686 of its 690 *OPD visit and token* requests refused with 400, 9.2% of all requests, against a limit of 1%. Every other step met its target. The cause: since `9fabd273` an out-patient visit must say how the patient came (an appointment or a walk-in), and the load test sent nothing. CI missed it because the integration tests run with that rule off, while HC360 ships with it on | **Fixed on `main` by `f9e19433`** (12 December): the load test sends `origin: WalkIn`, and the integration tests run every peak step with the rule on. The load test passes in CI from that commit. Run the load test from `main` at or after it: from an older checkout, step 6 fails on any hardware |
-| An installable test bundle | **Exists.** The Release workflow run by hand on 12 December ([run 48977032446](https://github.com/HyFib/HyFib-HealthCare360-NanaHospitals/actions/runs/48977032446)) built `HC360-Hospital-1.0.0-win-x64-unsigned-a91b0eafc2` from `a91b0eaf`, which includes the fix. The artifact expires on **26 December 2026**. It is unsigned: `ReleaseKeys.Trusted` is still empty (see RELEASE-1.0.0-SIGNING-PLAN.md) | Use it for the test server. If it expires first, run Release by hand again (Actions › Release › Run workflow, on `main`). Its `docs\` folder predates this document: print this one from the repository, or take a bundle built after it merged |
+| An installable test bundle | **Exists.** The Release workflow run by hand on 12 December ([run 48977032446](https://github.com/HyFib/HyFib-HealthCare360-NanaHospitals/actions/runs/48977032446)) built `HC360-Hospital-1.0.0-win-x64-unsigned-a91b0eafc2` from `a91b0eaf`, which includes the fix. The artifact expires on **26 December 2026**. It is unsigned: `ReleaseKeys.Trusted` is still empty (see RELEASE-1.0.0-SIGNING-PLAN.md) | Take the newest successful Release run's bundle instead: build 89's, which the test server runs since 26 December, is kept until 8 January 2027 (section 11). When none is left, run Release by hand again (Actions › Release › Run workflow, on `main`), which takes about two hours |
 | A signed release | **None.** `ReleaseKeys.Trusted` is empty (R2) | Irrelevant to the test server: the guided installer installs a test server from an unsigned bundle and refuses a live one. It blocks phase F, not this |
 | The install on a new Windows machine | The *Install test* workflow passed on 5 December | Evidence that the bundle installs and the test server comes off cleanly, before the hospital's own run |
 | The load test over a million patients | Met PERF-01, PERF-02 and PERF-05 on a 4-core development VM in October (LOAD-TESTS.md) | Says the code has room. **It is not the go-live evidence:** only a run on the hospital's machine, over its network, is |
@@ -32,7 +33,7 @@ Every item, in the order it is needed. *Evidence* is what to keep on the go-live
 | # | Item | Owner | Evidence |
 |---|---|---|---|
 | T1 | Check out `main` at `f9e19433` or later on the load-test laptop | HyFib | The laptop's `git log -1`, which contains `f9e19433` (`git merge-base --is-ancestor f9e19433 HEAD` exits 0) |
-| T2 | Download the bundle `HC360-Hospital-1.0.0-win-x64-unsigned-a91b0eafc2` before 26 December, and send its SHA-256 to the hospital IT officer by a second channel (e-mail from a known HyFib address, or read out by phone) | HyFib | The SHA-256, sent and received |
+| T2 | Download the newest successful Release run's bundle, `HC360-Hospital-<version>-build<number>-win-x64-unsigned-<commit>` (GitHub keeps it for 14 days), and send its SHA-256 to the hospital IT officer by a second channel (e-mail from a known HyFib address, or read out by phone) | HyFib | The SHA-256, sent and received |
 | T3 | The server machine prepared: go-live checklist phase C done, Gate C signed (UPS on USB, 1 Gbps cable, Private network, Windows activated and updated, IST time zone) | Hospital IT | Two preflight JSON reports (C2, C6) |
 | T4 | A **load-test laptop** on the hospital LAN, not the server: .NET SDK 11.0.100, the .NET 10 runtime (ASP.NET Core 10.0.15 or later), the source at T1's commit | Hospital IT with HyFib | `dotnet --list-sdks` and `dotnet --list-runtimes` |
 | T5 | A **second workstation** for the real-time stopwatch test (PERF-04) and the staff app's load time (PERF-03): a ward PC on the hospital's WiFi | Hospital IT | Its name and connection |
@@ -48,7 +49,7 @@ Phase E of the go-live checklist, with the bundle of T2. Everything here is remo
 1. **Check and extract the bundle** on the server (checklist D1). In the download folder, as Administrator:
 
    ```powershell
-   (Get-FileHash .\HC360-Hospital-1.0.0-win-x64-unsigned-a91b0eafc2.zip -Algorithm SHA256).Hash
+   (Get-FileHash .\HC360-Hospital-<version>-build<number>-win-x64-unsigned-<commit>.zip -Algorithm SHA256).Hash
    ```
 
    *Pass:* the value HyFib sent at T2. Then `Unblock-File` the zip, extract it, and follow its `START-HERE.txt`.
@@ -278,3 +279,62 @@ None of it rests on HyFib's word, or on this document's.
 **Gate E.** PERF-01 met for the peak mix (R2) on this machine, with the server's readings healthy (section 7), and
 the margin over the hospital's busiest hour written down (section 4). Signed by the hospital IT officer: __________
 and HyFib: __________ Date: __________
+
+## 11. Updating the test server, and the record of its updates
+
+Until section 9 removes it, the test server takes each new build with one click (DEPLOYMENT.md section 7, "Updating with
+one click"). It holds no patient data: choose an hour when nobody tests on it.
+
+1. **Look at the rights on HC360's folders**, on the server, in PowerShell as Administrator:
+
+   ```powershell
+   icacls "$env:ProgramFiles\HyFib\HealthCare360\Server"
+   icacls "$env:ProgramData\HyFib\HealthCare360"
+   ```
+
+   *Pass:* nobody's own account is listed. One that is stops the update: DEPLOYMENT.md section 3, "HC360's folders and
+   File Explorer", says what to do about it first.
+2. **Download the bundle** to *Downloads* on the server, signed in to GitHub: Actions › Release › the newest
+   successful run, its artifact `HC360-Hospital-…`. The run's page shows the artifact's SHA-256; HyFib sends it by a
+   second channel too, as at T2. If the browser shows *Page not found* after the sign-in, look in its downloads before
+   trying again: the download may have started all the same.
+3. **Ask everyone to save their work and close HC360**, terminal users included. Then start *Update HealthCare360*
+   from the Start menu and paste the SHA-256. *Pass:* it ends with
+   `HC360 on this computer is now <version> (build <number>)`.
+4. **Check it.** The sign-in page shows the new build, and the backup made just before the change opens, in PowerShell
+   as Administrator:
+
+   ```powershell
+   $server = "$env:ProgramFiles\HyFib\HealthCare360\Server\HyFib.HealthCare360.Server.exe"
+   $backup = Get-ChildItem "$env:ProgramData\HyFib\HealthCare360\backups" -Filter *.hc360bak | Sort-Object LastWriteTime | Select-Object -Last 1
+   & $server backup verify --in $backup.FullName --key original
+   ```
+
+   *Pass:* `PreMigration backup of 'hc360' taken …` and `The backup decrypts in full and matches its manifest.` An
+   update that changed no table made no such backup, and this checks the last nightly one. Once an administrator has
+   made a new recovery key (Administration › Backups), leave `--key original` out, and type the key when it asks.
+5. **Ask everyone to open HC360 Desktop again.** The update closes it in every session on the server's computer, and
+   nothing opens it by itself.
+6. **Delete what a refused try left**: its folder in `C:\HC360-Release`, about 2.5 GB. Keep the folders of the build
+   that runs and of the one before it, for DEPLOYMENT.md section 7, "Going back".
+7. **Add the update to the record** below.
+
+### The record
+
+| Date (IST) | From | To | The bundle | Result |
+|---|---|---|---|---|
+| 26 December 2026, 04:11 | 1.0.0 from `86afd995`, installed on 11 December | 1.0.1 (build 89) from `a525dd2a` ([what changed](https://github.com/HyFib/HyFib-HealthCare360-NanaHospitals/compare/86afd99511...a525dd2ab7)) | `HC360-Hospital-1.0.1-build89-win-x64-unsigned-a525dd2ab7` of [Release run 51827419532](https://github.com/HyFib/HyFib-HealthCare360-NanaHospitals/actions/runs/51827419532), 946,364,918 bytes, SHA-256 `b90ad38fed0b295f44cf76aa9178f1099f06ebdc82b5084d771d1a4fa23fa378`, kept until 8 January 2027 | **Done, at the second try.** All seven steps passed. HC360 stopped at 04:11:30, and the new build answered at 04:12:37. All 15 settings and the hospital CA are as they were. The backup made just before the change was read back in full at 04:38 |
+
+### What went wrong on 26 December 2026, and what prevents it now
+
+The changes to the installer, the guided installer and the server came with the pull request that added this section:
+the builds after it have them.
+
+| What happened | Why | What prevents it |
+|---|---|---|
+| The first try, at 04:00, was refused: "3360 item(s) in C:\Program Files\HyFib\HealthCare360\Server …, or may be changed by them". HC360 ran on, on the build before | An administrator's own Windows account had full control of the program folder: given on 11 December, after the installation, most likely by *Continue* in File Explorer. The installer refuses such a folder, and this was its first run since | Users may read the program folder, so File Explorer asks nothing there. The installer copies every program file anew, even one that looks the same. Step 1 looks before the download |
+| It took ten more minutes to find whose right it was and to take it out | The refusal named the first item, but neither the account nor what to do | The refusal names the account, says where such a right comes from and, for the program folder, gives the command that takes it out |
+| `backup verify`, run by a script after the update, waited and said nothing | It asked for the recovery key where it writes its result, which the script kept: nobody saw the question | It asks where somebody sees it. Where nobody would, it says how to give the key, and stops. Step 4 needs no key typed |
+| HC360 Desktop was closed in every session on the server's computer, and stayed closed | The update replaces its program files, and nothing opens it again | The update says so at its end, and step 5 |
+| GitHub showed *Page not found* after the sign-in for the download | The download had started all the same | Step 2: look in the browser's downloads. The SHA-256 says whether the file is whole |
+| The refused try left about 2.5 GB on the disk | Each try extracts the bundle into a folder of its own, which holds its record | Step 6 |
