@@ -76,6 +76,25 @@ public sealed class PersonalOneDriveTests
         var after = await SaveAsync(hospital);
         (await RowAsync(hospital, after.Id)).CopiedAt.ShouldNotBeNull("copied before its row commits, as to the hospital's own OneDrive");
 
+        // Another account is connected while a save is under way, whose copy went to the first: it is made again, in the second.
+        graph.CodeUsedBy = "another@example.com";
+        await admin.PostAsync<PersonalOneDriveStatusDto>($"{Address}/connect");
+        await hospital.Services.GetRequiredService<PersonalOneDriveConnection>().Waiting.WaitAsync(TimeSpan.FromSeconds(30), Ct);
+        await using (var late = hospital.Services.CreateAsyncScope())
+        {
+            var db = late.ServiceProvider.GetRequiredService<HospitalDbContext>();
+            var sent = DateTimeOffset.UtcNow.AddMinutes(-1);
+            await db.Set<StoredFile>().Where(f => f.Id == after.Id).ExecuteUpdateAsync(set => set.SetProperty(f => f.CopiedAt, sent), Ct);
+        }
+
+        var inSecond = InAppFolder + after.StoragePath.Replace('\\', '/');
+        graph.Files.Remove(inSecond, out _);
+        for (var round = 0; !graph.Files.ContainsKey(inSecond); round++)
+        {
+            round.ShouldBeLessThan(20, "the background copy finds it");
+            await job.RunOnceAsync(Ct);
+        }
+
         // The sign-in ends, as when the account's password changes: the save goes on, and System health says so.
         graph.RevokeTokens();
         graph.RefreshTokens.Clear();

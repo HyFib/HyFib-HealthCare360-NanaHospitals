@@ -142,6 +142,21 @@ public sealed class PersonalOneDriveTests
     }
 
     [Fact]
+    public async Task The_hospitals_own_microsoft_365_in_its_place_gets_every_document_and_the_sign_in_is_forgotten()
+    {
+        await ConnectAsync();
+        var organization = Connection(FakeGraph.Options());
+
+        await organization.CopyAgainWhatIsElsewhereAsync(Ct);
+        await organization.CopyAgainWhatIsElsewhereAsync(Ct);
+
+        _store.CopiedAgain.ShouldBe(2, "once for connecting it, once for the hospital's own");
+        var kept = _store.Account.ShouldNotBeNull();
+        (kept.Connected, kept.Subject).ShouldBe((false, null));
+        _store.Audited[^1].Action.ShouldBe("documents.onedrive_replaced");
+    }
+
+    [Fact]
     public async Task The_internet_down_is_no_end_of_the_connection()
     {
         await ConnectAsync();
@@ -374,7 +389,7 @@ public sealed class PersonalOneDriveTests
             return Task.FromResult(true);
         }
 
-        public Task<int> CopyAllAgainAsync(CancellationToken ct)
+        public Task<int> CopyAgainAsync(DateTimeOffset since, CancellationToken ct)
         {
             CopiedAgain++;
             return Task.FromResult(0);

@@ -2548,7 +2548,8 @@ with the hospital's keys, as above: whoever opens the OneDrive sees files named 
 code and Microsoft's page for it, good for 15 minutes. The account's owner opens the page on any phone or computer, types the
 code, signs in, and agrees that the app keeps files in its own folder. HC360 then puts a test file there, reads it back,
 deletes it, and copies every document, the newest first. Connecting another account copies every document to that one too;
-the copies in the first stay until its owner deletes them.
+the copies in the first stay until its owner deletes them. A hospital that has its own Microsoft 365 later sets it up as in
+"Documents in OneDrive" above: HC360 forgets the personal account's sign-in, and copies every document there too.
 
 **When it fills.** HC360 looks at the storage every quarter of an hour, shows what is left, and warns when it lasts less than
 30 days at the last week's rate, or a fifth of it (at most 5 GB) is left: critical at 7 days, or a twentieth (at most 1 GB).

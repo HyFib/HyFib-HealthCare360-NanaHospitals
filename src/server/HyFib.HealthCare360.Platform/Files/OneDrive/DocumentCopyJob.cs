@@ -81,6 +81,11 @@ internal sealed class DocumentCopyJob(
     /// <summary>One round: up to <see cref="Batch"/> documents whose copy is not confirmed, newest first.</summary>
     internal async Task<DocumentCopyRun> RunOnceAsync(CancellationToken ct)
     {
+        if (personal is not null)
+        {
+            await personal.CopyAgainWhatIsElsewhereAsync(ct);
+        }
+
         // Every five minutes, what the standbys say of their documents folders, for System health.
         if (health.DueForStandbyLook())
         {
@@ -143,15 +148,16 @@ internal sealed class DocumentCopyJob(
                 continue;
             }
 
+            // Dated from before it was sent: one that was under way while the copies' OneDrive changed is then made again.
+            var copying = time.GetUtcNow();
             var result = await copier.CopyAsync(file.StoragePath, content, budget: null, ct);
             if (result.Copied)
             {
                 // Only while the content is still what was read: one re-encrypted meanwhile is copied again.
-                var now = time.GetUtcNow();
                 await Documents(db)
                     .Where(f => f.Id == file.Id && f.CopiedAt == null && f.EncryptionKeyId == file.EncryptionKeyId)
                     .ExecuteUpdateAsync(set => set
-                        .SetProperty(f => f.CopiedAt, now)
+                        .SetProperty(f => f.CopiedAt, copying)
                         .SetProperty(f => f.CopyHash, result.Hash)
                         .SetProperty(f => f.CopyAttempts, 0)
                         .SetProperty(f => f.CopyError, (string?)null), ct);

@@ -86,7 +86,11 @@ internal sealed class PersonalOneDriveConnection(
     /// <summary>Who the account is (its e-mail address), a sign-in that lasts, and HC360's own folder.</summary>
     private const string Scopes = $"openid profile email offline_access {PersonalOneDriveTokens.FolderScope}";
 
+    /// <summary>How long after the copies' OneDrive changed a save that began before may still commit: no save lasts so long.</summary>
+    private static readonly TimeSpan SavesSettle = TimeSpan.FromHours(1);
+
     private readonly Lock _lock = new();
+    private bool _lookedElsewhere;
     private Pending? _pending;
     private string? _problem;
 
@@ -218,6 +222,43 @@ internal sealed class PersonalOneDriveConnection(
     }
 
     /// <summary>
+    /// Has the copies that are not where documents are copied now made again: when HC360 starts, and for an hour after
+    /// another account was connected, as a copy under way then, or a save not yet committed, went to the earlier one; and,
+    /// once the hospital's own Microsoft 365 takes the place of a personal account, all of them, and the account's sign-in
+    /// is forgotten.
+    /// </summary>
+    public async Task CopyAgainWhatIsElsewhereAsync(CancellationToken ct)
+    {
+        var personal = options.Value.DocumentCopy.IsPersonal;
+        if (_lookedElsewhere && !personal)
+        {
+            return;
+        }
+
+        var (account, _) = await AccountAsync(ct);
+        if (account?.CopiesSince is { } since)
+        {
+            var now = time.GetUtcNow();
+            if (!personal)
+            {
+                var again = await store.CopyAgainAsync(now, ct);
+                await store.SaveAsync(new PersonalOneDriveAccount(), ct);
+                await store.AuditAsync(new AuditEntry(AuditCategories.Admin, "documents.onedrive_replaced", "Forgot the personal OneDrive: documents are copied to the hospital's own")
+                {
+                    Details = new { account.Account, CopiedAgain = again },
+                    Severity = AuditSeverity.Warning,
+                }, ct);
+            }
+            else if (!_lookedElsewhere || now - since < SavesSettle)
+            {
+                await store.CopyAgainAsync(since, ct);
+            }
+        }
+
+        _lookedElsewhere = true;
+    }
+
+    /// <summary>
     /// Forgets the sign-in: documents are kept on this server alone from now on. The copies made stay in the OneDrive, and
     /// Microsoft's record of the permission stays with the account, whose owner takes it away there.
     /// </summary>
@@ -345,11 +386,22 @@ internal sealed class PersonalOneDriveConnection(
             RenewedAt = now,
         };
         var (before, _) = await AccountAsync(ct);
-        await store.SaveAsync(account, ct);
+        var again = 0;
+        if (account.KeepsCopiesOf(before))
+        {
+            await store.SaveAsync(account with { CopiesSince = before!.CopiesSince }, ct);
+        }
+        else
+        {
+            // Copies made so far are elsewhere (another account, another app's folder, the hospital's Microsoft 365), or none
+            // were made: every document is copied to this one. Saved with the time twice: from the first on, HC360 stopped
+            // here makes them again when it starts; from the second on, no copy begins with the earlier account's sign-in.
+            await store.SaveAsync(account with { CopiesSince = now }, ct);
+            var since = time.GetUtcNow();
+            await store.SaveAsync(account with { CopiesSince = since }, ct);
+            again = await store.CopyAgainAsync(since, ct);
+        }
 
-        // Copies made so far are elsewhere (another account, another app's folder, the hospital's Microsoft 365), or none
-        // were made: every document is copied to this one.
-        var again = account.KeepsCopiesOf(before) ? 0 : await store.CopyAllAgainAsync(ct);
         await store.AuditAsync(new AuditEntry(AuditCategories.Admin, "documents.onedrive_connected", "Connected HC360 to a personal OneDrive, where documents are copied")
         {
             UserId = pending.UserId,

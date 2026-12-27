@@ -32,6 +32,9 @@ internal sealed record PersonalOneDriveAccount
 
     public DateTimeOffset ConnectedAt { get; init; }
 
+    /// <summary>Since when copies go to this account, app and folder: one sent before is somewhere else, and is made again.</summary>
+    public DateTimeOffset? CopiesSince { get; init; }
+
     /// <summary>The administrator who connected it.</summary>
     public string? ConnectedBy { get; init; }
 
@@ -75,8 +78,8 @@ internal interface IPersonalOneDriveStore
     /// </summary>
     Task<bool> RenewAsync(PersonalOneDriveAccount account, CancellationToken ct);
 
-    /// <summary>Has every document copied again: the copies made so far are not in the OneDrive connected now. How many.</summary>
-    Task<int> CopyAllAgainAsync(CancellationToken ct);
+    /// <summary>Has every document whose copy was sent before <paramref name="since"/> copied again: that copy is somewhere else. How many.</summary>
+    Task<int> CopyAgainAsync(DateTimeOffset since, CancellationToken ct);
 
     /// <summary>The documents on this server alone.</summary>
     Task<int> WaitingAsync(CancellationToken ct);
@@ -143,13 +146,13 @@ internal sealed class PersonalOneDriveStore(IServiceScopeFactory scopes) : IPers
         }
     }
 
-    public async Task<int> CopyAllAgainAsync(CancellationToken ct)
+    public async Task<int> CopyAgainAsync(DateTimeOffset since, CancellationToken ct)
     {
         await using var scope = scopes.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<HospitalDbContext>();
         using var bookkeeping = db.CommitLocally();
         return await Documents(db)
-            .Where(f => f.CopiedAt != null)
+            .Where(f => f.CopiedAt < since)
             .ExecuteUpdateAsync(set => set
                 .SetProperty(f => f.CopiedAt, (DateTimeOffset?)null)
                 .SetProperty(f => f.CopyHash, (string?)null)

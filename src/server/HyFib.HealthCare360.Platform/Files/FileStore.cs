@@ -33,8 +33,8 @@ public sealed class StoredFile : AuditableEntity
     public string? EncryptionKeyId { get; set; }
 
     /// <summary>
-    /// When the copy in the OneDrive folder (gap review D2, <see cref="DocumentCopier"/>) was confirmed to hold the content
-    /// as it is now; null while the document is on this server alone.
+    /// When the copy in the OneDrive folder (gap review D2, <see cref="DocumentCopier"/>), since confirmed to hold the content
+    /// as it is now, was sent; null while the document is on this server alone.
     /// </summary>
     public DateTimeOffset? CopiedAt { get; set; }
 
@@ -151,10 +151,12 @@ internal sealed class EncryptedFileStore(
         // and it is copied in the background, with System health saying so meanwhile.
         if (copier is { Enabled: true })
         {
+            // Dated from before it was sent: one that was under way while the copies' OneDrive changed is then made again.
+            var copying = time.GetUtcNow();
             var copy = await copier.CopyAsync(file.StoragePath, encrypted, copier.SaveBudget, cancellationToken);
             if (copy.Copied)
             {
-                (file.CopiedAt, file.CopyHash) = (time.GetUtcNow(), copy.Hash);
+                (file.CopiedAt, file.CopyHash) = (copying, copy.Hash);
             }
             else
             {
