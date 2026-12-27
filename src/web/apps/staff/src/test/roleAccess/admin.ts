@@ -16,6 +16,7 @@ import type { NotificationLogDto, NotificationTemplateDto } from '@/modules/admi
 import type { AlertDrill } from '@/modules/admin/alertDrillsApi';
 import type { AlertReport } from '@/modules/admin/alertIncidentsApi';
 import type { SimulatorRecordsView } from '@/modules/admin/simulatorRecordsApi';
+import type { DocumentsOneDriveStatus } from '@/modules/admin/documentsOneDriveApi';
 import type { SyncedBackupStatus } from '@/modules/admin/syncedBackupsApi';
 import { FACILITY_ID, paged, STAFF_USER, type FakeAnswers, type FakeRequest } from '../fakeApi';
 
@@ -423,6 +424,23 @@ const RECOVERY_KEY: RecoveryKeyStatus = {
   custodians: null,
 };
 
+// The documents' copy to a personal account's OneDrive, whose connection has ended: every part of the section shows.
+const DOCUMENTS_ONEDRIVE: DocumentsOneDriveStatus = {
+  state: 'ended',
+  account: 'documents@example.com',
+  connectedAt: hoursAgo(400),
+  connectedBy: 'System administrator',
+  userCode: null,
+  verificationUri: null,
+  codeExpiresAt: null,
+  problem: 'Microsoft no longer takes HC360’s sign-in to the personal OneDrive (400): invalid_grant.',
+  waiting: 12,
+  reachedAt: hoursAgo(5),
+  spaceTotal: null,
+  spaceLeft: null,
+  spaceProblem: null,
+};
+
 // The second copy in the OneDrive folder, which OneDrive is not yet shown to hold, and the lab PC's copy, one backup behind
 // with a file left online-only.
 const SYNCED: SyncedBackupStatus = {
@@ -811,6 +829,7 @@ export const ANSWERS: FakeAnswers = {
   'GET /api/v1/admin/system/alerts': ALERTS,
   'GET /api/v1/admin/backups/recovery-key': RECOVERY_KEY,
   'GET /api/v1/admin/backups/synced': SYNCED,
+  'GET /api/v1/admin/documents/onedrive': DOCUMENTS_ONEDRIVE,
   'GET /api/v1/admin/integrations': INTEGRATIONS,
   'GET /api/v1/admin/notification-templates': TEMPLATES,
   'GET /api/v1/admin/notification-logs': paged(NOTIFICATION_LOGS),
