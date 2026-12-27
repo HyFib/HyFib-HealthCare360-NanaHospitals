@@ -57,6 +57,17 @@ internal sealed class StoreDocumentCopyCertificate(IOptions<PlatformOptions> opt
 }
 
 /// <summary>
+/// What the document copy signs in to Microsoft Graph with: the app registration's own certificate
+/// (<see cref="GraphTokens"/>), or the sign-in an administrator gave it to a personal account
+/// (<see cref="PersonalOneDriveTokens"/>).
+/// </summary>
+internal interface IGraphTokens
+{
+    /// <summary>A token for Microsoft Graph; a new one, rather than the one kept, after Graph refused that one.</summary>
+    Task<string> GetAsync(bool refresh, CancellationToken ct);
+}
+
+/// <summary>
 /// Microsoft Graph access tokens for the app registration, by the client credentials grant with a certificate: a
 /// client assertion, a JWT this server signs with the certificate's private key (PS256), as Microsoft Entra ID's
 /// "certificate credentials" describe it. No secret is kept anywhere: the key never leaves the machine. A token is kept
@@ -66,7 +77,7 @@ internal sealed class GraphTokens(
     IOptions<PlatformOptions> options,
     IHttpClientFactory httpClients,
     IDocumentCopyCertificate certificate,
-    TimeProvider time)
+    TimeProvider time) : IGraphTokens
 {
     private const string AssertionType = "urn:ietf:params:oauth:client-assertion-type:jwt-bearer";
 
@@ -118,6 +129,34 @@ internal sealed class GraphTokens(
             ["grant_type"] = "client_credentials",
         });
 
+        var (status, body) = await PostAsync(httpClients, endpoint, form, ct);
+        if (!IsSuccess(status))
+        {
+            throw new OneDriveException(FailureOf(status), $"Microsoft Entra ID refused HC360's sign-in ({(int)status}): {TokenError(body)}");
+        }
+
+        var (token, seconds) = ReadToken(body);
+        if (string.IsNullOrEmpty(token))
+        {
+            throw new OneDriveException(OneDriveFailure.Credentials, "Microsoft Entra ID answered HC360's sign-in without an access token.");
+        }
+
+        return (token, KeptUntil(now, seconds));
+    }
+
+    /// <summary>A token is fetched again five minutes before it expires.</summary>
+    internal static DateTimeOffset KeptUntil(DateTimeOffset now, int seconds) => now.AddSeconds(Math.Max(60, seconds - 300));
+
+    internal static bool IsSuccess(HttpStatusCode status) => (int)status is >= 200 and < 300;
+
+    /// <summary>Whether a sign-in Microsoft refused with <paramref name="status"/> passes by itself, or needs someone.</summary>
+    internal static OneDriveFailure FailureOf(HttpStatusCode status) =>
+        (int)status >= 500 || status == HttpStatusCode.TooManyRequests ? OneDriveFailure.Unreachable : OneDriveFailure.Credentials;
+
+    /// <summary>Posts <paramref name="form"/> to Microsoft's sign-in service, and gives its answer, whatever it is.</summary>
+    /// <exception cref="OneDriveException">It could not be reached, or broke off its answer: that passes by itself.</exception>
+    internal static async Task<(HttpStatusCode Status, string Body)> PostAsync(IHttpClientFactory httpClients, string endpoint, HttpContent form, CancellationToken ct)
+    {
         var http = httpClients.CreateClient(OneDriveFolder.HttpClientName);
         HttpResponseMessage response;
         try
@@ -131,31 +170,14 @@ internal sealed class GraphTokens(
 
         using (response)
         {
-            string body;
             try
             {
-                body = await response.Content.ReadAsStringAsync(ct);
+                return (response.StatusCode, await response.Content.ReadAsStringAsync(ct));
             }
             catch (Exception e) when (e is HttpRequestException or IOException || (e is OperationCanceledException && !ct.IsCancellationRequested))
             {
                 throw new OneDriveException(OneDriveFailure.Unreachable, $"Microsoft Entra ID ({new Uri(endpoint).Host}) broke off its answer: {e.Message}", e);
             }
-
-            if (!response.IsSuccessStatusCode)
-            {
-                var failure = (int)response.StatusCode >= 500 || response.StatusCode == HttpStatusCode.TooManyRequests
-                    ? OneDriveFailure.Unreachable
-                    : OneDriveFailure.Credentials;
-                throw new OneDriveException(failure, $"Microsoft Entra ID refused HC360's sign-in ({(int)response.StatusCode}): {TokenError(body)}");
-            }
-
-            var (token, seconds) = ReadToken(body);
-            if (string.IsNullOrEmpty(token))
-            {
-                throw new OneDriveException(OneDriveFailure.Credentials, "Microsoft Entra ID answered HC360's sign-in without an access token.");
-            }
-
-            return (token, now.AddSeconds(Math.Max(60, seconds - 300)));
         }
     }
 
@@ -163,7 +185,7 @@ internal sealed class GraphTokens(
     /// The access token and its lifetime in seconds (an hour when not given). An answer that is not Entra ID's (a proxy's
     /// page in its place) is OneDrive out of reach, which passes, not an error that fails the save waiting for its copy.
     /// </summary>
-    private static (string? Token, int Seconds) ReadToken(string body)
+    internal static (string? Token, int Seconds) ReadToken(string body)
     {
         try
         {
@@ -220,7 +242,7 @@ internal sealed class GraphTokens(
     }
 
     /// <summary>What Microsoft Entra ID said: its error and the first line of its description (AADSTS…).</summary>
-    private static string TokenError(string body)
+    internal static string TokenError(string body)
     {
         try
         {

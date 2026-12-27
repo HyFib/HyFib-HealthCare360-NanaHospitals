@@ -421,6 +421,13 @@ public static class PlatformServiceCollectionExtensions
         // Every stored document copied to a OneDrive folder before its row commits (gap review D2), over https only.
         services.AddSingleton<IDocumentCopyCertificate, StoreDocumentCopyCertificate>();
         services.AddSingleton<GraphTokens>();
+        // A hospital without Microsoft 365: a personal account's OneDrive, which an administrator signs in to once in HC360.
+        services.AddSingleton<IPersonalOneDriveStore, PersonalOneDriveStore>();
+        services.AddSingleton<PersonalOneDriveTokens>();
+        services.AddSingleton<PersonalOneDriveConnection>();
+        services.AddSingleton<IGraphTokens>(provider => provider.GetRequiredService<IOptions<PlatformOptions>>().Value.DocumentCopy.IsPersonal
+            ? provider.GetRequiredService<PersonalOneDriveTokens>()
+            : provider.GetRequiredService<GraphTokens>());
         services.AddSingleton<OneDriveFolder>();
         services.AddSingleton<DocumentCopySignal>();
         services.AddSingleton<DocumentCopyHealth>();
@@ -631,6 +638,7 @@ public static class PlatformServiceCollectionExtensions
         SystemEndpoints.Map(endpoints);
         BackupEndpoints.Map(endpoints);
         BackupWitnessEndpoints.Map(endpoints);
+        PersonalOneDriveEndpoints.Map(endpoints);
         DesktopUpdateEndpoints.Map(endpoints);
         // A connection lasts only as long as the access token it opened with: the client reconnects with a fresh one,
         // which a signed-out or revoked session cannot get.

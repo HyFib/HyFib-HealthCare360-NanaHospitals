@@ -2,16 +2,34 @@ using HyFib.HealthCare360.Platform.Hosting;
 
 namespace HyFib.HealthCare360.Platform.Files.OneDrive;
 
+/// <summary>Whose OneDrive the documents are copied to (<see cref="DocumentCopyOptions.Account"/>).</summary>
+public enum DocumentCopyAccount
+{
+    /// <summary>A OneDrive for work or school, of the hospital's Microsoft 365: HC360 signs in as an app registration, with a certificate.</summary>
+    Organization,
+
+    /// <summary>
+    /// A personal Microsoft account's OneDrive, for a hospital without Microsoft 365: an administrator signs in to it once,
+    /// in HC360 (<see cref="PersonalOneDriveConnection"/>), and HC360 reaches its own folder there and nothing else.
+    /// </summary>
+    Personal,
+}
+
 /// <summary>
 /// The copy of every stored document in a OneDrive for work or school folder (gap review D2, the hospital's decision of
 /// 1 December 2026): made, and checked by its QuickXorHash, before the document's row commits, so that a document is on
 /// two machines before anyone sees it saved; the standby's documents folder is filled from it. HC360 signs in to
 /// Microsoft Graph as an app registration of the hospital's Microsoft 365, with a certificate of this server's
 /// (<c>Enable-HC360DocumentCopy.ps1</c> sets it all up). Off while <see cref="ClientId"/> is empty.
+/// A hospital without Microsoft 365 may use a personal account's OneDrive instead (<see cref="Account"/>), which needs the
+/// <see cref="ClientId"/> alone and an administrator's sign-in in HC360.
 /// </summary>
 public sealed class DocumentCopyOptions
 {
     public const string Section = PlatformOptions.SectionName + ":DocumentCopy";
+
+    /// <summary>Whose OneDrive: the hospital's Microsoft 365 (the default), or a personal account's.</summary>
+    public DocumentCopyAccount Account { get; set; } = DocumentCopyAccount.Organization;
 
     /// <summary>The hospital's Microsoft Entra tenant: its ID, or a domain of it (nanahospitals.onmicrosoft.com).</summary>
     public string? TenantId { get; set; }
@@ -45,6 +63,9 @@ public sealed class DocumentCopyOptions
 
     public bool Enabled => !string.IsNullOrWhiteSpace(ClientId);
 
+    /// <summary>The copy is on, to a personal account's OneDrive.</summary>
+    public bool IsPersonal => Enabled && Account == DocumentCopyAccount.Personal;
+
     /// <summary>Problems with these settings, each a sentence; none while the copy is off.</summary>
     public IReadOnlyList<string> Problems()
     {
@@ -59,20 +80,10 @@ public sealed class DocumentCopyOptions
             problems.Add($"{Section}:ClientId is '{ClientId}'; it must be the app registration's application (client) ID, a GUID.");
         }
 
-        if (string.IsNullOrWhiteSpace(TenantId) || TenantId.Any(c => !(char.IsAsciiLetterOrDigit(c) || c is '-' or '.')))
+        // A personal account has no tenant, no certificate and no drive to name: the administrator's sign-in says whose it is.
+        if (Account == DocumentCopyAccount.Organization)
         {
-            problems.Add($"{Section}:TenantId is '{TenantId}'; it must be the Microsoft Entra tenant's ID, or a domain of it.");
-        }
-
-        if (CertificateThumbprint is null || CertificateThumbprint.Count(Uri.IsHexDigit) != 40
-            || CertificateThumbprint.Any(c => !Uri.IsHexDigit(c) && !char.IsWhiteSpace(c)))
-        {
-            problems.Add($"{Section}:CertificateThumbprint must be the 40 hexadecimal digits of this server's certificate for the app registration.");
-        }
-
-        if (string.IsNullOrWhiteSpace(DriveId) || DriveId.Any(c => char.IsWhiteSpace(c) || c is '/' or '?' or '#'))
-        {
-            problems.Add($"{Section}:DriveId must be the OneDrive's drive ID, as Microsoft Graph gives it (b!…).");
+            AddOrganizationProblems(problems);
         }
 
         if (FolderProblem(Folder) is { } folder)
@@ -94,6 +105,25 @@ public sealed class DocumentCopyOptions
         }
 
         return problems;
+    }
+
+    private void AddOrganizationProblems(List<string> problems)
+    {
+        if (string.IsNullOrWhiteSpace(TenantId) || TenantId.Any(c => !(char.IsAsciiLetterOrDigit(c) || c is '-' or '.')))
+        {
+            problems.Add($"{Section}:TenantId is '{TenantId}'; it must be the Microsoft Entra tenant's ID, or a domain of it.");
+        }
+
+        if (CertificateThumbprint is null || CertificateThumbprint.Count(Uri.IsHexDigit) != 40
+            || CertificateThumbprint.Any(c => !Uri.IsHexDigit(c) && !char.IsWhiteSpace(c)))
+        {
+            problems.Add($"{Section}:CertificateThumbprint must be the 40 hexadecimal digits of this server's certificate for the app registration.");
+        }
+
+        if (string.IsNullOrWhiteSpace(DriveId) || DriveId.Any(c => char.IsWhiteSpace(c) || c is '/' or '?' or '#'))
+        {
+            problems.Add($"{Section}:DriveId must be the OneDrive's drive ID, as Microsoft Graph gives it (b!…).");
+        }
     }
 
     private static string? FolderProblem(string? folder)

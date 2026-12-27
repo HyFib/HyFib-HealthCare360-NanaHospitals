@@ -25,6 +25,11 @@ namespace HyFib.HealthCare360.Platform.Tests;
 /// detecting changes at scale); a deleted item comes with its ID and no name (OneDrive for work or school omits it); only
 /// the properties <c>$select</c> names are given, and the links carry it on; and a link Graph no longer takes is answered
 /// 410 Gone (<see cref="ExpireDeltaLinks"/>).
+/// <para>
+/// It is a personal account's OneDrive too: Microsoft's endpoint for personal accounts gives a code, waits until the test
+/// says it was used (<see cref="CodeUsedBy"/>), and exchanges refresh tokens; a token of that sign-in reaches the app folder
+/// (<see cref="AppFolder"/>) and nothing else, and the app registration's own tokens do not reach it.
+/// </para>
 /// </remarks>
 internal sealed class FakeGraph : HttpMessageHandler
 {
@@ -33,6 +38,11 @@ internal sealed class FakeGraph : HttpMessageHandler
     public const string DriveId = "b!testdrive";
     public const string RootId = "01ROOTOFTHETESTDRIVE0000000000000";
     public const int PageSize = 2;
+
+    /// <summary>Where a personal account's OneDrive keeps the app registration's own folder.</summary>
+    public const string AppFolder = "Apps/HC360 document copy";
+
+    public const string UserCode = "ABCD-EFGH";
 
     private readonly Lock _lock = new();
     private readonly List<(string Path, bool Deleted)> _changes = [];
@@ -67,6 +77,30 @@ internal sealed class FakeGraph : HttpMessageHandler
     }
 
     public int TokensIssued { get; private set; }
+
+    /// <summary>
+    /// Whose personal account used the code at Microsoft's page: null while nobody has. The subject Microsoft names it by is
+    /// made of it, the same each time.
+    /// </summary>
+    public string? CodeUsedBy { get; set; }
+
+    /// <summary>The error Microsoft answers the wait for the code with, in place of <c>authorization_pending</c>.</summary>
+    public string? CodeError { get; set; }
+
+    /// <summary>The permissions Microsoft says the account gave.</summary>
+    public string GrantedScope { get; set; } = "openid profile email Files.ReadWrite.AppFolder";
+
+    /// <summary>The personal account's storage in bytes, and what is left of it; null when Microsoft does not let HC360 see it.</summary>
+    public (long Total, long Remaining)? Storage { get; set; } = (5L << 30, 4L << 30);
+
+    /// <summary>The refresh tokens Microsoft takes: each it gave, the earlier ones too, until a test takes them away.</summary>
+    public HashSet<string> RefreshTokens { get; } = new(StringComparer.Ordinal);
+
+    /// <summary>Options with the copy on, to a personal account's OneDrive.</summary>
+    public static IOptions<PlatformOptions> PersonalOptions() => Microsoft.Extensions.Options.Options.Create(new PlatformOptions
+    {
+        DocumentCopy = new DocumentCopyOptions { Account = DocumentCopyAccount.Personal, ClientId = ClientId },
+    });
 
     /// <summary>The internet is down: nothing answers.</summary>
     public bool Offline { get; set; }
@@ -196,16 +230,73 @@ internal sealed class FakeGraph : HttpMessageHandler
         return response;
     }
 
+    /// <summary>Microsoft's endpoint for personal accounts: a code to sign in with, and tokens for it or for a refresh token.</summary>
+    private HttpResponseMessage PersonalSignIn(string path, Dictionary<string, string> form)
+    {
+        lock (_lock)
+        {
+            if (form.GetValueOrDefault("client_id") != ClientId)
+            {
+                return Error(HttpStatusCode.BadRequest, "unauthorized_client", "AADSTS700016: Application was not found in the directory.\r\nTrace ID: 1", entra: true);
+            }
+
+            if (path == "/consumers/oauth2/v2.0/devicecode")
+            {
+                return Json(HttpStatusCode.OK, new JsonObject
+                {
+                    ["device_code"] = "device-code",
+                    ["user_code"] = UserCode,
+                    ["verification_uri"] = "https://www.microsoft.com/link",
+                    ["expires_in"] = 900,
+                    ["interval"] = 0,
+                });
+            }
+
+            var personal = new JsonObject { ["token_type"] = "Bearer", ["expires_in"] = 3599, ["scope"] = GrantedScope };
+            switch (form.GetValueOrDefault("grant_type"))
+            {
+                case "urn:ietf:params:oauth:grant-type:device_code" when form.GetValueOrDefault("device_code") == "device-code":
+                    if (CodeError is not null || CodeUsedBy is null)
+                    {
+                        return Error(HttpStatusCode.BadRequest, CodeError ?? "authorization_pending", "AADSTS70016: The end user has not used the code.", entra: true);
+                    }
+
+                    var claims = new JsonObject { ["sub"] = "subject-of-" + CodeUsedBy, ["email"] = CodeUsedBy };
+                    personal["id_token"] = $"{Base64Url.EncodeToString("{}"u8)}.{Base64Url.EncodeToString(Encoding.UTF8.GetBytes(claims.ToJsonString()))}.signature";
+                    break;
+                case "refresh_token" when RefreshTokens.Contains(form.GetValueOrDefault("refresh_token") ?? string.Empty):
+                    break;
+                default:
+                    return Error(HttpStatusCode.BadRequest, "invalid_grant", "AADSTS70000: The user could not be authenticated or the grant is expired.\r\nTrace ID: 1", entra: true);
+            }
+
+            var token = $"personal-{++TokensIssued}";
+            _validTokens.Add(token);
+            RefreshTokens.Add($"refresh-{TokensIssued}");
+            personal["access_token"] = token;
+            personal["refresh_token"] = $"refresh-{TokensIssued}";
+            return Json(HttpStatusCode.OK, personal);
+        }
+    }
+
+    private static async Task<Dictionary<string, string>> FormAsync(HttpRequestMessage request, CancellationToken ct) =>
+        (await request.Content!.ReadAsStringAsync(ct)).Split('&')
+            .Select(pair => pair.Split('=', 2))
+            .ToDictionary(pair => Uri.UnescapeDataString(pair[0]), pair => Uri.UnescapeDataString(pair[1].Replace('+', ' ')));
+
     private async Task<HttpResponseMessage> SignInAsync(HttpRequestMessage request, CancellationToken ct)
     {
+        if (request.RequestUri!.AbsolutePath.StartsWith("/consumers/", StringComparison.Ordinal))
+        {
+            return PersonalSignIn(request.RequestUri.AbsolutePath, await FormAsync(request, ct));
+        }
+
         if (request.RequestUri!.AbsolutePath != $"/{Tenant}/oauth2/v2.0/token")
         {
             return Error(HttpStatusCode.BadRequest, "invalid_request", "AADSTS90002: Tenant not found.", entra: true);
         }
 
-        var form = (await request.Content!.ReadAsStringAsync(ct)).Split('&')
-            .Select(pair => pair.Split('=', 2))
-            .ToDictionary(pair => Uri.UnescapeDataString(pair[0]), pair => Uri.UnescapeDataString(pair[1].Replace('+', ' ')));
+        var form = await FormAsync(request, ct);
         if (form.GetValueOrDefault("grant_type") != "client_credentials" || form.GetValueOrDefault("client_id") != ClientId
             || form.GetValueOrDefault("scope") != "https://graph.microsoft.com/.default"
             || form.GetValueOrDefault("client_assertion_type") != "urn:ietf:params:oauth:client-assertion-type:jwt-bearer"
@@ -259,9 +350,11 @@ internal sealed class FakeGraph : HttpMessageHandler
     private async Task<HttpResponseMessage> GraphAsync(HttpRequestMessage request, CancellationToken ct)
     {
         bool tokenHolds;
+        var personal = false;
         lock (_lock)
         {
             tokenHolds = request.Headers.Authorization is { Scheme: "Bearer", Parameter: { } token } && _validTokens.Contains(token);
+            personal = request.Headers.Authorization?.Parameter?.StartsWith("personal-", StringComparison.Ordinal) == true;
         }
 
         if (!tokenHolds)
@@ -271,6 +364,26 @@ internal sealed class FakeGraph : HttpMessageHandler
 
         var raw = request.RequestUri!.AbsolutePath;
         var drive = $"/v1.0/drives/{Uri.EscapeDataString(DriveId)}/";
+        const string AppRoot = "/v1.0/me/drive/special/approot:/";
+        if (personal && raw == "/v1.0/me/drive" && request.Method == HttpMethod.Get && Storage is { } storage)
+        {
+            return Json(HttpStatusCode.OK, new JsonObject
+            {
+                ["quota"] = new JsonObject { ["total"] = storage.Total, ["remaining"] = storage.Remaining, ["state"] = "normal" },
+            });
+        }
+
+        if (personal != raw.StartsWith(AppRoot, StringComparison.Ordinal))
+        {
+            // A personal sign-in reaches its app folder alone; the app registration itself is nobody's "me".
+            return Error(HttpStatusCode.Forbidden, "accessDenied", "Access denied");
+        }
+
+        if (personal)
+        {
+            raw = $"{drive}root:/{string.Join('/', AppFolder.Split('/').Select(Uri.EscapeDataString))}/{raw[AppRoot.Length..]}";
+        }
+
         if (!raw.StartsWith(drive, StringComparison.Ordinal))
         {
             return Error(HttpStatusCode.NotFound, "itemNotFound", "The resource could not be found.");
@@ -304,8 +417,9 @@ internal sealed class FakeGraph : HttpMessageHandler
             var folder = string.Join('/', rest["root:/".Length..^":/children".Length].Split('/').Select(Uri.UnescapeDataString));
             lock (_lock)
             {
-                var children = Files.Keys.Where(k => k.StartsWith(folder + "/", StringComparison.Ordinal) && !k[(folder.Length + 1)..].Contains('/'))
-                    .Order(StringComparer.Ordinal).Select(k => (JsonNode)Only(FileItem(k, inDelta: false), select)).ToArray();
+                bool Inside(string k) => k.StartsWith(folder + "/", StringComparison.Ordinal) && !k[(folder.Length + 1)..].Contains('/');
+                var children = _folders.Where(Inside).Order(StringComparer.Ordinal).Select(k => (JsonNode)Only(FolderItem(k), select))
+                    .Concat(Files.Keys.Where(Inside).Order(StringComparer.Ordinal).Select(k => (JsonNode)Only(FileItem(k, inDelta: false), select))).ToArray();
                 return !_folders.Contains(folder)
                     ? Error(HttpStatusCode.NotFound, "itemNotFound", "The resource could not be found.")
                     : Json(HttpStatusCode.OK, new JsonObject { ["value"] = new JsonArray(children) });

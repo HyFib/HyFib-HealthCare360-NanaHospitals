@@ -39,6 +39,12 @@ public static class DocumentCopyCheckCommand
         ArgumentNullException.ThrowIfNull(copy);
         ArgumentNullException.ThrowIfNull(output);
         ArgumentNullException.ThrowIfNull(error);
+        if (copy.IsPersonal)
+        {
+            await error.WriteLineAsync("A personal account's OneDrive is checked when an administrator connects it, in Administration › Backups › Documents in OneDrive.");
+            return 1;
+        }
+
         var problems = copy.Problems();
         if (problems.Count > 0 || !copy.Enabled)
         {

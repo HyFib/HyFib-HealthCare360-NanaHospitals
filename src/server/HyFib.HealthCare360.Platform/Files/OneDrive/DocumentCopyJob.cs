@@ -31,7 +31,8 @@ internal sealed class DocumentCopyJob(
     IOptions<PlatformOptions> options,
     JobHeartbeats heartbeats,
     TimeProvider time,
-    ILogger<DocumentCopyJob> logger) : BackgroundService
+    ILogger<DocumentCopyJob> logger,
+    PersonalOneDriveConnection? personal = null) : BackgroundService
 {
     public static readonly TimeSpan Every = TimeSpan.FromSeconds(30);
     public static readonly TimeSpan LongestWait = TimeSpan.FromMinutes(5);
@@ -91,6 +92,12 @@ internal sealed class DocumentCopyJob(
             {
                 logger.LogInformation("What the standbys say of their documents folders could not be read: {Error}", e.Message);
             }
+        }
+
+        // Every quarter of an hour, how much of a personal account's storage is left.
+        if (personal is not null && options.Value.DocumentCopy.IsPersonal && health.DueForSpaceLook())
+        {
+            await personal.LookAtSpaceAsync(ct);
         }
 
         await using var scope = scopes.CreateAsyncScope();

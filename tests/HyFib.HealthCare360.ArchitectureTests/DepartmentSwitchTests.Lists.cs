@@ -133,6 +133,7 @@ public sealed partial class DepartmentSwitchTests
         ["Platform.BackupEndpoints /api/v1/admin/backups"] = Backups,
         ["Platform.BackupWitnessEndpoints GET /api/v1/admin/backups/synced"] = Backups,
         ["Platform.BackupWitnessEndpoints POST /api/v1/devices/backup-witness"] = Backups,
+        ["Platform.PersonalOneDriveEndpoints /api/v1/admin/documents/onedrive"] = Backups,
         ["Platform.HospitalCaEndpoints+Platform.SystemEndpoints /api/v1/system"] = SystemHealth,
         ["Platform.OutboxHoldEndpoints POST /api/v1/admin/system/outbox/release"] = SystemHealth,
         ["Platform.SystemEndpoints /api/v1/admin/system"] = SystemHealth,
