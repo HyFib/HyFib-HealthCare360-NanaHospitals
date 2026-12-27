@@ -89,10 +89,18 @@ $common = @('Get-ServiceSid', 'Get-TrustedSids', 'Test-TrustedOwner', 'Get-Forei
 Write-Host 'The server installer: Administrators own its folders, and it takes over nothing someone else made (DK-9)'
 & {
     $ServiceAccount = 'NT AUTHORITY\LOCAL SERVICE'
-    foreach ($name in $common + @('New-RestrictedAcl', 'Initialize-ServerFolder', 'Set-RestrictedAcl')) { . ([scriptblock]::Create((Get-FunctionText 'Install-HC360Server.ps1' $name))) }
+    foreach ($name in $common + @('Get-OtherWriters', 'Get-AccountName', 'Get-ForeignReason', 'Get-AdministratorsOwnRights', 'Get-ForeignRefusal',
+            'New-RestrictedAcl', 'Initialize-ServerFolder', 'Set-RestrictedAcl', 'Get-EveryFileSwitches')) { . ([scriptblock]::Create((Get-FunctionText 'Install-HC360Server.ps1' $name))) }
     $acl = New-RestrictedAcl $ServiceAccount -ServiceWrite
     Assert ($acl.AreAccessRulesProtected -and $acl.GetOwner([System.Security.Principal.SecurityIdentifier]).Value -eq 'S-1-5-32-544') 'nothing inherited, and Administrators own it'
     Assert (@(Get-Writers (New-RestrictedAcl $ServiceAccount)).Count -eq 0) 'without -ServiceWrite, only administrators and SYSTEM may change it'
+    function Get-UsersRights($Acl) {
+        @($Acl.GetAccessRules($true, $true, [System.Security.Principal.SecurityIdentifier]) | Where-Object { $_.IdentityReference.Value -eq 'S-1-5-32-545' } |
+                ForEach-Object { "$($_.FileSystemRights) [$($_.InheritanceFlags)]" }) -join ' | '
+    }
+    $program = New-RestrictedAcl $ServiceAccount -UsersRead
+    Assert ((Get-UsersRights $program) -eq 'ReadAndExecute, Synchronize [ContainerInherit, ObjectInherit]' -and @(Get-Writers $program).Count -eq 0) "with -UsersRead users may read it and all that is in it, and change nothing (found: $(Get-UsersRights $program))"
+    Assert ((Get-UsersRights $acl) -eq '') 'without it they may not even read it'
     Assert ((Get-ServiceSid 'TrustedInstaller') -eq 'S-1-5-80-956008885-3418522649-1831038044-1853292631-2271478464') "a service's SID is worked out as Windows does (TrustedInstaller's: $(Get-ServiceSid 'TrustedInstaller'))"
     foreach ($trusted in 'S-1-5-32-544', 'S-1-5-18', 'S-1-5-19', 'S-1-5-20', (Get-ServiceSid 'HC360Server'), (Get-ServiceSid 'TrustedInstaller')) {
         Assert (Test-TrustedOwner (New-Object System.Security.Principal.SecurityIdentifier($trusted))) "$trusted may own what is in it"
@@ -105,6 +113,94 @@ Write-Host 'The server installer: Administrators own its folders, and it takes o
     $initAt = $text.IndexOf('$dataDirMade = Initialize-ServerFolder $DataDir')
     Assert ($initAt -gt 0 -and $initAt -lt $text.IndexOf('$settings = Read-SettingsFile $settingsPath')) 'it checks the data folder before it reads anything from it'
     Assert ($text -match 'On a first installation nothing there is HC360''s: delete the folder or move it aside') 'its refusal says to delete or move a first installation''s folder, never to take it over'
+    $programRights = @([regex]::Matches($text, '(?m)^Set-RestrictedAcl -Path \$InstallDir .*$') | ForEach-Object { $_.Value })
+    $dataRights = @([regex]::Matches($text, '(?m)^Set-RestrictedAcl -Path \$DataDir .*$') | ForEach-Object { $_.Value })
+    Assert ($programRights.Count -eq 1 -and $programRights[0] -match ' -UsersRead\b') 'users may read the program folder, so File Explorer never asks an administrator to Continue there'
+    Assert ($dataRights.Count -eq 1 -and $dataRights[0] -notmatch 'UsersRead') 'and not the data folder, which holds the hospital''s keys'
+
+    # An update of 26 December 2026 stopped at an administrator's own full control of the program folder, most likely File
+    # Explorer's doing, and said neither whose it was nor how to put it right. Folders with such rights, without making
+    # them: Get-Acl answers here.
+    & {
+        $administrator = 'S-1-5-21-1111111111-2222222222-3333333333-1001'
+        $second = 'S-1-5-21-1111111111-2222222222-3333333333-1002'
+        function Get-AdministratorSids { return @($administrator, $second) }
+        function Get-UnsplitAdministratorSids { return @() }
+        function Get-Acl([string] $LiteralPath) {
+            $folder = $LiteralPath -eq $opened
+            $rights = if ($folder) { New-Object System.Security.AccessControl.DirectorySecurity } else { New-Object System.Security.AccessControl.FileSecurity }
+            $rights.SetSecurityDescriptorSddlForm($(if ($folder) { $folderRights } else { $fileRights }))
+            return , $rights
+        }
+        function Get-Refusal([switch] $FromPackage) {
+            try { $null = Initialize-ServerFolder $opened -FromPackage:$FromPackage; return '' } catch { return $_.Exception.Message }
+        }
+        $opened = Join-Path ([System.IO.Path]::GetTempPath()) ('hc360-opened-' + [guid]::NewGuid().ToString('N'))
+        New-Item -ItemType Directory -Path $opened | Out-Null
+        Set-Content -LiteralPath (Join-Path $opened 'server.dll') -Value 'x'
+        try {
+            $installed = 'O:BAD:PAI(A;OICI;FA;;;BA)(A;OICI;FA;;;SY)'
+            $inherited = 'O:BAD:AI(A;ID;FA;;;BA)(A;ID;FA;;;SY)'
+            $folderRights = $installed; $fileRights = $inherited
+            Assert ((Get-Refusal -FromPackage) -eq '') 'a program folder with an installer''s rights is taken'
+
+            $folderRights = "$installed(A;OICI;FA;;;$administrator)"; $fileRights = "$inherited(A;ID;FA;;;$administrator)"
+            $refused = Get-Refusal -FromPackage
+            $command = @($refused -split '\r?\n' | Where-Object { $_ -match '^\s+icacls ' } | ForEach-Object { $_.Trim() })
+            Assert ($refused -match '^2 item\(s\)' -and $refused.Contains("the first $opened (may be changed by $administrator)")) "an administrator's own right on it: the refusal says whose (found: $($refused -replace '\s+', ' '))"
+            Assert ($refused -match 'File Explorer .* Continue is clicked') 'and where it comes from'
+            Assert ($command.Count -eq 1 -and $command[0] -eq "icacls ""$opened"" /remove:g *$administrator") "and gives the command that takes it out, on a line of its own (found: $($command -join ' | '))"
+            $refused = Get-Refusal
+            Assert ($refused -match 'File Explorer' -and $refused -notmatch 'icacls' -and $refused -match 'ask HyFib before changing anything: the data folder holds the hospital''s keys') 'for the data folder it says to ask HyFib instead'
+
+            $folderRights = "$installed(A;OICI;FA;;;$administrator)(A;OICI;0x1301bf;;;$second)"; $fileRights = "$inherited(A;ID;FA;;;$administrator)(A;ID;0x1301bf;;;$second)"
+            Assert ((Get-Refusal -FromPackage).Contains("/remove:g *$administrator *$second")) 'two administrators'' own rights: one command for both'
+
+            $others = @(
+                @{ Folder = "$installed(A;OICI;FA;;;$administrator)(A;OICI;0x1301bf;;;BU)"; About = 'Users may change it too' },
+                @{ Folder = "$installed(A;OICI;FA;;;S-1-5-21-1111111111-2222222222-3333333333-1003)"; About = 'the account is no administrator' },
+                @{ Folder = "O:BAD:AI(A;OICIID;FA;;;BA)(A;OICIID;FA;;;SY)(A;OICIID;FA;;;$administrator)"; About = 'the right is inherited from the folder above' },
+                @{ Folder = "O:$($administrator)D:PAI(A;OICI;FA;;;BA)(A;OICI;FA;;;SY)(A;OICI;FA;;;$administrator)"; About = 'the account owns it' },
+                @{ Folder = $installed; About = 'only a file in it may be changed' })
+            foreach ($case in $others) {
+                $folderRights = $case.Folder; $fileRights = "$inherited(A;ID;FA;;;$administrator)"
+                $refused = Get-Refusal -FromPackage
+                Assert ($refused -match 'takes none of it over' -and $refused -notmatch 'icacls' -and $refused -match 'ask HyFib before changing anything') "$($case.About): refused, with no command"
+            }
+            Assert ($refused.Contains("the first $(Join-Path $opened 'server.dll') (may be changed by $administrator)")) 'which names the file'
+        }
+        finally { Remove-Item -LiteralPath $opened -Recurse -Force }
+    }
+    Assert ((Get-AccountName (New-Object System.Security.Principal.SecurityIdentifier('S-1-5-18'))) -match '\\' -and (Get-AccountName $null) -eq 'no account') 'an account Windows knows is named'
+
+    # Once such a right is out, the folder is trusted again: no file changed meanwhile may stay, one of the same size and
+    # time included. The installer's own copy command, on two folders of this test's.
+    $installerAst = [System.Management.Automation.Language.Parser]::ParseFile((Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '..\..\deploy\windows\Install-HC360Server.ps1')).Path, [ref] $null, [ref] $null)
+    $copies = @($installerAst.FindAll({ param($node) $node -is [System.Management.Automation.Language.CommandAst] -and $node.Extent.Text -match '^robocopy \$PackagePath \$InstallDir ' }, $true))
+    Assert ($copies.Count -eq 1) 'one command copies the package''s files to the program folder'
+    if ($copies.Count -eq 1) {
+        & {
+            $folders = Join-Path ([System.IO.Path]::GetTempPath()) ('hc360-copy-' + [guid]::NewGuid().ToString('N'))
+            $PackagePath = Join-Path $folders 'package'
+            $InstallDir = Join-Path $folders 'installed'
+            New-Item -ItemType Directory -Path $PackagePath, $InstallDir | Out-Null
+            try {
+                $written = [datetime]::new(2026, 12, 25, 18, 0, 0, [System.DateTimeKind]::Utc)
+                foreach ($file in (Join-Path $PackagePath 'server.dll'), (Join-Path $InstallDir 'server.dll'), (Join-Path $InstallDir 'planted.dll')) {
+                    [System.IO.File]::WriteAllText($file, $(if ($file.StartsWith($PackagePath)) { 'release' } else { 'changed' }))
+                    [System.IO.File]::SetLastWriteTimeUtc($file, $written)
+                    Start-Sleep -Milliseconds 50
+                }
+                . ([scriptblock]::Create($copies[0].Extent.Text)) | Out-Null
+                $copied = $LASTEXITCODE
+                Assert ($copied -lt 8 -and [System.IO.File]::ReadAllText((Join-Path $InstallDir 'server.dll')) -eq 'release') "which replaces a changed file of the same size and time too (robocopy exit code $copied)"
+                Assert (-not (Test-Path -LiteralPath (Join-Path $InstallDir 'planted.dll'))) 'and takes away what is not in the package'
+                function robocopy.exe { return '                 /IS :: Include Same files.', '                 /IT :: Include Tweaked files.' }
+                Assert (((Get-EveryFileSwitches) -join ' ') -eq '/IS /IT') 'an older robocopy is not given the switch it does not know'
+            }
+            finally { Remove-Item -LiteralPath $folders -Recurse -Force }
+        }
+    }
 
     # Review: a junction anywhere in the folder is never gone through.
     $root = Join-Path ([System.IO.Path]::GetTempPath()) ('hc360-junction-' + [guid]::NewGuid().ToString('N'))
@@ -142,6 +238,25 @@ Write-Host 'The server installer: Administrators own its folders, and it takes o
             Assert (@(Get-ForeignItems $inherits) -contains "$inherits\inside") 'an item Users may change by an inherited right is foreign'
         }
         finally { Remove-Item -LiteralPath $inherits -Recurse -Force }
+
+        # The program folder as File Explorer leaves it, for real: refused, and taken once the refusal's command has run.
+        $opened = Join-Path ([System.IO.Path]::GetTempPath()) ('hc360-opened-' + [guid]::NewGuid().ToString('N'))
+        try {
+            $null = Initialize-ServerFolder $opened -FromPackage
+            Set-Content -LiteralPath (Join-Path $opened 'server.dll') -Value 'x'
+            Set-RestrictedAcl -Path $opened -UsersRead -Everything
+            Assert ((Initialize-ServerFolder $opened -FromPackage) -eq $false) 'a program folder as the installer leaves it is taken by the next one'
+            $own = [System.Security.Principal.WindowsIdentity]::GetCurrent().User
+            icacls.exe $opened /grant "*$($own.Value):(OI)(CI)F" /Q | Out-Null
+            $refused = ''
+            try { $null = Initialize-ServerFolder $opened -FromPackage } catch { $refused = $_.Exception.Message }
+            $command = @($refused -split '\r?\n' | Where-Object { $_ -match '^\s+icacls ' })
+            Assert ($refused -match '^2 item\(s\)' -and $refused.Contains((Get-AccountName $own)) -and $command.Count -eq 1) "with this administrator's own right on it, it is refused, with their name and the command (found: $($refused -replace '\s+', ' '))"
+            if ($command.Count -eq 1) { . ([scriptblock]::Create($command[0])) | Out-Null }
+            Assert ((Initialize-ServerFolder $opened -FromPackage) -eq $false) 'which, run as given, puts it right'
+            Assert ((Get-UsersRights (Get-Acl -LiteralPath (Join-Path $opened 'server.dll'))) -match '^ReadAndExecute' -and @(Get-Writers (Get-Acl -LiteralPath (Join-Path $opened 'server.dll'))).Count -eq 0) 'and leaves the other rights as they were'
+        }
+        finally { if (Test-Path -LiteralPath $opened) { Remove-Item -LiteralPath $opened -Recurse -Force } }
 
         # Review: User Account Control off, or the built-in Administrator: what the installer itself made belongs to the
         # administrator's own account.

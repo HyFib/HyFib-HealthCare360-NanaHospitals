@@ -465,7 +465,6 @@ function Test-TrustedOwner([System.Security.Principal.SecurityIdentifier] $Owner
 # listed in $script:Adopted instead, for Administrators to own from now on.
 function Get-ForeignItems([string] $Path) {
     $script:Adopted = New-Object System.Collections.Generic.List[string]
-    $writes = [System.Security.AccessControl.FileSystemRights]'Write, Delete, DeleteSubdirectoriesAndFiles, ChangePermissions, TakeOwnership'
     $protected = $false
     if (-not (Test-ReparsePoint $Path)) {
         try { $protected = (Get-Acl -LiteralPath $Path).AreAccessRulesProtected } catch { $protected = $false }
@@ -482,14 +481,69 @@ function Get-ForeignItems([string] $Path) {
         catch { $at; continue }
         # Listed once, for the first reason; what is in it is looked at all the same, and no link is gone through.
         $owner = $acl.GetOwner([System.Security.Principal.SecurityIdentifier])
-        $others = @($acl.GetAccessRules($true, $true, [System.Security.Principal.SecurityIdentifier]) | Where-Object {
-                "$($_.AccessControlType)" -eq 'Allow' -and -not ($_.PropagationFlags -band [System.Security.AccessControl.PropagationFlags]::InheritOnly) -and
-                $_.IdentityReference.Value -notin @('S-1-3-0', 'S-1-3-4') -and -not (Test-TrustedOwner $_.IdentityReference) -and ($_.FileSystemRights -band $writes) })
+        $others = @(Get-OtherWriters $acl)
         if (-not (Test-TrustedOwner $owner) -and -not ($protected -and $null -ne $owner -and (Get-UnsplitAdministratorSids) -contains $owner.Value)) { $at }
         elseif ($others.Count -gt 0) { $at }
         elseif (-not (Test-TrustedOwner $owner)) { $script:Adopted.Add($at) }
         if ($item.PSIsContainer) { foreach ($child in @(Get-ChildItem -LiteralPath $at -Force)) { $pending.Push($child.FullName) } }
     }
+}
+
+# The entries of $Acl, its own and inherited ones, that let an account Test-TrustedOwner does not trust change the item now.
+# Not those for what is put in the folder later alone, nor CREATOR OWNER's and OWNER RIGHTS', which name no account.
+function Get-OtherWriters($Acl) {
+    $writes = [System.Security.AccessControl.FileSystemRights]'Write, Delete, DeleteSubdirectoriesAndFiles, ChangePermissions, TakeOwnership'
+    return @($Acl.GetAccessRules($true, $true, [System.Security.Principal.SecurityIdentifier]) | Where-Object {
+            "$($_.AccessControlType)" -eq 'Allow' -and -not ($_.PropagationFlags -band [System.Security.AccessControl.PropagationFlags]::InheritOnly) -and
+            $_.IdentityReference.Value -notin @('S-1-3-0', 'S-1-3-4') -and -not (Test-TrustedOwner $_.IdentityReference) -and ($_.FileSystemRights -band $writes) })
+}
+
+# An account as a message names it: COMPUTER\name, or its SID when Windows knows no name for it.
+function Get-AccountName($Sid) {
+    if ($null -eq $Sid) { return 'no account' }
+    try { return $Sid.Translate([System.Security.Principal.NTAccount]).Value } catch { return "$Sid" }
+}
+
+# Why Get-ForeignItems lists $Path, in the words a message puts after its name.
+function Get-ForeignReason([string] $Path) {
+    try {
+        if (Test-ReparsePoint $Path) { return 'a junction or a link' }
+        $acl = Get-Acl -LiteralPath $Path
+    }
+    catch { return "its rights cannot be read: $($_.Exception.Message)" }
+    $reasons = @()
+    $owner = $acl.GetOwner([System.Security.Principal.SecurityIdentifier])
+    if (-not (Test-TrustedOwner $owner)) { $reasons += "belongs to $(Get-AccountName $owner)" }
+    $writers = @(Get-OtherWriters $acl | ForEach-Object { Get-AccountName $_.IdentityReference } | Select-Object -Unique)
+    if ($writers.Count -gt 0) { $reasons += "may be changed by $($writers -join ', ')" }
+    return ($reasons -join ', ')
+}
+
+# The administrators' own accounts (their SIDs) that an entry of the folder's own, not an inherited one, lets change it,
+# when they are all that is wrong with it: what File Explorer leaves when an administrator opens a folder closed to users
+# and clicks Continue, which gives their own account full control of the folder and all that is in it, for good.
+function Get-AdministratorsOwnRights($Acl) {
+    if (-not (Test-TrustedOwner $Acl.GetOwner([System.Security.Principal.SecurityIdentifier]))) { return }
+    $writers = @(Get-OtherWriters $Acl)
+    if (@($writers | Where-Object { $_.IsInherited -or (Get-AdministratorSids) -notcontains $_.IdentityReference.Value }).Count -gt 0) { return }
+    return @($writers | ForEach-Object { $_.IdentityReference.Value } | Select-Object -Unique)
+}
+
+# What the installer says when it takes $Path over for none of what $Foreign (Get-ForeignItems) lists: the first item and
+# why, and what to do. An administrator's own right on the folder itself (Get-AdministratorsOwnRights) is explained. With
+# -FromPackage, $Path is the program folder, whose files all come from the package again: there the message gives the
+# command that takes the right out. A program of that account may have changed the hospital's keys in the data folder
+# meanwhile, so there HyFib is asked first.
+function Get-ForeignRefusal([string] $Path, [string[]] $Foreign, [switch] $FromPackage) {
+    $own = @()
+    try { if (-not (Test-ReparsePoint $Path)) { $own = @(Get-AdministratorsOwnRights (Get-Acl -LiteralPath $Path)) } } catch { $own = @() }
+    $refusal = "{0} item(s) in {1}, the first {2} ({3}), are junctions or links, or belong to someone other than administrators, HC360 or PostgreSQL, or may be changed by them, so the installer takes none of it over." -f $Foreign.Count, $Path, $Foreign[0], (Get-ForeignReason $Foreign[0])
+    if ($own.Count -gt 0) { $refusal += " File Explorer gives an administrator's own account such a right, for good, when it opens the folder and Continue is clicked." }
+    $refusal += " On a first installation nothing there is HC360's: delete the folder or move it aside, then run the installer again; never take it over."
+    if ($own.Count -eq 0 -or -not $FromPackage) { return "$refusal On a computer where HC360 runs already, ask HyFib before changing anything: the data folder holds the hospital's keys." }
+    $line = [Environment]::NewLine
+    $command = "icacls ""$Path"" /remove:g $(@($own | ForEach-Object { "*$_" }) -join ' ')"
+    return "$refusal On a computer where HC360 runs already, take that right out, in PowerShell as Administrator:$line$line    $command$line$($line)Then run the installer, or the update, again."
 }
 
 # Administrators own each item Get-ForeignItems took as an earlier installation's, with a warning naming it.
@@ -612,8 +666,11 @@ function Set-HyFibFolderAcl([string] $Path = (Join-Path $env:ProgramData 'HyFib'
 }
 
 # The rights of a folder of HC360's: SYSTEM and Administrators may do anything, the service account may read it (and
-# change what is in it with -ServiceWrite), nothing is inherited from the folder above, and Administrators own it.
-function New-RestrictedAcl([string] $Account, [switch] $ServiceWrite) {
+# change what is in it with -ServiceWrite), nothing is inherited from the folder above, and Administrators own it. With
+# -UsersRead everyone who signs in to this computer may read it too: the program folder, which holds the release's files, no
+# secret and no data. File Explorer asks an administrator to Continue at a folder closed to users, and gives their own
+# account full control of it for good: the next update would then stop at the program folder (Get-ForeignRefusal).
+function New-RestrictedAcl([string] $Account, [switch] $ServiceWrite, [switch] $UsersRead) {
     $acl = New-Object System.Security.AccessControl.DirectorySecurity
     $acl.SetAccessRuleProtection($true, $false)
     $inherit = [System.Security.AccessControl.InheritanceFlags]'ContainerInherit, ObjectInherit'
@@ -623,6 +680,10 @@ function New-RestrictedAcl([string] $Account, [switch] $ServiceWrite) {
     }
     $rights = if ($ServiceWrite) { 'Modify' } else { 'ReadAndExecute' }
     $acl.AddAccessRule((New-Object System.Security.AccessControl.FileSystemAccessRule($Account, $rights, $inherit, $none, 'Allow')))
+    if ($UsersRead) {
+        $users = New-Object System.Security.Principal.SecurityIdentifier([System.Security.Principal.WellKnownSidType]::BuiltinUsersSid, $null)
+        $acl.AddAccessRule((New-Object System.Security.AccessControl.FileSystemAccessRule($users, 'ReadAndExecute', $inherit, $none, 'Allow')))
+    }
     $acl.SetOwner((New-Object System.Security.Principal.SecurityIdentifier([System.Security.Principal.WellKnownSidType]::BuiltinAdministratorsSid, $null)))
     return , $acl
 }
@@ -632,8 +693,8 @@ function New-RestrictedAcl([string] $Account, [switch] $ServiceWrite) {
 # there. There already, it must hold nothing someone else could have put there (Get-ForeignItems), or the installer stops
 # and takes none of it over; it is not moved aside either, as the data folder holds the hospital's keys. What a local
 # administrator's own account owns in a folder an HC360 installer protected is an earlier installation's: Administrators
-# own it from now on.
-function Initialize-ServerFolder([string] $Path) {
+# own it from now on. -FromPackage says that $Path is the program folder, for what the refusal advises (Get-ForeignRefusal).
+function Initialize-ServerFolder([string] $Path, [switch] $FromPackage) {
     if (-not (Test-Path -LiteralPath $Path)) {
         $parent = Split-Path -Parent $Path
         if (-not (Test-Path -LiteralPath $parent)) { New-Item -ItemType Directory -Force -Path $parent | Out-Null }
@@ -641,9 +702,7 @@ function Initialize-ServerFolder([string] $Path) {
         if (Test-MadeHere $Path) { return $true }
     }
     $foreign = @(Get-ForeignItems $Path)
-    if ($foreign.Count -gt 0) {
-        throw ("{0} item(s) in {1}, the first {2}, are junctions or links, or belong to someone other than administrators, HC360 or PostgreSQL, or may be changed by them, so the installer takes none of it over. On a first installation nothing there is HC360's: delete the folder or move it aside, then run the installer again; never take it over. On a computer where HC360 runs already, ask HyFib before changing anything: the data folder holds the hospital's keys." -f $foreign.Count, $Path, $foreign[0])
-    }
+    if ($foreign.Count -gt 0) { throw (Get-ForeignRefusal $Path $foreign -FromPackage:$FromPackage) }
     Set-AdoptedOwner
     return $false
 }
@@ -651,12 +710,19 @@ function Initialize-ServerFolder([string] $Path) {
 # Gives $Path, prepared by Initialize-ServerFolder, the rights of New-RestrictedAcl. With -Everything, Administrators own
 # all that is in it too: what the installer itself put there (a folder made now, the program files it copied), which an
 # administrator's own account owns when User Account Control is off.
-function Set-RestrictedAcl([string] $Path, [switch] $ServiceWrite, [switch] $Everything) {
-    Set-Acl -LiteralPath $Path -AclObject (New-RestrictedAcl $ServiceAccount -ServiceWrite:$ServiceWrite)
+function Set-RestrictedAcl([string] $Path, [switch] $ServiceWrite, [switch] $UsersRead, [switch] $Everything) {
+    Set-Acl -LiteralPath $Path -AclObject (New-RestrictedAcl $ServiceAccount -ServiceWrite:$ServiceWrite -UsersRead:$UsersRead)
     if ($Everything) {
         icacls.exe $Path /setowner '*S-1-5-32-544' /T /C /Q | Out-Null
         if ($LASTEXITCODE -ne 0) { Write-Warning "Administrators could not be made the owner of everything in $Path (icacls exit code $LASTEXITCODE)." }
     }
+}
+
+# robocopy's switches to copy every file: it leaves one of the same size and time as it is otherwise, whatever is in it.
+# Newer versions of Windows count a file changed at another moment apart (/IM), a switch an older robocopy stops at.
+function Get-EveryFileSwitches {
+    if ((robocopy.exe /? | Out-String) -match '/IM\b') { return @('/IS', '/IT', '/IM') }
+    return @('/IS', '/IT')
 }
 
 # Lets the service write the backups' second copy in a folder the OneDrive client syncs (SRS BKS-01): Modify on the synced
@@ -1346,7 +1412,7 @@ if (-not $pgBin) {
 $hyFib = Join-Path $env:ProgramData 'HyFib'
 if ([System.IO.Path]::GetFullPath((Split-Path -Parent $DataDir)).TrimEnd('\') -eq [System.IO.Path]::GetFullPath($hyFib).TrimEnd('\')) { Set-HyFibFolderAcl $hyFib }
 $dataDirMade = Initialize-ServerFolder $DataDir
-$null = Initialize-ServerFolder $InstallDir
+$null = Initialize-ServerFolder $InstallDir -FromPackage
 # A warm standby (SRS DED-20): HC360 never runs against the standby's database, nor without its keys once it is promoted.
 $localPostgres = Find-PostgresService $PostgresPort
 $installedService = Get-Service -Name $ServiceName -ErrorAction SilentlyContinue
@@ -1406,7 +1472,9 @@ if ($existing -and $existing.Status -ne 'Stopped') {
 # ---------------------------------------------------------------- files
 Write-Step "Copying server files to $InstallDir"
 New-Item -ItemType Directory -Force -Path $InstallDir | Out-Null
-robocopy $PackagePath $InstallDir /MIR /NFL /NDL /NJH /NJS /NP /R:2 /W:2 | Out-Null
+# Every file comes from the package again, those that look the same included: an account whose right on the folder was taken
+# out since (Get-ForeignRefusal) may have changed one and kept its size and time.
+robocopy $PackagePath $InstallDir /MIR (Get-EveryFileSwitches) /NFL /NDL /NJH /NJS /NP /R:2 /W:2 | Out-Null
 if ($LASTEXITCODE -ge 8) { throw "Copying files failed (robocopy exit code $LASTEXITCODE)." }
 
 foreach ($sub in @('', 'config', 'keys', 'certs', 'files', 'logs', 'backups', 'temp')) {
@@ -1432,7 +1500,7 @@ Set-RestartOnFailure $ServiceName
 # The data folder made in this run holds only what the installer put there: Administrators own all of it. A data folder
 # there before keeps its owners (the service's files among them); the program files were all copied now.
 Set-RestrictedAcl -Path $DataDir -ServiceWrite -Everything:$dataDirMade
-Set-RestrictedAcl -Path $InstallDir -Everything
+Set-RestrictedAcl -Path $InstallDir -UsersRead -Everything
 if ($secondary.Kind -eq 'SyncedFolder' -and $secondary.Ending -and -not $secondary.GoingWithout) {
     Write-Step 'Giving the service access to the synced folder of the backups'
     Grant-SyncedBackupAccess $secondary.Ending $secondary.Staging $OneDriveAccount
@@ -1963,7 +2031,8 @@ if (Test-Path $initialPassword) {
     Write-Host ''
     Write-Host 'First-time administrator sign-in:' -ForegroundColor Yellow
     Get-Content $initialPassword | ForEach-Object { Write-Host "    $_" }
-    Write-Host "    Sign in once, set a new password, then delete: $initialPassword" -ForegroundColor Yellow
+    Write-Host "    Sign in and set a new password: HC360 then deletes $initialPassword." -ForegroundColor Yellow
+    Write-Host '    Never open that folder in File Explorer: Continue there gives your own account full control of it, for good. Use PowerShell as Administrator.' -ForegroundColor Yellow
 }
 
 # The warnings once more, where the operator reads the result: the missing second copy's last, just above it.

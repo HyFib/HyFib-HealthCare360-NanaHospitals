@@ -402,11 +402,11 @@ public sealed class PayMakerCheckerTests(HospitalServer server)
         return await events.OrderByDescending(a => a.OccurredAt).FirstAsync(Ct);
     }
 
-    /// <summary>A weekday this many days ahead (LOP counts working days only).</summary>
+    /// <summary>A weekday this many days ahead that is not a national holiday (LOP counts working days only).</summary>
     private static DateOnly WorkingDay(int days)
     {
         var day = DateOnly.FromDateTime(DateTime.UtcNow).AddDays(days);
-        while (day.DayOfWeek is DayOfWeek.Saturday or DayOfWeek.Sunday)
+        while (day.DayOfWeek is DayOfWeek.Saturday or DayOfWeek.Sunday || (day.Month, day.Day) is (1, 26) or (5, 1) or (8, 15) or (10, 2))
         {
             day = day.AddDays(1);
         }

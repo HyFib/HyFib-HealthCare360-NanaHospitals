@@ -340,7 +340,10 @@ what the load test does not cover.
 
   Then set `HealthCare360:SeedDemoData` to `true` and `HealthCare360:Security:EnforceMfa` to `false` in
   `%ProgramData%\HyFib\HealthCare360\config\hc360.settings.json`: inside its `HealthCare360` object, add
-  `"SeedDemoData": true`, and `"EnforceMfa": false` in a `Security` object (made if there is none). Then
+  `"SeedDemoData": true`, and `"EnforceMfa": false` in a `Security` object (made if there is none). Open it from the
+  same Administrator window (`notepad "$env:ProgramData\HyFib\HealthCare360\config\hc360.settings.json"`), never through
+  File Explorer: *Continue* there gives your own account the folder for good, and the next update is refused for it
+  (DEPLOYMENT.md section 3, "HC360's folders and File Explorer"). Then
   `Restart-Service HC360Server`. The installer's warning, and event 4101 in the Application log, are expected here:
   write the date on the go-live record, so the entry is not taken for the live server's.
 - [ ] **E2. Synthetic patients and load-test accounts**, on the server, in PowerShell as Administrator (LOAD-TESTS.md,
@@ -450,8 +453,9 @@ DEPLOYMENT.md section 4. Keep the second hospital administrator at hand: many se
 approval.
 
 - [ ] **G1. Sign in for the first time** on the server, at `https://localhost:7360/` (the browser warns once: the
-  hospital CA is private), as `admin`; choose a new password and set up two-step verification. *Pass:*
-  `Test-Path "$env:ProgramData\HyFib\HealthCare360\initial-admin-password.txt"` prints `False` (delete the file if not).
+  hospital CA is private), as `admin`; choose a new password and set up two-step verification. *Pass:* in PowerShell as
+  Administrator, `Test-Path "$env:ProgramData\HyFib\HealthCare360\initial-admin-password.txt"` prints `False` (if not,
+  delete the file there with `Remove-Item`, not in File Explorer).
 - [ ] **G2. Make the first enrolment code:** Administration › Devices › Enrol a device, for IT's workstation. Until one
   workstation is enrolled, a browser can open nothing else of Administration (SRS SEC-08).
 - [ ] **G3. Install HC360 Desktop on IT's workstation**, from the signed release's desktop zip, checked and unblocked as
