@@ -8,6 +8,7 @@ import {
   MessageBarTitle,
   Text,
   tokens,
+  type MessageBarProps,
 } from '@fluentui/react-components';
 import { formatDateTime } from '@hc360/core';
 import { ConfirmDialog, ErrorState, Section, useNotify } from '@hc360/ui';
@@ -182,15 +183,14 @@ export function DocumentsOneDrive() {
 
 /** How it stands, in one line, with what is wrong. */
 function State({ status }: { status: DocumentsOneDriveStatus }) {
-  const [intent, title] = (
-    {
-      off: ['info', ''],
-      not_connected: ['warning', 'Not connected'],
-      connecting: ['info', 'Waiting for the sign-in at Microsoft'],
-      connected: status.problem ? ['warning', 'Connected, but copies fail'] : ['success', 'Connected'],
-      ended: ['error', 'The connection has ended'],
-    } as const
-  )[status.state];
+  const states: Record<DocumentsOneDriveStatus['state'], [MessageBarProps['intent'], string]> = {
+    off: ['info', ''],
+    not_connected: ['warning', 'Not connected'],
+    connecting: ['info', 'Waiting for the sign-in at Microsoft'],
+    connected: status.problem ? ['warning', 'Connected, but copies fail'] : ['success', 'Connected'],
+    ended: ['error', 'The connection has ended'],
+  };
+  const [intent, title] = states[status.state];
   const says =
     status.state === 'ended'
       ? 'Documents are no longer copied. Connect it again. '
