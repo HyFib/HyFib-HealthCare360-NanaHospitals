@@ -76,9 +76,11 @@ internal sealed class WorkListPrivacy(
             return;
         }
 
-        await audit.WriteAsync(new AuditEntry(AuditCategories.PhiAccess, action, term is null ? $"Listed {list}" : $"Searched {list} for \"{term}\"")
+        // A full Aadhaar number typed in the search box is recorded masked.
+        var audited = AadhaarCustody.AuditedTerm(term);
+        await audit.WriteAsync(new AuditEntry(AuditCategories.PhiAccess, action, audited is null ? $"Listed {list}" : $"Searched {list} for \"{audited}\"")
         {
-            Details = new { term, filters, page, matched, shown = patients },
+            Details = new { term = audited, filters, page, matched, shown = patients },
         }, ct);
         if (view is not null)
         {

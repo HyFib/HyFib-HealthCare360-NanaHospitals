@@ -412,6 +412,8 @@ export interface EarlierDataKey {
   documents: number;
   /** Stored answers to repeated requests: not moved, they expire within a day. */
   expiring: number;
+  /** Changes waiting for approval that hold a value encrypted with it: not moved, each is decided, withdrawn or lapses. */
+  waiting: number;
   /** When the current key will have been current for a day, while it has not. */
   retireFrom: string | null;
   canRetire: boolean;
@@ -419,8 +421,8 @@ export interface EarlierDataKey {
 
 /**
  * How often the encryption keys are read again: every 30 seconds while data moves to a new key, so the count goes down,
- * and every 5 minutes while an earlier key waits to become retirable (for its stored answers to expire, or for the
- * current key to have been current a day), so Retire appears on a screen left open.
+ * and every 5 minutes while an earlier key waits to become retirable (for its stored answers to expire, for a
+ * change to be decided, or for the current key to have been current a day), so Retire appears on a screen left open.
  */
 export function encryptionKeysRefetchInterval(status: EncryptionKeysStatus | undefined): number | false {
   if (!status) {

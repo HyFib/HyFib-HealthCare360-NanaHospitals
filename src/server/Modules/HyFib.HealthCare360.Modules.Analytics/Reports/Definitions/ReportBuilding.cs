@@ -32,6 +32,12 @@ internal static class Audience
     public static readonly string[] Camps = [PharmacyPermissions.Camps, AnalyticsPermissions.MisRead, AnalyticsPermissions.FinanceRead];
 
     /// <summary>
+    /// What the stores issued to each department: whoever it was opened to by itself (analytics.consumables.read, such as the
+    /// housekeeping in-charge), MIS and accounts.
+    /// </summary>
+    public static readonly string[] Consumables = [AnalyticsPermissions.ConsumablesRead, AnalyticsPermissions.MisRead, AnalyticsPermissions.FinanceRead];
+
+    /// <summary>
     /// The indent reports and the report of who did what to the pharmacy's documents: the pharmacy people and MIS, not accounts
     /// (which reads the books, not the stores' requisitions).
     /// </summary>
@@ -127,6 +133,9 @@ internal static class C
     public static ReportColumn Date(string key, string label) => new(key, label, ReportValueType.Date);
 
     public static ReportColumn DateTime(string key, string label) => new(key, label, ReportValueType.DateTime);
+
+    /// <summary>What staff typed in their own words (a reason, a remark): never shown outside the hospital.</summary>
+    public static ReportColumn Note(string key, string label) => new(key, label, ReportValueType.Text, IsNote: true);
 
     /// <summary>A column that identifies a patient (UHID, name) — only in patient-level reports.</summary>
     public static ReportColumn Patient(string key, string label) => new(key, label, ReportValueType.Text, IsPatientIdentifier: true);

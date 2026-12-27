@@ -70,6 +70,7 @@ function IndentDetailPage() {
   const notify = useNotify();
   const queryClient = useQueryClient();
   const letterhead = useLetterhead();
+  const canApprove = usePermission(S.indentsApprove);
   const canIssue = usePermission(S.indentsIssue);
   const canRaise = usePermission(S.indentsRaise);
   const indent = useQuery(inventoryQueries.indent(indentId));
@@ -111,8 +112,9 @@ function IndentDetailPage() {
     );
   }
   const d = indent.data;
-  const isOpen = d.status === 'Pending' || d.status === 'Approved' || d.status === 'PartiallyIssued';
-  const canIssueNow = canIssue && isOpen && d.lines.some((l) => l.pendingQuantity > 0);
+  // Nothing leaves the store before the indent is approved.
+  const isIssuable = d.status === 'Approved' || d.status === 'PartiallyIssued';
+  const canIssueNow = canIssue && isIssuable && d.lines.some((l) => l.pendingQuantity > 0);
   const canCancel = (canRaise || canIssue) && (d.status === 'Pending' || d.status === 'Approved');
 
   return (
@@ -131,7 +133,7 @@ function IndentDetailPage() {
                 Cancel
               </Button>
             )}
-            {canIssue && (d.status === 'Pending' || d.status === 'Approved') && (
+            {canApprove && (d.status === 'Pending' || d.status === 'Approved') && (
               <Button icon={<StopRegular />} onClick={() => setDialog('reject')}>
                 Reject
               </Button>
@@ -141,7 +143,7 @@ function IndentDetailPage() {
                 Short-close
               </Button>
             )}
-            {canIssue && d.status === 'Pending' && (
+            {canApprove && d.status === 'Pending' && (
               <Button icon={<CheckmarkRegular />} onClick={() => setDialog('approve')}>
                 Approve
               </Button>
@@ -154,6 +156,12 @@ function IndentDetailPage() {
           </>
         }
       />
+
+      {canIssue && d.status === 'Pending' && (
+        <MessageBar intent="info">
+          <MessageBarBody>Not approved yet. Items can be issued once someone approves this indent.</MessageBarBody>
+        </MessageBar>
+      )}
 
       <Section>
         <DetailGrid>

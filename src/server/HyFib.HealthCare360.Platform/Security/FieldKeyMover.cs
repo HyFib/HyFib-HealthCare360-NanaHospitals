@@ -1,6 +1,8 @@
 using System.Diagnostics.CodeAnalysis;
 using System.Security.Cryptography;
 using System.Text.Json;
+using System.Text.RegularExpressions;
+using HyFib.HealthCare360.Platform.Approvals;
 using HyFib.HealthCare360.Platform.Files;
 using HyFib.HealthCare360.Platform.Files.OneDrive;
 using HyFib.HealthCare360.Platform.Hosting;
@@ -103,14 +105,15 @@ public sealed record FieldKeyBacklog(long Values, long Documents)
 
 /// <summary>
 /// What is still encrypted with one key: values in the database (protected columns and secret settings), stored
-/// documents and scheduled report files, and stored answers to repeated requests, which are not moved but expire within a
-/// day.
+/// documents and scheduled report files, stored answers to repeated requests, which are not moved but expire within a
+/// day, and changes waiting for a second person's approval that hold a value encrypted with it (a corrected ABHA or
+/// Aadhaar number, a bank account, a secret setting), which are not moved either: each is decided, withdrawn, or lapses.
 /// </summary>
-public sealed record FieldKeyUse(long Values, long Documents, long Expiring)
+public sealed record FieldKeyUse(long Values, long Documents, long Expiring, long Waiting)
 {
-    public static readonly FieldKeyUse None = new(0, 0, 0);
+    public static readonly FieldKeyUse None = new(0, 0, 0, 0);
 
-    public bool IsEmpty => Values == 0 && Documents == 0 && Expiring == 0;
+    public bool IsEmpty => Values == 0 && Documents == 0 && Expiring == 0 && Waiting == 0;
 }
 
 /// <summary>What one pass moved, what could not be moved (and stays readable with its own key), and whether documents had to wait for a backup.</summary>
@@ -124,10 +127,12 @@ public sealed record FieldKeyMoveResult(int Values, int Documents, int Failed, b
 /// again with the current key from the value they index, once the rotation is a minute old. Each value is decrypted and encrypted again, and written only
 /// if it has not changed meanwhile, so it never races a user's edit. Rows are updated directly, without audit entries for
 /// each (the rotation itself is audited).
-/// Stored answers to repeated requests, kept a day, are not moved: they expire with their key still in the ring. Once
+/// Stored answers to repeated requests, kept a day, are not moved: they expire with their key still in the ring. Nor are
+/// the values in a change waiting for approval (<see cref="ApprovalRequest.Payload"/>): it stays exactly as it was asked
+/// for, as its hash and the audit trail have it, so its key is kept until it is decided, withdrawn or lapses. Once
 /// nothing is left on an earlier key (<see cref="UsageAsync"/>), it can be retired.
 /// </summary>
-internal sealed class FieldKeyMover(
+internal sealed partial class FieldKeyMover(
     HospitalDbContext db,
     IFieldProtector protector,
     IFieldKeyRing ring,
@@ -194,6 +199,9 @@ internal sealed class FieldKeyMover(
         var values = new Dictionary<string, long>(StringComparer.Ordinal);
         var documents = new Dictionary<string, long>(StringComparer.Ordinal);
         var expiring = new Dictionary<string, long>(StringComparer.Ordinal);
+
+        // Before the columns: a change approved while this counts is then found waiting here, or on its record below.
+        var waiting = await WaitingChangesAsync(cancellationToken);
         foreach (var column in ProtectedColumns())
         {
             var counts = column.Kind switch
@@ -227,9 +235,12 @@ internal sealed class FieldKeyMover(
             Add(documents, row.Key, row.Count);
         }
 
-        return values.Keys.Union(documents.Keys).Union(expiring.Keys)
+        return values.Keys.Union(documents.Keys).Union(expiring.Keys).Union(waiting.Keys)
             .Where(key => key != original)
-            .ToDictionary(key => key, key => new FieldKeyUse(values.GetValueOrDefault(key), documents.GetValueOrDefault(key), expiring.GetValueOrDefault(key)),
+            .ToDictionary(
+                key => key,
+                key => new FieldKeyUse(
+                    values.GetValueOrDefault(key), documents.GetValueOrDefault(key), expiring.GetValueOrDefault(key), waiting.GetValueOrDefault(key)),
                 StringComparer.Ordinal);
 
         static void Add(Dictionary<string, long> counts, string? key, long count)
@@ -241,6 +252,28 @@ internal sealed class FieldKeyMover(
             }
         }
     }
+
+    /// <summary>
+    /// How many changes waiting for approval hold a value each key encrypts, by key id, whatever kind of change it is: the
+    /// encrypted strings are found in what was asked for by how they start. One that has lapsed can no longer be approved,
+    /// so it keeps no key.
+    /// </summary>
+    private async Task<Dictionary<string, long>> WaitingChangesAsync(CancellationToken cancellationToken)
+    {
+        var now = time.GetUtcNow();
+        var asked = await db.Set<ApprovalRequest>().IgnoreQueryFilters().AsNoTracking()
+            .Where(r => r.Status == ApprovalStatus.Pending && r.ExpiresAt > now && r.Payload.Contains("v2."))
+            .Select(r => r.Payload)
+            .ToListAsync(cancellationToken);
+        return asked
+            .SelectMany(payload => ProtectedText().Matches(payload).Select(match => match.Groups["key"].Value).Distinct(StringComparer.Ordinal))
+            .GroupBy(key => key, StringComparer.Ordinal)
+            .ToDictionary(g => g.Key, g => g.LongCount(), StringComparer.Ordinal);
+    }
+
+    // The start of an IFieldProtector.Protect string made with a key a rotation added: v2.<key id>.
+    [GeneratedRegex(@"v2\.(?<key>[0-9A-F]{16})\.", RegexOptions.CultureInvariant)]
+    private static partial Regex ProtectedText();
 
     /// <summary>One pass over everything still on an earlier key. A value that cannot be moved is logged and skipped.</summary>
     public async Task<FieldKeyMoveResult> MoveAsync(CancellationToken cancellationToken)

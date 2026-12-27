@@ -208,7 +208,7 @@ public sealed class ClosedEncounterTests(HospitalServer server)
         var lab = await server.SignInAsync(HospitalServer.Users.Lab);
         var billing = await server.SignInAsync(HospitalServer.Users.Billing);
         var patientId = await RegisterPatientAsync(frontOffice);
-        var package = await CheckupPackageAsync(frontOffice, doctor);
+        var package = await CheckupPackageAsync(doctor);
 
         // A walk-in check-up: booked on the patient's visit, so checked in and the package charged at once.
         var visit = await CheckInAsync(frontOffice, doctor, patientId);
@@ -243,7 +243,7 @@ public sealed class ClosedEncounterTests(HospitalServer server)
         var billing = await server.SignInAsync(HospitalServer.Users.Billing);
         var admin = await server.SignInAsync(HospitalServer.Users.HospitalAdmin);
         var patientId = await RegisterPatientAsync(frontOffice);
-        var package = await CheckupPackageAsync(frontOffice, doctor);
+        var package = await CheckupPackageAsync(doctor);
         var visit = await CheckInAsync(frontOffice, doctor, patientId);
         var booking = await frontOffice.PostAsync<BookingDto>(Bookings, new BookCheckupRequest(patientId, package.Id, Today(), visit.Id, null));
 
@@ -275,7 +275,7 @@ public sealed class ClosedEncounterTests(HospitalServer server)
         var doctor = await server.SignInAsync(HospitalServer.Users.Doctor);
         var billing = await server.SignInAsync(HospitalServer.Users.Billing);
         var patientId = await RegisterPatientAsync(frontOffice);
-        var package = await CheckupPackageAsync(frontOffice, doctor);
+        var package = await CheckupPackageAsync(doctor);
         var closed = await CheckInAsync(frontOffice, doctor, patientId);
         await frontOffice.PostAsync($"/api/v1/visits/{closed.Id}/complete");
         var cancelled = await CheckInAsync(frontOffice, doctor, patientId);
@@ -387,8 +387,8 @@ public sealed class ClosedEncounterTests(HospitalServer server)
     }
 
     /// <summary>A check-up of a blood count alone, for anyone.</summary>
-    private async Task<PackageDto> CheckupPackageAsync(ApiClient frontOffice, ApiClient doctor) =>
-        await server.SaveCheckupPackageAsync(frontOffice, new SavePackageRequest(
+    private async Task<PackageDto> CheckupPackageAsync(ApiClient doctor) =>
+        await server.SaveCheckupPackageAsync(new SavePackageRequest(
             "HC-CE" + Letters(8), "Fever screen", null, PackageGender.Any, MinAgeYears: null, MaxAgeYears: null, Price: 1500m, IsActive: true,
             [new PackageItemRequest(PackageItemKind.Investigation, await ServiceAsync(doctor, Cbc), null, PackageGender.Any, null)], Version: null));
 

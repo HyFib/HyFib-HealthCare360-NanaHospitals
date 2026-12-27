@@ -339,7 +339,7 @@ public sealed class CheckupClosedAtAnotherFacilityTests(HospitalServer server)
             items.Add(new PackageItemRequest(PackageItemKind.Investigation, service.Id, null, PackageGender.Any, null));
         }
 
-        var package = await server.SaveCheckupPackageAsync(frontOffice, new SavePackageRequest(
+        var package = await server.SaveCheckupPackageAsync(new SavePackageRequest(
             "HC-XF" + Letters(8), "Helpline screen", null, PackageGender.Any, MinAgeYears: null, MaxAgeYears: null, Price: 1800m, IsActive: true,
             items, Version: null));
         var today = server.Services.GetRequiredService<TimeProvider>().Today();

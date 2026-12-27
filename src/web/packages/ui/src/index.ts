@@ -9,4 +9,7 @@ export * from './forms/serverErrors';
 export * from './forms/unsavedChanges';
 export * from './layout/layout';
 export * from './print/barcode';
+export * from './reports/ReportFigures';
+export * from './reports/ReportInputs';
+export * from './reports/ReportTable';
 export * from './theme/theme';

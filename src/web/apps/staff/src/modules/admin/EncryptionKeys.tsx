@@ -57,13 +57,26 @@ function rotationText(last: KeyRotationEvent | null, since: string | null): stri
   return since ? `In use since ${formatDateTime(since)}` : 'Not rotated since installation';
 }
 
+/** Changes waiting for approval that keep an earlier key: unlike the rest, a person decides them. */
+function waitingText(waiting: number): string {
+  return waiting > 0
+    ? `${waiting.toLocaleString('en-IN')} change(s) waiting for approval need this key. Decide or withdraw them in Approvals; one left undecided lapses after 7 days.`
+    : '';
+}
+
 /** Where an earlier key stands: what it still encrypts, or when it can be retired. */
 function earlierText(key: EarlierDataKey): string {
   const left = leftText(key.values, key.documents, key.expiring);
+  const waiting = waitingText(key.waiting);
   if (left) {
-    return key.expiring > 0 && key.values + key.documents === 0
-      ? `Still encrypts ${left}, which expire within a day.`
-      : `Still encrypts ${left}, moving to the current key.`;
+    const encrypts =
+      key.expiring > 0 && key.values + key.documents === 0
+        ? `Still encrypts ${left}, which expire within a day.`
+        : `Still encrypts ${left}, moving to the current key.`;
+    return waiting ? `${encrypts} ${waiting}` : encrypts;
+  }
+  if (waiting) {
+    return waiting;
   }
   return key.retireFrom
     ? `Nothing is encrypted with it any more. It can be retired from ${formatDateTime(key.retireFrom)}.`

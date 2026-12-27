@@ -69,6 +69,12 @@ public sealed record SaveLeadRequest(
 /// <summary>Created lead; <see cref="ExistingPatientId"/> hints that the caller is already a registered patient.</summary>
 public sealed record LeadCreated(Guid Id, string LeadNumber, Guid? ExistingPatientId);
 
+/// <summary>What adding a camp's people to the leads did.</summary>
+/// <param name="AlreadyInCrm">Added before, or an open lead with the same name and number.</param>
+/// <param name="NotAgreed">Did not agree to be called, or were not asked.</param>
+/// <param name="WithoutPhone">Agreed, and have no number to call.</param>
+public sealed record CampLeadsAdded(int Added, int AlreadyInCrm, int NotAgreed, int WithoutPhone);
+
 public sealed record AddLeadActivityRequest(LeadActivityType Type, DateTimeOffset? OccurredAt, string? Outcome, string? Notes, DateTimeOffset? NextFollowUpAt);
 
 public sealed record ChangeLeadStatusRequest(LeadStatus Status, string? LostReason);

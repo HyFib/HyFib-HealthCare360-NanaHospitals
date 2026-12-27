@@ -12,7 +12,7 @@ import {
 import { act, renderHook } from '@testing-library/react';
 import { useForm } from 'react-hook-form';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { useFormDraft } from './useFormDraft';
+import { draftJson, useFormDraft } from './useFormDraft';
 
 interface Note {
   category: string;
@@ -333,5 +333,48 @@ describe('useFormDraft', () => {
 
     expect(useDrafts.getState().openFor).toBe('asha');
     expect(again.result.current.draft.saved?.value.note).toBe('Patient drowsy, GCS 14');
+  });
+});
+
+describe('an Aadhaar number typed on a form', () => {
+  it('is not in the draft kept on the computer, nor is its tick', () => {
+    const form = {
+      firstName: 'Ravi',
+      aadhaarNumber: '2345 6789 0124',
+      aadhaarConsent: true,
+      attendantName: 'Lakshmi',
+      attendantAadhaarNumber: '9999 4105 7058',
+      attendantAadhaarConsent: true,
+    };
+    expect(JSON.parse(draftJson({ value: form, savedAt: 1 }))).toEqual({
+      value: {
+        firstName: 'Ravi',
+        aadhaarNumber: '',
+        aadhaarConsent: false,
+        attendantName: 'Lakshmi',
+        attendantAadhaarNumber: '',
+        attendantAadhaarConsent: false,
+      },
+      savedAt: 1,
+    });
+  });
+});
+
+describe('a draft kept before a field was added to the form', () => {
+  afterEach(() => {
+    useSession.setState({ status: 'unknown', accessToken: null, expiresAt: null, user: null, locked: false });
+    clearDrafts();
+    localStorage.clear();
+  });
+
+  it('is restored with the field as a new form has it', async () => {
+    await signIn('asha');
+    draftStorage.setItem(
+      draftStorageKey('asha', ADMISSION_NOTE),
+      JSON.stringify({ value: { note: 'Slept well' }, savedAt: Date.now() }),
+    );
+    const { result } = openNote();
+    act(() => result.current.draft.restore());
+    expect(result.current.form.getValues()).toEqual({ category: 'General', note: 'Slept well' });
   });
 });

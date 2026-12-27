@@ -3,7 +3,7 @@ import { DocumentArrowLeftRegular } from '@fluentui/react-icons';
 import { draftStorage, draftStorageKey, useDrafts, useSession } from '@hc360/core';
 import { useEffect, type ReactNode } from 'react';
 import type { FieldValues, UseFormReturn } from 'react-hook-form';
-import { useFormDraft } from './useFormDraft';
+import { draftJson, useFormDraft } from './useFormDraft';
 
 /** The patient a form is about, as its `patient` field holds it. */
 interface FormPatient {
@@ -43,9 +43,9 @@ export function PatientDraftOffer<T extends FieldValues>({
     const values = form.getValues();
     if (
       draftStorage.getItem(storageKey) === null &&
-      JSON.stringify(values) !== JSON.stringify(form.formState.defaultValues ?? {})
+      draftJson(values) !== draftJson(form.formState.defaultValues ?? {})
     ) {
-      draftStorage.setItem(storageKey, JSON.stringify({ value: values, savedAt: Date.now() }));
+      draftStorage.setItem(storageKey, draftJson({ value: values, savedAt: Date.now() }));
     }
   }, [form, userId, draftKey, draftsOpen]);
   const saved = draft.saved;

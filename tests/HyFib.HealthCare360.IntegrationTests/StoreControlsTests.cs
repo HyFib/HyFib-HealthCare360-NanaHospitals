@@ -7,9 +7,11 @@ using HyFib.HealthCare360.Modules.Patients.Domain;
 using HyFib.HealthCare360.Modules.Pharmacy.Features.Inpatient;
 using HyFib.HealthCare360.Modules.Pharmacy.Features.Registers;
 using HyFib.HealthCare360.Modules.Pharmacy.Features.Sales;
+using HyFib.HealthCare360.Modules.SupplyChain;
 using HyFib.HealthCare360.Modules.SupplyChain.Domain;
 using HyFib.HealthCare360.Modules.SupplyChain.Features.Indents;
 using HyFib.HealthCare360.Modules.SupplyChain.Features.Items;
+using HyFib.HealthCare360.Modules.SupplyChain.Features.Purchase;
 using HyFib.HealthCare360.Modules.SupplyChain.Features.Receipts;
 using HyFib.HealthCare360.Modules.SupplyChain.Features.Reports;
 using HyFib.HealthCare360.Modules.SupplyChain.Features.Stock;
@@ -20,6 +22,7 @@ using HyFib.HealthCare360.Modules.SupplyChain.Features.Vendors;
 using HyFib.HealthCare360.Modules.SupplyChain.Services;
 using HyFib.HealthCare360.Platform.Approvals;
 using HyFib.HealthCare360.Platform.Auditing;
+using HyFib.HealthCare360.Platform.Identity;
 using HyFib.HealthCare360.Platform.Persistence;
 using HyFib.HealthCare360.SharedKernel;
 using Microsoft.EntityFrameworkCore;
@@ -72,6 +75,56 @@ public sealed class StoreControlsTests(HospitalServer server)
     }
 
     [Fact]
+    public async Task A_department_issues_an_indent_only_after_someone_with_the_approval_approves_it()
+    {
+        var admin = await server.SignInAsync(HospitalServer.Users.HospitalAdmin);
+        var raiser = await server.SignInAsync(HospitalServer.Users.Admin);
+        var issuer = await AccountAsync("issues", SupplyChainPermissions.IndentsRaise, SupplyChainPermissions.IndentsIssue);
+        var approver = await AccountAsync("approves", SupplyChainPermissions.IndentsApprove);
+        var central = await StoreAsync(admin, "CS");
+        var icu = await StoreAsync(admin, "ICUS");
+        var item = await MedicineAsync(admin, DrugSchedule.Otc);
+        await ReceiveAsync(admin, central, item, 20m, 10m);
+
+        async Task<Guid> RaiseAsync() => (await raiser.PostAsync<JsonElement>("/api/v1/inventory/indents",
+            new CreateIndentRequest(central, icu, null, IndentPriority.Routine, null, [new IndentLineInput(item, 5m, null)]))).GetProperty("id").GetGuid();
+        var id = await RaiseAsync();
+        var path = $"/api/v1/inventory/indents/{id}";
+        var line = (await issuer.GetAsync<IndentDetail>(path)).Lines.ShouldHaveSingleItem();
+        var issue = new IssueIndentRequest([new IndentIssueLineInput(line.Id, 5m, null)], "ICU nurse", null);
+
+        // Whoever issues does not decide, and nothing leaves the store while the indent waits.
+        await RefusedAsync(issuer, $"{path}/approve", new ApproveIndentRequest(null), HttpStatusCode.Forbidden);
+        await RefusedAsync(issuer, $"{path}/reject", new InventoryReasonRequest("Not needed"), HttpStatusCode.Forbidden);
+        (await RefusedAsync(issuer, $"{path}/issue", issue, HttpStatusCode.UnprocessableEntity)).ShouldBe(Indent.NotApprovedCode);
+        (await admin.GetAsync<IndentDetail>(path)).Lines.ShouldHaveSingleItem().AvailableInStore.ShouldBe(20m);
+
+        // Whoever decides does not issue.
+        await approver.PostAsync($"{path}/approve", new ApproveIndentRequest(null));
+        await RefusedAsync(approver, $"{path}/issue", issue, HttpStatusCode.Forbidden);
+        await issuer.PostAsync<JsonElement>($"{path}/issue", issue);
+        (await approver.GetAsync<IndentDetail>(path)).Status.ShouldBe(IndentStatus.Issued);
+
+        var second = await RaiseAsync();
+        await approver.PostAsync($"/api/v1/inventory/indents/{second}/reject", new InventoryReasonRequest("Not needed"));
+        (await issuer.GetAsync<IndentDetail>($"/api/v1/inventory/indents/{second}")).Status.ShouldBe(IndentStatus.Rejected);
+
+        async Task<ApiClient> AccountAsync(string does, params string[] permissions)
+        {
+            var name = $"it-indent-{does}-{Guid.NewGuid().ToString("N")[..8]}";
+            var role = await server.CreateRoleAsync(raiser, new SaveRoleRequest(name, "Indents (tests)", permissions, Version: null));
+            return await server.CreateStaffAccountAsync(name, role.Name);
+        }
+
+        static async Task<string?> RefusedAsync(ApiClient api, string url, object body, HttpStatusCode status)
+        {
+            using var response = await api.SendRawAsync(HttpMethod.Post, url, body);
+            response.StatusCode.ShouldBe(status);
+            return await CodeAsync(response);
+        }
+    }
+
+    [Fact]
     public async Task A_transfer_is_received_by_someone_else_and_a_shortfall_waits_for_a_third_person()
     {
         var store = await server.SignInAsync(HospitalServer.Users.HospitalAdmin);
@@ -95,6 +148,17 @@ public sealed class StoreControlsTests(HospitalServer server)
         }
 
         (await pharmacist.GetAsync<TransferDetail>($"/api/v1/inventory/transfers/{full}")).Status.ShouldBe(TransferStatus.Received);
+
+        // The stores see what moved and how much, never what it is worth: no amount leaves the server, in the list or the detail.
+        foreach (var path in new[] { "/api/v1/inventory/transfers?pageSize=1", $"/api/v1/inventory/transfers/{full}" })
+        {
+            var sent = (await pharmacist.GetAsync<JsonElement>(path)).GetRawText();
+            sent.ShouldContain("\"fromStoreName\"");
+            foreach (var amount in new[] { "value", "mrp", "rate", "cost" })
+            {
+                sent.ShouldNotContain($"{amount}\":", Case.Insensitive, path);
+            }
+        }
 
         // Counted short: nothing moves until someone who approves adjustments, and did not send it, decides.
         var shortTransfer = await DispatchAsync(store, central, op, item, 10m);

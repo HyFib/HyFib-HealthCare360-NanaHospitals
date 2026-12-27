@@ -52,6 +52,12 @@ public static class PatientsPermissions
     public const string Documents = "patients.documents";
     public const string IdentityVerify = "patients.identity.verify";
 
+    /// <summary>
+    /// Add an Aadhaar number to the record of a patient who has none, at the desk that meets them: OP check-in, admission and
+    /// the lab counter, beside registration. Seeing a number in full is <see cref="PlatformPermissions.AadhaarOpen"/>.
+    /// </summary>
+    public const string AadhaarRecord = "patients.aadhaar.record";
+
     /// <summary>Issue blocks of UHIDs for the desks' downtime kits, see which were entered from paper, and void the unusable.</summary>
     public const string Downtime = "patients.downtime";
 
@@ -118,6 +124,8 @@ public static class PatientsPermissions
         new(Consents, "Patients", "Capture and revoke patient consents", [.. Desk, .. Clinical]),
         new(Documents, "Patients", "Attach and view patient documents", [.. Desk, .. Clinical, SystemRoles.MrdOfficer, SystemRoles.InsuranceDesk]),
         new(IdentityVerify, "Patients", "Check a patient's identity with their Aadhaar fingerprint (UIDAI) or their ABHA (a code from ABDM)", Desk),
+        new(AadhaarRecord, "Patients", "Add a patient's Aadhaar number at any desk when none is on record (only its last four digits then show)",
+            [.. Desk, SystemRoles.Nurse, SystemRoles.Billing, SystemRoles.InsuranceDesk, SystemRoles.LabTechnician]),
         new(Downtime, "Patients", "Issue downtime UHID, visit, bill and receipt blocks for paper work, follow their entry and return them", [SystemRoles.HospitalAdmin, SystemRoles.MrdOfficer]),
         new(BackEntry, "Downtime", "Ask for a late back-entry of paper records older than their window",
             [.. Desk, .. Clinical, SystemRoles.Billing, SystemRoles.Cashier, SystemRoles.MrdOfficer]),
@@ -174,6 +182,7 @@ public sealed class PatientsModule : IModule
         services.AddScoped<IPortalAccountResolver, PortalAccountResolver>();
         services.AddScoped<IPatientLanguageSource, PatientLanguageSource>();
         services.AddScoped<IdentityCheckService>();
+        services.AddScoped<PatientAadhaarService>();
         services.AddScoped<DowntimeUhidService>();
         services.AddScoped<BackEntryService>();
         services.AddScoped<DowntimeNumberService>();
@@ -189,6 +198,7 @@ public sealed class PatientsModule : IModule
     public void MapEndpoints(IEndpointRouteBuilder endpoints)
     {
         PatientEndpoints.Map(endpoints);
+        PatientAadhaarEndpoints.Map(endpoints);
         VisitEndpoints.Map(endpoints);
         QueueEndpoints.Map(endpoints);
         FrontOfficeEndpoints.Map(endpoints);

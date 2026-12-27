@@ -55,7 +55,11 @@ describe('the hospital figures', () => {
   });
 
   it('are a home-page widget only for a reader of MIS, clinical or finance reports', () => {
-    for (const permission of ['analytics.pharmacy.read', 'analytics.pharmacy.patients.read']) {
+    for (const permission of [
+      'analytics.pharmacy.read',
+      'analytics.pharmacy.patients.read',
+      'analytics.consumables.read',
+    ]) {
       expect(homeWidgets([permission]), permission).toEqual([]);
     }
     expect(homeWidgets(access.roles.FrontOffice!), 'the front office').toEqual([]);

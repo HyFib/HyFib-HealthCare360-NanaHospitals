@@ -2,19 +2,29 @@ using System.Globalization;
 using System.IO.Compression;
 using System.Text;
 using System.Xml;
+using HyFib.HealthCare360.SharedKernel;
 
-namespace HyFib.HealthCare360.Modules.Billing.Domain;
+namespace HyFib.HealthCare360.Platform.Files;
 
 /// <summary>One sheet of a report: its rows of cells as text, and its name in a workbook (null for a CSV file).</summary>
-internal sealed record ReportSheet(string? Name, IReadOnlyList<string[]> Rows);
+public sealed record ReportSheet(string? Name, IReadOnlyList<string[]> Rows);
+
+/// <summary>What the person who chose the file is told when it is not read.</summary>
+public sealed record XlsxRefusals(string TooLarge, string TooManyRows, string Unreadable)
+{
+    public static XlsxRefusals Report { get; } = new(
+        "The workbook is too large to read. Save the report as CSV and import that.",
+        "The report has too many rows. Import it in parts, for example a week at a time.",
+        "The workbook could not be read. Open it in Excel and save it as .xlsx or .csv, then import that.");
+}
 
 /// <summary>
 /// Reads the cell values of an Excel workbook (.xlsx), sheet by sheet, as text: shared and inline strings, numbers
-/// (dates stay Excel serial numbers, which <see cref="PosSettlementFile"/> reads as dates) and booleans. Formatting,
+/// (dates stay Excel serial numbers, for the caller to read as dates) and booleans. Formatting,
 /// formulas and everything else are ignored. DTDs are refused, and a workbook that would unpack to more than
 /// <paramref name="maxUnzippedBytes"/> or has more than <paramref name="maxRows"/> rows in a sheet is not read.
 /// </summary>
-internal static class XlsxSheets
+public static class XlsxSheets
 {
     private const int MaxColumns = 200;
     private const string Main = "http://schemas.openxmlformats.org/spreadsheetml/2006/main";
@@ -29,18 +39,20 @@ internal static class XlsxSheets
         IgnoreProcessingInstructions = true,
         IgnoreWhitespace = false,
 
-        // A settlement report's sheet holds a few million characters; a part far larger is not a report.
+        // The largest file read here, a settlement report, holds a few million characters in a sheet.
         MaxCharactersInDocument = 64_000_000,
     };
 
-    public static Result<IReadOnlyList<ReportSheet>> Read(byte[] content, long maxUnzippedBytes, int maxRows)
+    /// <param name="refusals">What the person is told of a file that is not read; a report's words when left out.</param>
+    public static Result<IReadOnlyList<ReportSheet>> Read(byte[] content, long maxUnzippedBytes, int maxRows, XlsxRefusals? refusals = null)
     {
+        refusals ??= XlsxRefusals.Report;
         try
         {
             using var zip = new ZipArchive(new MemoryStream(content), ZipArchiveMode.Read);
             if (zip.Entries.Count > 2_000 || zip.Entries.Sum(e => e.Length) > maxUnzippedBytes)
             {
-                return Error.Field("file", "The workbook is too large to read. Save the report as CSV and import that.");
+                return Error.Field("file", refusals.TooLarge);
             }
 
             var strings = SharedStrings(zip);
@@ -55,7 +67,7 @@ internal static class XlsxSheets
                 var rows = ReadSheet(entry, strings, maxRows);
                 if (rows is null)
                 {
-                    return Error.Field("file", "The report has too many rows. Import it in parts, for example a week at a time.");
+                    return Error.Field("file", refusals.TooManyRows);
                 }
 
                 sheets.Add(new ReportSheet(name, rows));
@@ -70,7 +82,7 @@ internal static class XlsxSheets
         }
         catch (Exception ex) when (ex is InvalidDataException or IOException or XmlException or FormatException or OverflowException or NotSupportedException)
         {
-            return Error.Field("file", "The workbook could not be read. Open it in Excel and save it as .xlsx or .csv, then import that.");
+            return Error.Field("file", refusals.Unreadable);
         }
     }
 

@@ -30,6 +30,10 @@ public sealed record PatientListItem(
 /// When the mobile number the record has now was verified (a code at the desk, a number change, or the patient portal);
 /// null while it is not (<see cref="Patient.IsPhoneVerified"/>).
 /// </param>
+/// <param name="AadhaarInFull">
+/// The full Aadhaar number is on record, for those who may open it; false with <paramref name="AadhaarLast4"/> when only its
+/// last four digits are (<see cref="Patient.AadhaarCipher"/>).
+/// </param>
 public sealed record PatientDetail(
     Guid Id,
     string Uhid,
@@ -75,7 +79,8 @@ public sealed record PatientDetail(
     IReadOnlyList<PendingPatientChange>? PendingChanges = null,
 
     DateTimeOffset? IdentityCorrectableUntil = null,
-    DateTimeOffset? PhoneVerifiedAt = null);
+    DateTimeOffset? PhoneVerifiedAt = null,
+    bool AadhaarInFull = false);
 
 /// <summary>Compact identity used by banners, pickers and other modules.</summary>
 /// <param name="IsDateOfBirthEstimated">The date of birth was worked out from the age given at registration.</param>
@@ -119,6 +124,10 @@ public sealed record PatientSummary(
 /// The records the desk was shown and confirmed against, which a confirmation needs: a strong match not among them
 /// (registered since, by another desk), or any when none are named, is shown (409) rather than confirmed unseen.
 /// </param>
+/// <param name="AadhaarConsent">
+/// The desk ticked that the patient agreed to give the Aadhaar number. Needed with
+/// <paramref name="AadhaarNumber"/>, which nobody has to give.
+/// </param>
 public sealed record RegisterPatientRequest(
     string? Title,
     string FirstName,
@@ -155,7 +164,8 @@ public sealed record RegisterPatientRequest(
     bool PrivacyNoticeGiven = false,
     PaperRegistration? Paper = null,
     string? NotDuplicateReason = null,
-    IReadOnlyList<Guid>? NotDuplicateOf = null);
+    IReadOnlyList<Guid>? NotDuplicateOf = null,
+    bool AadhaarConsent = false);
 
 /// <summary>A registration entered from the paper form filled in while HC360 was down.</summary>
 /// <param name="Uhid">The downtime UHID written on the form.</param>
@@ -198,7 +208,8 @@ public sealed record UpdatePatientRequest(
     bool IsActive,
     uint Version,
     bool RemovePhoto = false,
-    string? ChangeReason = null);
+    string? ChangeReason = null,
+    bool AadhaarConsent = false);
 
 /// <summary>A patient's details saved; <paramref name="Asked"/> is the request for what waits for a second person, if anything does.</summary>
 public sealed record PatientSaved(ApprovalRequestDto? Asked);
@@ -252,7 +263,7 @@ internal static class PatientRules
             return true;
         }
 
-        return AadhaarNumber.IsAadhaar(new string(value.Where(char.IsAsciiDigit).ToArray()));
+        return AadhaarCustody.Digits(value) is not null;
     }
 
     public static DateOnly? ResolveDateOfBirth(DateOnly? dateOfBirth, int? ageYears, int? ageMonths, DateOnly today, out bool estimated)
@@ -300,7 +311,8 @@ public sealed class RegisterPatientRequestValidator : AbstractValidator<Register
         RuleFor(x => x.Email).EmailAddress().MaximumLength(256).When(x => !string.IsNullOrWhiteSpace(x.Email));
         RuleFor(x => x.Address!.PinCode).PinCode().When(x => !string.IsNullOrWhiteSpace(x.Address?.PinCode));
         RuleFor(x => x.AbhaNumber).AbhaNumber();
-        RuleFor(x => x.AadhaarNumber).Must(PatientRules.ValidAadhaar).WithMessage("Enter a valid 12-digit Aadhaar number.");
+        RuleFor(x => x.AadhaarNumber).AadhaarOrNothing();
+        RuleFor(x => x.AadhaarConsent).Equal(true).When(x => !string.IsNullOrWhiteSpace(x.AadhaarNumber)).WithMessage(AadhaarCustody.ConsentMessage);
         RuleFor(x => x.AbhaAddress).MaximumLength(128).AbhaAddress();
         RuleFor(x => x.GuardianName).MaximumLength(200);
         RuleFor(x => x.PhotoFileId).NotEqual(Guid.Empty).WithMessage("Choose a valid photo.");
@@ -339,7 +351,8 @@ public sealed class UpdatePatientRequestValidator : AbstractValidator<UpdatePati
         // The form sends the stored ABHA address back with every edit, so its format is checked by the service, and only
         // when it changes: an address recorded before the check existed must not block correcting a phone number.
         RuleFor(x => x.AbhaAddress).MaximumLength(128);
-        RuleFor(x => x.AadhaarNumber).Must(PatientRules.ValidAadhaar).WithMessage("Enter a valid 12-digit Aadhaar number.");
+        RuleFor(x => x.AadhaarNumber).AadhaarOrNothing();
+        RuleFor(x => x.AadhaarConsent).Equal(true).When(x => !string.IsNullOrWhiteSpace(x.AadhaarNumber)).WithMessage(AadhaarCustody.ConsentMessage);
         RuleFor(x => x.PhotoFileId).NotEqual(Guid.Empty).WithMessage("Choose a valid photo.");
 
         // No photo in the request keeps the current one; a photo is replaced by sending the new one, or removed with RemovePhoto.

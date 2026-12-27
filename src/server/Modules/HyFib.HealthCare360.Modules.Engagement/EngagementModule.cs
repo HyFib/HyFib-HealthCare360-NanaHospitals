@@ -72,6 +72,7 @@ public sealed class EngagementModule : IModule
         services.AddScoped<CommunicationConsentService>();
         services.AddScoped<PatientFeedbackEraser>();
         services.AddScoped<LeadService>();
+        services.AddScoped<CampLeadService>();
         services.AddScoped<EngagementSettings>();
         services.AddScoped<FollowUpReminders>();
         services.AddScoped<FollowUpService>();

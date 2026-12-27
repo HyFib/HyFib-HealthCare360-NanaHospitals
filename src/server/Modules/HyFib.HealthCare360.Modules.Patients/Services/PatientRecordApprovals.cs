@@ -7,7 +7,7 @@ namespace HyFib.HealthCare360.Modules.Patients.Services;
 /// <summary>
 /// Who the patient is, as the record says: what identifies them on every wristband, label, report, bill, ABDM record and
 /// FHIR resource. The national identifiers are kept as the record keeps them: the ABHA number masked (and, in
-/// <see cref="PatientIdentifiers"/>, encrypted with its blind index), Aadhaar by its last four digits.
+/// <see cref="PatientIdentifiers"/>, encrypted with its blind index), and Aadhaar by its last four digits likewise.
 /// </summary>
 public sealed record PatientIdentity(
     string? Title, string FirstName, string? MiddleName, string? LastName, Gender Gender, DateOnly? DateOfBirth, bool IsDateOfBirthEstimated,
@@ -90,11 +90,32 @@ public sealed record PatientIdentity(
 }
 
 /// <summary>The stored (encrypted or indexed) form of the national identifiers asked for; never the numbers themselves.</summary>
-public sealed record PatientIdentifiers(string? AbhaNumberCipher, string? AbhaNumberIndex, string? AadhaarIndex);
+/// <param name="AadhaarCipher">The Aadhaar number asked for, encrypted; null when it does not change, is removed, or was asked for before HC360 kept it in full.</param>
+/// <param name="AadhaarConsentAt">When the desk ticked that the patient agreed to give it.</param>
+/// <param name="AadhaarConsentBy">The member of staff who ticked it.</param>
+public sealed record PatientIdentifiers(
+    string? AbhaNumberCipher, string? AbhaNumberIndex, string? AadhaarIndex, string? AadhaarCipher = null, DateTimeOffset? AadhaarConsentAt = null,
+    Guid? AadhaarConsentBy = null);
 
 /// <summary>An identity change as asked, the identity it replaces, and the identifiers it sets (when they change).</summary>
 public sealed record PatientIdentityPayload(
-    Guid PatientId, PatientIdentity Before, PatientIdentity Asked, PatientIdentifiers Identifiers, bool AbhaNumberChanged, bool AadhaarChanged);
+    Guid PatientId, PatientIdentity Before, PatientIdentity Asked, PatientIdentifiers Identifiers, bool AbhaNumberChanged, bool AadhaarChanged)
+{
+    /// <summary>
+    /// Whether this request, still waiting, asks for the identity a later save asks for. An Aadhaar number it does not change is
+    /// left out: a first number may have been added at another desk since, which needs nobody's approval.
+    /// </summary>
+    internal bool AsksFor(PatientIdentity asked, string? abhaNumberIndex, bool aadhaarChanged, string? aadhaarIndex) =>
+        WithoutAadhaar(Asked) == WithoutAadhaar(asked)
+        && Identifiers.AbhaNumberIndex == abhaNumberIndex
+        && AadhaarChanged == aadhaarChanged
+        && (!aadhaarChanged || Identifiers.AadhaarIndex == aadhaarIndex);
+
+    /// <summary>Whether the record still has the identity this request would replace (an Aadhaar number only when it changes it).</summary>
+    internal bool StandsOver(PatientIdentity now) => AadhaarChanged ? now == Before : WithoutAadhaar(now) == WithoutAadhaar(Before);
+
+    private static PatientIdentity WithoutAadhaar(PatientIdentity identity) => identity with { AadhaarLast4 = null };
+}
 
 /// <summary>A patient's deceased status as asked, and the status it replaces.</summary>
 public sealed record PatientDeceasedPayload(Guid PatientId, bool WasDeceased, DateTimeOffset? WasDeceasedAt, bool Deceased, DateTimeOffset? DeceasedAt);
@@ -144,6 +165,7 @@ public static class IdentityCorrection
 /// </summary>
 public sealed class PatientRecordApprovals(
     HospitalDbContext db,
+    IFieldProtector protector,
     ICurrentUser current,
     IAuditLogger audit,
     IApprovals approvals,
@@ -320,20 +342,28 @@ public sealed class PatientRecordApprovals(
 
         var p = patient.Value;
         var now = PatientIdentity.Of(p);
-        if (now != asked.Before)
+        if (!asked.StandsOver(now))
         {
             return Error.Rule("approval.stale",
                 $"{p.Uhid}'s identity changed after this was asked for ({PatientIdentity.Describe(asked.Before, now, p.IsVip)}), so nothing was changed. Ask again.");
         }
 
         // Asked for when nobody else had the number; checked again now, as the desk checks it, under the registration's locks of
-        // the numbers, so a registration or an edit linking one at this moment waits or is seen (platform-integrity-3).
-        await FrontDeskLocks.AcquireAsync(db, FrontDeskLocks.Registration(null, null, null,
-            asked.AbhaNumberChanged ? asked.Identifiers.AbhaNumberIndex : null, asked.AadhaarChanged ? asked.Identifiers.AadhaarIndex : null), ct);
-        if (asked.AbhaNumberChanged && asked.Identifiers.AbhaNumberIndex is { } abha
-            && await db.Set<Patient>().Where(x => x.Id != p.Id && x.AbhaNumberIndex == abha).Select(x => x.Uhid).FirstOrDefaultAsync(ct) is { } abhaHolder)
+        // the numbers, so a registration or an edit linking one at this moment waits or is seen (platform-integrity-3). The data
+        // key may have been replaced since (SRS SEC-07), so the ABHA number is indexed again: with the current key for the lock
+        // and the record, and with every key to find who has it, as the desk does. An Aadhaar index has one key.
+        var abhaNumber = asked.AbhaNumberChanged ? protector.Unprotect(asked.Identifiers.AbhaNumberCipher) : null;
+        var abhaIndex = abhaNumber is null ? null : protector.BlindIndex(abhaNumber);
+        await FrontDeskLocks.AcquireAsync(db, FrontDeskLocks.Registration(null, null, null, abhaIndex, asked.AadhaarChanged ? asked.Identifiers.AadhaarIndex : null), ct);
+        if (abhaNumber is not null)
         {
-            return Error.Rule("patient.abha_in_use", $"This ABHA number has since been linked to UHID {abhaHolder}, so nothing was changed.");
+            var indexes = protector.BlindIndexes(abhaNumber).ToArray();
+            var abhaHolder = await db.Set<Patient>().Where(x => x.Id != p.Id && x.AbhaNumberIndex != null && indexes.Contains(x.AbhaNumberIndex))
+                .Select(x => x.Uhid).FirstOrDefaultAsync(ct);
+            if (abhaHolder is not null)
+            {
+                return Error.Rule("patient.abha_in_use", $"This ABHA number has since been linked to UHID {abhaHolder}, so nothing was changed.");
+            }
         }
 
         if (asked.AadhaarChanged && asked.Identifiers.AadhaarIndex is { } aadhaar
@@ -349,12 +379,13 @@ public sealed class PatientRecordApprovals(
         p.AbhaAddress = a.AbhaAddress;
         if (asked.AbhaNumberChanged)
         {
-            (p.AbhaNumberCipher, p.AbhaNumberIndex, p.AbhaNumberMasked) = (asked.Identifiers.AbhaNumberCipher, asked.Identifiers.AbhaNumberIndex, a.AbhaNumberMasked);
+            (p.AbhaNumberCipher, p.AbhaNumberIndex, p.AbhaNumberMasked) = (asked.Identifiers.AbhaNumberCipher, abhaIndex, a.AbhaNumberMasked);
         }
 
         if (asked.AadhaarChanged)
         {
-            (p.AadhaarLast4, p.AadhaarIndex) = (a.AadhaarLast4, asked.Identifiers.AadhaarIndex);
+            (p.AadhaarLast4, p.AadhaarIndex, p.AadhaarCipher) = (a.AadhaarLast4, asked.Identifiers.AadhaarIndex, asked.Identifiers.AadhaarCipher);
+            (p.AadhaarConsentAt, p.AadhaarConsentBy) = (asked.Identifiers.AadhaarConsentAt, asked.Identifiers.AadhaarConsentBy);
         }
 
         var words = PatientIdentity.Describe(asked.Before, a, p.IsVip);

@@ -50,6 +50,7 @@ import { searchId } from '@/modules/lab/common/search';
 import { sectionLabel } from '@/modules/lab/labels';
 import { TestPicker } from '@/modules/lab/TestPicker';
 import { patientQueries } from '@/modules/patients/api';
+import { PatientAadhaarLine } from '@/modules/patients/PatientAadhaar';
 import { PatientPicker } from '@/modules/patients/PatientPicker';
 
 export const Route = createFileRoute('/_app/lab/orders/new')({
@@ -219,7 +220,7 @@ function OrderForm({ initialPatient }: { initialPatient: OrderValues['patient'] 
       computer.
     </>
   ));
-  const [tests, source] = useWatch({ control: form.control, name: ['tests', 'source'] });
+  const [tests, source, patient] = useWatch({ control: form.control, name: ['tests', 'source', 'patient'] });
   const total = tests.reduce((sum, test) => sum + (test.price ?? 0), 0);
   const unpriced = tests.filter((test) => test.price === null).length;
   const preparation = [...new Set(tests.map((test) => test.preparation).filter((p): p is string => Boolean(p)))];
@@ -365,6 +366,7 @@ function OrderForm({ initialPatient }: { initialPatient: OrderValues['patient'] 
                   />
                 )}
               />
+              {patient && <PatientAadhaarLine patientId={patient.id} />}
             </Section>
 
             <Section title="Tests">

@@ -31,6 +31,8 @@ import { askedForApproval } from '@/modules/admin/api';
 import { PendingGrantNotice } from '@/modules/admin/PendingGrantNotice';
 import { approvalKeys } from '@/modules/approvals/api';
 import { admissionApi, inpatientKeys, type AdmissionDetail } from './api';
+import { AttendantAadhaarFields } from './AttendantAadhaarFields';
+import { attendantAadhaarIssues } from './attendantAadhaar';
 import { mlcChangeWaits } from './mlcFlag';
 
 const schema = z
@@ -50,6 +52,9 @@ const schema = z
     attendantName: z.string().trim().max(200),
     attendantRelation: z.string().trim().max(64),
     attendantPhone: z.string().trim(),
+    attendantAadhaarNumber: z.string().trim(),
+    attendantAadhaarConsent: z.boolean(),
+    removeAttendantAadhaar: z.boolean(),
     notes: z.string().trim().max(1000),
     changeReason: z.string().trim().max(500),
   })
@@ -62,6 +67,9 @@ const schema = z
     }
     if (v.attendantPhone && !isIndianMobile(v.attendantPhone)) {
       ctx.addIssue({ code: 'custom', path: ['attendantPhone'], message: 'Enter a 10-digit mobile number.' });
+    }
+    if (!v.removeAttendantAadhaar) {
+      attendantAadhaarIssues(v, ctx);
     }
   });
 
@@ -93,14 +101,22 @@ export function EditAdmissionDrawer({
       attendantName: admission.attendantName ?? '',
       attendantRelation: admission.attendantRelation ?? '',
       attendantPhone: admission.attendantPhone ?? '',
+      attendantAadhaarNumber: '',
+      attendantAadhaarConsent: false,
+      removeAttendantAadhaar: false,
       notes: admission.notes ?? '',
       changeReason: '',
     },
   });
-  const [departmentId, isMlc, mlcNumber] = useWatch({
+  const [departmentId, isMlc, mlcNumber, attendantName, attendantAadhaarNumber] = useWatch({
     control: form.control,
-    name: ['departmentId', 'isMlc', 'mlcNumber'],
+    name: ['departmentId', 'isMlc', 'mlcNumber', 'attendantName', 'attendantAadhaarNumber'],
   });
+  // The server takes the number off with the attendant it belongs to.
+  const dropsAadhaar =
+    Boolean(admission.attendantAadhaarLast4) &&
+    attendantAadhaarNumber.trim() === '' &&
+    attendantName.trim().toLowerCase() !== (admission.attendantName ?? '').trim().toLowerCase();
   const waits = !admission.pendingMlc && mlcChangeWaits(admission, { isMlc, mlcNumber });
   const departments = useDepartments('Clinical');
   const practitioners = usePractitioners(departmentId);
@@ -118,6 +134,8 @@ export function EditAdmissionDrawer({
         attendantName: v.attendantName || null,
         attendantRelation: v.attendantRelation || null,
         attendantPhone: v.attendantPhone ? normalizePhone(v.attendantPhone) : null,
+        attendantAadhaarNumber: v.removeAttendantAadhaar ? '' : v.attendantAadhaarNumber || null,
+        attendantAadhaarConsent: v.attendantAadhaarNumber !== '' && v.attendantAadhaarConsent,
         notes: v.notes || null,
         version: admission.version,
         changeReason: waits ? v.changeReason : null,
@@ -265,7 +283,21 @@ export function EditAdmissionDrawer({
                 type="tel"
                 maxLength={14}
               />
+              <AttendantAadhaarFields control={form.control} onFile={admission.attendantAadhaarLast4} />
             </FormGrid>
+            {dropsAadhaar && (
+              <Caption1>
+                Changing the attendant&apos;s name takes the Aadhaar number ending {admission.attendantAadhaarLast4} off
+                the stay. If it is still theirs, enter it again.
+              </Caption1>
+            )}
+            {admission.attendantAadhaarLast4 && (
+              <SwitchField
+                control={form.control}
+                name="removeAttendantAadhaar"
+                label="Remove the attendant's Aadhaar number"
+              />
+            )}
             <TextAreaField control={form.control} name="notes" label="Notes" rows={3} maxLength={1000} />
           </div>
         </DrawerBody>

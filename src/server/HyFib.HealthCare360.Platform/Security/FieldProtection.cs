@@ -8,7 +8,7 @@ using Microsoft.IdentityModel.Tokens;
 namespace HyFib.HealthCare360.Platform.Security;
 
 /// <summary>
-/// Application-level encryption for sensitive identifiers (ABHA, Aadhaar last digits, policy numbers),
+/// Application-level encryption for sensitive identifiers (ABHA and Aadhaar numbers, policy numbers),
 /// stored files and backups. AES-256-GCM with purpose-specific keys derived via HKDF from a master
 /// key that is itself wrapped by ASP.NET Core Data Protection (machine DPAPI on Windows).
 /// <para>
@@ -17,8 +17,8 @@ namespace HyFib.HealthCare360.Platform.Security;
 /// before stays readable, until <see cref="FieldKeyMover"/> has moved all of it to the current key. Then an
 /// administrator may retire it (<see cref="IFieldKeyRing.Retire"/>). Blind indexes move with the key too, computed
 /// again from the encrypted value they index. Fixed indexes and the keys from <see cref="DeriveKey"/> stay on the
-/// original key, which is never retired: an Aadhaar index cannot be computed again, and older backups open with the
-/// original recovery key, which comes from it (<see cref="Jobs.BackupRecoveryKey.Original"/>).
+/// original key, which is never retired: the Aadhaar indexes kept without the number cannot be computed again, and older
+/// backups open with the original recovery key, which comes from it (<see cref="Jobs.BackupRecoveryKey.Original"/>).
 /// </para>
 /// </summary>
 public interface IFieldProtector
@@ -48,8 +48,8 @@ public interface IFieldProtector
     IReadOnlyList<string> BlindIndexes(string normalizedValue);
 
     /// <summary>
-    /// A blind index that stays on the original key (64 hex digits), for a value HC360 does not keep: an Aadhaar number,
-    /// of which only the last four digits are kept, so its index cannot be computed again with a new key.
+    /// A blind index that stays on the original key (64 hex digits), for a value HC360 does not always keep: an Aadhaar number,
+    /// of which older records have only the last four digits, so their index cannot be computed again with a new key.
     /// </summary>
     string FixedBlindIndex(string normalizedValue);
 

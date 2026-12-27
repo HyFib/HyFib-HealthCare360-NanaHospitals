@@ -4,9 +4,12 @@ using System.Net.Http.Headers;
 using System.Text.Json;
 using HyFib.HealthCare360.Modules.Analytics;
 using HyFib.HealthCare360.Modules.Analytics.Features.Executive;
+using HyFib.HealthCare360.Modules.Analytics.Features.Reports;
+using HyFib.HealthCare360.Modules.Analytics.Reports;
 using HyFib.HealthCare360.Modules.Analytics.Services;
 using HyFib.HealthCare360.Platform.Auditing;
 using HyFib.HealthCare360.Platform.Hosting;
+using HyFib.HealthCare360.Platform.Http;
 using HyFib.HealthCare360.Platform.Identity;
 using HyFib.HealthCare360.Platform.Persistence;
 using HyFib.HealthCare360.Platform.Security;
@@ -21,7 +24,8 @@ namespace HyFib.HealthCare360.IntegrationTests;
 /// <summary>
 /// The executive dashboard from outside the hospital, over the real API and database. Its address is published to the
 /// internet, so it signs in only accounts given the dashboard, with an authenticator code every time, and answers with the
-/// hospital's headline figures and nothing else. Its sessions and the staff app's do not work in each other's place, and
+/// hospital's headline figures, the reports that name no patient and the monthly report, each to whom it was given, and
+/// nothing else. Its sessions and the staff app's do not work in each other's place, and
 /// nobody outside can try, or lock, the account of someone who is not given it. Each test uses accounts of its own, and its
 /// visitors' addresses are named in the tunnel's header, as cloudflared names them.
 /// </summary>
@@ -235,7 +239,7 @@ public sealed class ExecutiveDashboardTests(HospitalServer server)
         var admin = await server.SignInAsync(HospitalServer.Users.Admin);
         var shown = await admin.GetAsync<RoleDetail>($"/api/v1/admin/roles/{role.Id}");
         await server.UpdateAndApproveAsync(admin, $"/api/v1/admin/roles/{role.Id}",
-            new SaveRoleRequest(shown.Name, shown.Description, [AnalyticsPermissions.MisRead], shown.Version));
+            new SaveRoleRequest(shown.Name, shown.Description, [AnalyticsPermissions.ExecutiveReports, AnalyticsPermissions.MisRead], shown.Version));
 
         await ShowsAsync(visitor, Kpis, HttpStatusCode.Forbidden);
         await RenewsAsync(visitor, cookie, HttpStatusCode.Unauthorized);
@@ -285,6 +289,113 @@ public sealed class ExecutiveDashboardTests(HospitalServer server)
     }
 
     [Fact]
+    public async Task Someone_given_the_monthly_report_sees_that_alone_whatever_they_read_at_the_hospital()
+    {
+        // At the hospital this account opens every report, patients' lists included.
+        var (_, visitor, _) = await LeaderAtDashboardAsync(
+            AnalyticsPermissions.ExecutiveMonthly, AnalyticsPermissions.MisRead, AnalyticsPermissions.FinanceRead, AnalyticsPermissions.ClinicalRead);
+
+        (await visitor.GetAsync<ExecutiveAccess>("/api/v1/executive/access")).ShouldBe(new ExecutiveAccess(Reports: false, Monthly: true));
+        foreach (var path in new[]
+                 {
+                     Kpis, "/api/v1/executive/reports", "/api/v1/executive/reports/op-census/run", "/api/v1/executive/reports/daily-revenue/run",
+                     "/api/v1/executive/lookups/practitioners", "/api/v1/executive/lookups/payers",
+                 })
+        {
+            await ShowsAsync(visitor, path, HttpStatusCode.Forbidden);
+        }
+
+        // Its own filters: the month, the facility and the department.
+        var departments = await visitor.GetAsync<List<LookupItem>>("/api/v1/executive/lookups/departments");
+        departments.ShouldNotBeEmpty();
+        var month = await visitor.GetAsync<MonthlyReportDto>("/api/v1/executive/monthly");
+        (month.Month.Day, month.To).ShouldBe((1, server.Today));
+        month.Figures.Select(f => f.Key).ShouldBe(["opVisits", "admissions", "discharges", "alos"]);
+        month.Figures.ShouldAllBe(f => f.ReportId == null);
+        month.Sections.Select(s => s.Key).ShouldBe(["opd", "ipd", "discharges", "stay"]);
+        month.Sections.ShouldAllBe(s => s.Report.DrillDown == null && !s.Report.ContainsPatientIdentifiers && s.Report.Columns.All(c => c.Type != ReportValueType.Money));
+
+        var one = await visitor.GetAsync<MonthlyReportDto>($"/api/v1/executive/monthly?departmentId={departments[0].Id}");
+        one.DepartmentName.ShouldBe(departments[0].Name);
+        one.Sections[0].Report.Rows.Count.ShouldBeLessThanOrEqualTo(1);
+
+        var next = server.Today.AddMonths(1);
+        await ShowsAsync(visitor, $"/api/v1/executive/monthly?month={next:yyyy-MM-dd}", HttpStatusCode.BadRequest);
+    }
+
+    [Fact]
+    public async Task The_monthly_report_counts_what_the_hospitals_own_reports_count()
+    {
+        var (_, atHospital, _) = await LeaderAsync();
+        var (_, visitor, _) = await LeaderAtDashboardAsync(AnalyticsPermissions.ExecutiveMonthly);
+        var from = new DateOnly(server.Today.Year, server.Today.Month, 1);
+        var dates = $"period=custom&from={from:yyyy-MM-dd}&to={server.Today:yyyy-MM-dd}";
+
+        var month = await visitor.GetAsync<MonthlyReportDto>($"/api/v1/executive/monthly?month={server.Today:yyyy-MM-dd}");
+        var kpis = await atHospital.GetAsync<KpiSet>($"/api/v1/analytics/kpis?from={from:yyyy-MM-dd}&to={server.Today:yyyy-MM-dd}");
+        var inside = await atHospital.GetAsync<ReportResultDto>($"/api/v1/analytics/reports/ip-admissions-discharges/run?{dates}");
+
+        decimal? Of(string key) => month.Figures.Single(f => f.Key == key).Value;
+        decimal? Kpi(string key) => kpis.Kpis.Single(k => k.Key == key).Value;
+        (Of("opVisits"), Of("admissions"), Of("alos")).ShouldBe((Kpi("opVisits"), Kpi("admissions"), Kpi("alos")));
+        Of("discharges").ShouldBe(((JsonElement)inside.Summary.Single(f => f.Key == "discharges").Value!).GetDecimal());
+        month.Figures.Single(f => f.Key == "opVisits").Trend.ShouldNotBeNull().Sum(p => p.Value).ShouldBe(Of("opVisits") ?? 0m);
+        month.Sections.Single(s => s.Key == "ipd").Report.TotalRows.ShouldBe(inside.TotalRows);
+    }
+
+    [Fact]
+    public async Task Someone_given_the_reports_opens_those_they_may_at_the_hospital_except_the_ones_that_name_patients()
+    {
+        var (_, visitor, _) = await LeaderAtDashboardAsync(
+            AnalyticsPermissions.ExecutiveReports, AnalyticsPermissions.MisRead, AnalyticsPermissions.FinanceRead, AnalyticsPermissions.ClinicalRead,
+            AnalyticsPermissions.PharmacyRead, AnalyticsPermissions.PharmacyPatientsRead);
+
+        (await visitor.GetAsync<ExecutiveAccess>("/api/v1/executive/access")).ShouldBe(new ExecutiveAccess(Reports: true, Monthly: true));
+        var catalogue = await visitor.GetAsync<ExecutiveCatalogueDto>("/api/v1/executive/reports");
+        catalogue.Reports.Select(r => r.Id).ShouldBe(new ReportCatalog().All.Select(r => r.Descriptor).Where(ExecutiveReports.IsShown).Select(r => r.Id));
+        catalogue.Reports.ShouldAllBe(r => !r.ContainsPatientIdentifiers && !r.CanSchedule);
+
+        // Every one of them runs, with nothing in it that stays at the hospital.
+        foreach (var report in catalogue.Reports)
+        {
+            var result = await visitor.GetAsync<ReportResultDto>($"/api/v1/executive/reports/{report.Id}/run");
+            result.Columns.ShouldAllBe(c => !c.IsNote && !c.IsPatientIdentifier, report.Id);
+            result.Rows.ShouldAllBe(row => row.Length == result.Columns.Count, report.Id);
+            result.DrillDown?.ReportId.ShouldBeOneOf([.. catalogue.Reports.Select(r => r.Id)]);
+        }
+
+        foreach (var id in new[] { "adverse-discharges", "critical-values", "ot-register", "schedule-h-register", "sales-patient-wise", "claims-deductions", "nothing-like-it" })
+        {
+            await ShowsAsync(visitor, $"/api/v1/executive/reports/{id}/run", HttpStatusCode.NotFound);
+        }
+
+        // The filters work as at the hospital: one department, and a period in the future refused.
+        var department = (await visitor.GetAsync<List<LookupItem>>("/api/v1/executive/lookups/departments"))[0];
+        var one = await visitor.GetAsync<ReportResultDto>($"/api/v1/executive/reports/op-census/run?period=last30Days&departmentId={department.Id}");
+        one.Filters.ShouldContain(new ReportFilterDto("Department", department.Name));
+        await ShowsAsync(visitor, "/api/v1/executive/reports/op-census/run?from=2999-01-01&to=2999-01-31", HttpStatusCode.BadRequest);
+    }
+
+    [Fact]
+    public async Task The_reports_are_no_wider_than_the_persons_own_and_the_sign_in_alone_shows_nothing()
+    {
+        // Given the dashboard's reports and MIS: no money, as at the hospital.
+        var (_, mis, _) = await LeaderAtDashboardAsync();
+        var catalogue = await mis.GetAsync<ExecutiveCatalogueDto>("/api/v1/executive/reports");
+        catalogue.Reports.ShouldContain(r => r.Id == "op-census");
+        catalogue.Reports.ShouldNotContain(r => r.Category == ReportCategory.Revenue);
+        await ShowsAsync(mis, "/api/v1/executive/reports/daily-revenue/run", HttpStatusCode.Forbidden);
+
+        // Given the sign-in alone, though the account reads MIS at the hospital.
+        var (_, neither, _) = await LeaderAtDashboardAsync(AnalyticsPermissions.MisRead);
+        (await neither.GetAsync<ExecutiveAccess>("/api/v1/executive/access")).ShouldBe(new ExecutiveAccess(Reports: false, Monthly: false));
+        foreach (var path in new[] { Kpis, "/api/v1/executive/reports", "/api/v1/executive/monthly", "/api/v1/executive/facilities", "/api/v1/executive/lookups/departments" })
+        {
+            await ShowsAsync(neither, path, HttpStatusCode.Forbidden);
+        }
+    }
+
+    [Fact]
     public async Task Its_address_answers_nothing_else_of_the_server()
     {
         var visitor = Visitor();
@@ -313,23 +424,24 @@ public sealed class ExecutiveDashboardTests(HospitalServer server)
     }
 
     /// <summary>
-    /// One of the hospital's leaders, signed in at the hospital: an account whose role gives the dashboard and the MIS
-    /// reports, as a hospital sets it up, and no finance reports.
+    /// One of the hospital's leaders, signed in at the hospital: an account whose role gives the dashboard with its reports
+    /// and the MIS reports, as a hospital sets it up, and no finance reports; or the dashboard and what the test names.
     /// </summary>
-    private async Task<(string Name, ApiClient AtHospital, RoleDetail Role)> LeaderAsync()
+    private async Task<(string Name, ApiClient AtHospital, RoleDetail Role)> LeaderAsync(params string[] permissions)
     {
+        string[] given = permissions.Length > 0 ? permissions : [AnalyticsPermissions.ExecutiveReports, AnalyticsPermissions.MisRead];
         var suffix = Suffix();
         var role = await server.CreateRoleAsync(await server.SignInAsync(HospitalServer.Users.Admin), new SaveRoleRequest(
             "IT leaders " + suffix, "Read the hospital's figures from outside it (tests)",
-            [PlatformPermissions.ExecutiveDashboard, AnalyticsPermissions.MisRead], Version: null));
+            [PlatformPermissions.ExecutiveDashboard, .. given], Version: null));
         var name = "it-leader-" + suffix;
         return (name, await server.CreateStaffAccountAsync(name, role.Name), role);
     }
 
     /// <summary>A leader signed in to the dashboard, as a visitor whose requests carry the token, and the session's cookie.</summary>
-    private async Task<(string Name, ApiClient Visitor, string Cookie)> LeaderAtDashboardAsync()
+    private async Task<(string Name, ApiClient Visitor, string Cookie)> LeaderAtDashboardAsync(params string[] permissions)
     {
-        var (name, atHospital, _) = await LeaderAsync();
+        var (name, atHospital, _) = await LeaderAsync(permissions);
         var secret = await SetUpCodesAsync(atHospital);
         var visitor = Visitor();
         using var signedIn = await SignInAsync(visitor, name, secret);

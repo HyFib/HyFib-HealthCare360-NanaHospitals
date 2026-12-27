@@ -65,6 +65,27 @@ internal sealed class ReportRunner(
             return Error.Forbidden("analytics.report_forbidden", "You do not have access to this report.");
         }
 
+        return await RunAsync(actor, definition, parameters, rowCap, ct);
+    }
+
+    /// <summary>
+    /// Runs an aggregate report as a part of a page that has a permission of its own (the executive dashboard's monthly
+    /// report), which the caller has checked: the report's own permission is not asked for. The person's facilities still
+    /// apply, and a report that lists patients never runs this way.
+    /// </summary>
+    public Task<Result<ReportExecution>> RunPartAsync(
+        ReportActor actor, string reportId, IReadOnlyDictionary<string, string?> parameters, CancellationToken ct)
+    {
+        var definition = catalog.Find(reportId) ?? throw new ArgumentException($"There is no report '{reportId}'.", nameof(reportId));
+        return definition.Descriptor.ContainsPatientIdentifiers
+            ? throw new ArgumentException($"Report '{reportId}' lists patients: it is opened by its own permission only.", nameof(reportId))
+            : RunAsync(actor, definition, parameters, rowCap: null, ct);
+    }
+
+    private async Task<Result<ReportExecution>> RunAsync(
+        ReportActor actor, ReportDefinition definition, IReadOnlyDictionary<string, string?>? parameters, int? rowCap, CancellationToken ct)
+    {
+        var report = definition.Descriptor;
         var now = time.GetUtcNow();
         var bound = ReportParameterBinder.Bind(report, parameters, AnalyticsClock.LocalDate(now));
         if (bound.IsFailure)

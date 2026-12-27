@@ -51,7 +51,7 @@ public static class PersonalDataCatalogue
     public static IReadOnlyList<PersonalDataCategory> Categories { get; } =
     [
         new("registration", "Registration details",
-            "Your name, date of birth, contact details, address, emergency contact, and your ABHA and Aadhaar details (Aadhaar only the last 4 digits).",
+            "Your name, date of birth, contact details, address, emergency contact, and your ABHA and Aadhaar details (an Aadhaar number you chose to give is kept encrypted, and staff see its last 4 digits).",
             "To identify you and keep all your records together.",
             "Needed to care for you; hospitals must keep patient records by law.", PersonalDataRetention.MedicalRecords,
             [

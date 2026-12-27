@@ -110,6 +110,25 @@ public sealed class StockDocumentTests
     }
 
     [Fact]
+    public void Nothing_is_issued_against_an_indent_that_waits_for_approval()
+    {
+        var indent = new Indent { Number = "NHIND26000002" };
+        var line = new IndentLine { ItemName = "Gauze", RequestedQuantity = 50 };
+        indent.Lines.Add(line);
+
+        indent.IsIssuable.ShouldBeFalse();
+        indent.RecordIssue(line.Id, 20, Now).Error!.Code.ShouldBe(Indent.NotApprovedCode);
+        (indent.Status, line.IssuedQuantity, indent.LastIssuedAt).ShouldBe((IndentStatus.Pending, 0m, (DateTimeOffset?)null));
+
+        indent.Approve(null, new Dictionary<Guid, decimal>(), Now).IsSuccess.ShouldBeTrue();
+        indent.IsIssuable.ShouldBeTrue();
+        indent.RecordIssue(line.Id, 20, Now).IsSuccess.ShouldBeTrue();
+        indent.IsIssuable.ShouldBeTrue("the rest of an approved indent is issued later");
+        indent.RecordIssue(line.Id, 30, Now).IsSuccess.ShouldBeTrue();
+        indent.IsIssuable.ShouldBeFalse();
+    }
+
+    [Fact]
     public void Partially_issued_indents_can_be_short_closed()
     {
         var indent = new Indent();
@@ -117,7 +136,8 @@ public sealed class StockDocumentTests
         indent.Lines.Add(line);
 
         indent.Close("balance not needed", Now).Error!.Code.ShouldBe("indent.not_partial");
-        indent.RecordIssue(line.Id, 20, Now);
+        indent.Approve(null, new Dictionary<Guid, decimal>(), Now).IsSuccess.ShouldBeTrue();
+        indent.RecordIssue(line.Id, 20, Now).IsSuccess.ShouldBeTrue();
         indent.Close("balance not needed", Now).IsSuccess.ShouldBeTrue();
         indent.Status.ShouldBe(IndentStatus.Closed);
     }

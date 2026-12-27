@@ -26,7 +26,7 @@ public static class AadhaarNumber
     /// <summary>16 digits.</summary>
     public static bool IsVirtualId(string? digits) => digits is { Length: 16 } && digits.All(char.IsAsciiDigit);
 
-    /// <summary>The last four digits, the only part HC360 shows or keeps.</summary>
+    /// <summary>The last four digits, all that HC360 shows of a number (Platform.Security.AadhaarCustody).</summary>
     public static string Last4(string digits)
     {
         ArgumentException.ThrowIfNullOrEmpty(digits);

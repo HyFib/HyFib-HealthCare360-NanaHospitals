@@ -77,7 +77,7 @@ public sealed class PatientRegistrationService(
     {
         var phone = Phone.Normalize(check.Phone);
         var abhaIndexes = string.IsNullOrWhiteSpace(check.AbhaNumber) ? null : protector.BlindIndexes(Masking.Normalize(check.AbhaNumber)).ToArray();
-        var aadhaarIndex = string.IsNullOrWhiteSpace(check.AadhaarNumber) ? null : protector.FixedBlindIndex(Masking.Normalize(check.AadhaarNumber));
+        var aadhaarIndex = protector.AadhaarIndexOf(check.AadhaarNumber);
         var firstName = string.IsNullOrWhiteSpace(check.FirstName) ? null : check.FirstName.Trim();
         var dob = check.DateOfBirth;
         // The same first name, whatever its case: escaped, so a name's own % or _ is not a wildcard.
@@ -284,6 +284,16 @@ public sealed class PatientRegistrationService(
             return photoProblem;
         }
 
+        // A first Aadhaar number is saved at once, and so is the rest of one of which only the last four digits were kept: neither
+        // says the patient is someone else, and every desk may add one (PatientAadhaarService). Another number, or none in its
+        // place, is an identity change and waits as one.
+        if (protector.AadhaarIndexOf(input.AadhaarNumber) is { } given
+            && (patient.AadhaarIndex is null || (patient.AadhaarIndex == given && patient.AadhaarCipher is null)))
+        {
+            patient.KeepAadhaar(protector.KeepAadhaar(AadhaarCustody.Digits(input.AadhaarNumber)!), new AadhaarConsent(time.GetUtcNow(), currentUser.UserId));
+            audit.Add(PatientAadhaarService.Recorded(patient));
+        }
+
         var today = time.Today();
         var asks = await DecideAsksAsync(patient, request, input, today, ct);
         if (asks.IsFailure)
@@ -397,7 +407,10 @@ public sealed class PatientRegistrationService(
             AbhaNumberMasked = patient.AbhaNumberMasked,
             AbhaAddress = patient.AbhaAddress,
             AadhaarLast4 = patient.AadhaarLast4,
+            AadhaarCipher = patient.AadhaarCipher,
             AadhaarIndex = patient.AadhaarIndex,
+            AadhaarConsentAt = patient.AadhaarConsentAt,
+            AadhaarConsentBy = patient.AadhaarConsentBy,
             DateOfBirth = patient.DateOfBirth,
             IsDateOfBirthEstimated = patient.IsDateOfBirthEstimated,
         };
@@ -413,7 +426,7 @@ public sealed class PatientRegistrationService(
             // Past the correction window the record keeps its identity: asked for now, or already asked for as it is.
             keepIdentity = true;
             var waiting = await records.WaitingAsync<PatientIdentityPayload>(PatientRecordApprovals.IdentityKind, patient.Id, ct);
-            if (waiting is { } w && (w.Payload.Asked != asked || w.Payload.Identifiers.AbhaNumberIndex != scratch.AbhaNumberIndex || w.Payload.Identifiers.AadhaarIndex != scratch.AadhaarIndex))
+            if (waiting is { } w && !w.Payload.AsksFor(asked, scratch.AbhaNumberIndex, aadhaarChanged, scratch.AadhaarIndex))
             {
                 return Error.Conflict(PatientRecordApprovals.WaitingCode,
                     $"A change to this patient's identity, asked for by {w.Request.RequestedBy}, is waiting for approval. Withdraw it in Approvals first, or wait for its decision.");
@@ -422,7 +435,9 @@ public sealed class PatientRegistrationService(
             identity = waiting is not null
                 ? null
                 : new PatientIdentityPayload(patient.Id, before, asked,
-                    new PatientIdentifiers(scratch.AbhaNumberCipher, scratch.AbhaNumberIndex, scratch.AadhaarIndex),
+                    new PatientIdentifiers(scratch.AbhaNumberCipher, scratch.AbhaNumberIndex, scratch.AadhaarIndex,
+                        aadhaarChanged ? scratch.AadhaarCipher : null, aadhaarChanged ? scratch.AadhaarConsentAt : null,
+                        aadhaarChanged ? scratch.AadhaarConsentBy : null),
                     abhaNumberChanged, aadhaarChanged);
         }
 
@@ -769,7 +784,7 @@ public sealed class PatientRegistrationService(
         input.FirstName,
         dateOfBirth,
         string.IsNullOrWhiteSpace(input.AbhaNumber) ? null : protector.BlindIndex(Masking.Normalize(input.AbhaNumber)),
-        string.IsNullOrWhiteSpace(input.AadhaarNumber) ? null : protector.FixedBlindIndex(Masking.Normalize(input.AadhaarNumber)));
+        protector.AadhaarIndexOf(input.AadhaarNumber));
 
     /// <summary>The registration's locks of the ABHA and Aadhaar numbers alone (<see cref="RegistrationLocks"/>), for an edit that may link them.</summary>
     private IReadOnlyList<string> IdentifierLocks(PatientInput input) => FrontDeskLocks.Registration(
@@ -777,7 +792,7 @@ public sealed class PatientRegistrationService(
         null,
         null,
         string.IsNullOrWhiteSpace(input.AbhaNumber) ? null : protector.BlindIndex(Masking.Normalize(input.AbhaNumber)),
-        string.IsNullOrWhiteSpace(input.AadhaarNumber) ? null : protector.FixedBlindIndex(Masking.Normalize(input.AadhaarNumber)));
+        protector.AadhaarIndexOf(input.AadhaarNumber));
 
     /// <summary>
     /// The desk registered <paramref name="patient"/> over strong matches it confirmed are somebody else: a warning in the
@@ -811,9 +826,8 @@ public sealed class PatientRegistrationService(
             }
         }
 
-        if (!string.IsNullOrWhiteSpace(input.AadhaarNumber))
+        if (protector.AadhaarIndexOf(input.AadhaarNumber) is { } index)
         {
-            var index = protector.FixedBlindIndex(Masking.Normalize(input.AadhaarNumber));
             var holder = await db.Set<Patient>().Where(p => p.AadhaarIndex == index && p.Id != excludeId).Select(p => p.Uhid).FirstOrDefaultAsync(ct);
             if (holder is not null)
             {
@@ -916,14 +930,12 @@ public sealed class PatientRegistrationService(
         {
             if (string.IsNullOrWhiteSpace(input.AadhaarNumber))
             {
-                patient.AadhaarLast4 = patient.AadhaarIndex = null;
+                patient.RemoveAadhaar();
             }
-            else
+            else if (protector.AadhaarIndexOf(input.AadhaarNumber) is { } index && (patient.AadhaarIndex != index || patient.AadhaarCipher is null))
             {
-                var aadhaar = Masking.Normalize(input.AadhaarNumber);
-                patient.AadhaarLast4 = aadhaar[^4..];
-                // Only the last four digits are kept, so the index cannot be computed again: it stays on the original key.
-                patient.AadhaarIndex = protector.FixedBlindIndex(aadhaar);
+                // The number already on the record in full, entered again, is no change; one kept as its last digits is completed.
+                patient.KeepAadhaar(protector.KeepAadhaar(AadhaarCustody.Digits(input.AadhaarNumber)!), new AadhaarConsent(time.GetUtcNow(), currentUser.UserId));
             }
         }
     }

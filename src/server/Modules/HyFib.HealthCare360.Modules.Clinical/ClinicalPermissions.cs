@@ -47,7 +47,14 @@ public static class ClinicalPermissions
     /// </summary>
     public const string CatalogueImport = "mrd.catalogue.import";
 
+    /// <summary>Book and run health check-ups, single and corporate. It reads the packages; changing one is <see cref="HealthCheckPackagesManage"/>.</summary>
     public const string HealthCheckManage = "healthcheck.manage";
+
+    /// <summary>
+    /// Create and edit the health check-up packages. Separate from booking because the desk that books check-ups does not
+    /// decide what a package holds or costs.
+    /// </summary>
+    public const string HealthCheckPackagesManage = "healthcheck.packages.manage";
 
     /// <summary>Record a birth in the hospital (Form 1, or Form 3 for a still birth).</summary>
     public const string BirthsRecord = "mrd.births.record";
@@ -146,7 +153,9 @@ public static class ClinicalPermissions
         new(AmsRead, Stewardship, "The antimicrobial stewardship queue and report",
             [SystemRoles.Doctor, SystemRoles.Nurse, SystemRoles.Pharmacist, SystemRoles.Pathologist, SystemRoles.QualityManager]),
         new(MlcRegister, Records, "The medico-legal case register", [SystemRoles.MrdOfficer, SystemRoles.HospitalAdmin]),
-        new(HealthCheckManage, Checkups, "Maintain health packages, book and run health checkups (including corporate batches)",
+        new(HealthCheckManage, Checkups, "Book and run health checkups (including corporate batches)",
             [SystemRoles.HospitalAdmin, SystemRoles.FrontOffice]),
+        new(HealthCheckPackagesManage, Checkups, "Create and edit health packages: their tests, who they are for and their price",
+            [SystemRoles.HospitalAdmin]),
     ];
 }

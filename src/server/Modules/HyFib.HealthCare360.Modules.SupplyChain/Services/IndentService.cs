@@ -7,8 +7,9 @@ namespace HyFib.HealthCare360.Modules.SupplyChain.Services;
 
 /// <summary>
 /// Indents and issues (INV-05). Approval reserves stock (FEFO, what is available) so it cannot be taken by other
-/// issues; issuing consumes those reservations first. An indent from a sub-store moves stock as a transfer, an
-/// indent from a department books it as consumed. Cancelling, rejecting or closing releases the reservations.
+/// issues; nothing is issued before it, and issuing consumes those reservations first. An indent from a sub-store moves
+/// stock as a transfer, an indent from a department books it as consumed. Cancelling, rejecting or closing releases the
+/// reservations.
 /// </summary>
 public sealed class IndentService(
     HospitalDbContext db, INumberSeries numbers, StockService stock, ICurrentUser currentUser, TimeProvider time, PharmacyStoreRegistration pharmacy)
@@ -127,6 +128,11 @@ public sealed class IndentService(
         if (!indent.IsOpen)
         {
             return Error.Rule("indent.closed", $"Indent {indent.Number} is {indent.Status}.");
+        }
+
+        if (!indent.IsIssuable)
+        {
+            return indent.NotApproved();
         }
 
         if (indent.IsRequester(currentUser.UserId))

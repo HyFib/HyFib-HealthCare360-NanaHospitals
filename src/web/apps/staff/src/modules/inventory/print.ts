@@ -62,7 +62,7 @@ export function buildIndentIssueHtml(
   return page(body, `Issue ${issue.number}`, 'A5', letterhead);
 }
 
-/** Stock transfer note (goods in transit between stores). */
+/** Stock transfer note (goods in transit between stores): what moved and how much, with no amounts. */
 export function buildTransferNoteHtml(transfer: TransferDetail, letterhead: Letterhead): string {
   const rows = transfer.lines
     .map(
@@ -70,7 +70,7 @@ export function buildTransferNoteHtml(transfer: TransferDetail, letterhead: Lett
         l,
         i,
       ) => `<tr><td>${i + 1}</td><td>${escapeHtml(l.itemName)}</td><td>${escapeHtml(l.batchNumber)}</td><td>${escapeHtml(formatExpiry(l.expiryDate))}</td>
-        <td class="right">${escapeHtml(formatQty(l.quantity))}</td><td class="right">${escapeHtml(formatInr(l.mrp))}</td></tr>`,
+        <td class="right">${escapeHtml(formatQty(l.quantity))}</td></tr>`,
     )
     .join('');
   const body = `
@@ -80,9 +80,8 @@ export function buildTransferNoteHtml(transfer: TransferDetail, letterhead: Lett
       <tr><td>From</td><td>${escapeHtml(transfer.fromStoreName)}</td><td>To</td><td>${escapeHtml(transfer.toStoreName)}</td></tr>
     </table>
     <div class="rule"></div>
-    <table class="lines"><tr><th>#</th><th>Item</th><th>Batch</th><th>Expiry</th><th class="right">Qty</th><th class="right">MRP</th></tr>${rows}</table>
+    <table class="lines"><tr><th>#</th><th>Item</th><th>Batch</th><th>Expiry</th><th class="right">Qty</th></tr>${rows}</table>
     <div class="rule"></div>
-    <table><tr><td>Value at cost</td><td class="right"><b>${escapeHtml(formatInr(transfer.totalValue))}</b></td></tr></table>
     ${transfer.remarks ? `<p>${escapeHtml(transfer.remarks)}</p>` : ''}
     <div class="sign"><div>Sent by: ____________________</div><div>Received by: ____________________</div></div>`;
   return page(body, `Transfer ${transfer.number}`, 'A5', letterhead);

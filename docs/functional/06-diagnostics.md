@@ -163,7 +163,7 @@ Screens are grouped by department, with one numbering for the whole part. A pers
 
 **What you can do.**
 - Fill in the order:
-  - **Patient** (required). The hint reads "Find the patient by UHID, mobile or name. Register new patients first." (→ see 01-op-front-desk.md, patient registration).
+  - **Patient** (required). The hint reads "Find the patient by UHID, mobile or name. Register new patients first." (→ see 01-op-front-desk.md, patient registration). Under the patient chosen: the last 4 digits of their Aadhaar number, or **Add Aadhaar** when none is on record. It is optional.
   - **Tests** (required): type and press Enter, or click a chip. One to 50 tests.
   - **Patient came**: walk-in, or with an outside prescription.
   - **Priority**: Routine, Urgent or STAT.

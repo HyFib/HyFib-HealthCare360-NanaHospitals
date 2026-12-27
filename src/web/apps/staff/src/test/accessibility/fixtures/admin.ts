@@ -180,6 +180,7 @@ export const ENCRYPTION_KEYS: EncryptionKeysStatus = {
         values: 0,
         documents: 140,
         expiring: 12,
+        waiting: 1,
         retireFrom: new Date(now + 4 * 3600_000).toISOString(),
         canRetire: false,
       },

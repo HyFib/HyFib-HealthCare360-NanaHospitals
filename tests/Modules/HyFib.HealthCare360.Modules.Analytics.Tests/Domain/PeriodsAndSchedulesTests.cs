@@ -41,6 +41,22 @@ public sealed class PeriodsAndSchedulesTests
         ReportPeriods.Previous(D("2026-09-15"), D("2026-09-15")).ShouldBe((D("2026-09-14"), D("2026-09-14")));
     }
 
+    [Theory]
+    [InlineData("2026-08-20", "2026-08-01", "2026-08-31", "2026-07-01", "2026-07-31")] // finished: against the whole month before
+    [InlineData("2026-09-01", "2026-09-01", "2026-09-15", "2026-08-01", "2026-08-15")] // running: against the same days
+    [InlineData("2026-01-31", "2026-01-01", "2026-01-31", "2025-12-01", "2025-12-31")]
+    public void A_month_is_compared_with_the_one_before(string month, string from, string to, string previousFrom, string previousTo) =>
+        ReportPeriods.Month(D(month), Today).ShouldBe((D(from), D(to), D(previousFrom), D(previousTo)));
+
+    [Fact]
+    public void A_running_month_is_compared_within_a_shorter_month_before()
+    {
+        ReportPeriods.Month(D("2026-03-05"), D("2026-03-30")).ShouldBe((D("2026-03-01"), D("2026-03-30"), D("2026-02-01"), D("2026-02-28")));
+
+        // On its last day a month is over, as the report shows the whole of it.
+        ReportPeriods.Month(D("2026-02-05"), D("2026-02-28")).ShouldBe((D("2026-02-01"), D("2026-02-28"), D("2026-01-01"), D("2026-01-31")));
+    }
+
     [Fact]
     public void Periods_are_described_in_words()
     {

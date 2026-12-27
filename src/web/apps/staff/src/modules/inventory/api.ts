@@ -511,6 +511,7 @@ export interface IssueIndentRequest {
 
 // ---------------------------------------------------------------------------------------------- transfers
 
+/** What moved between two stores and how much. The server sends no amounts with a transfer. */
 export interface TransferListItem {
   id: string;
   number: string;
@@ -521,7 +522,6 @@ export interface TransferListItem {
   status: TransferStatus;
   dispatchedAt: string;
   receivedAt: string | null;
-  totalValue: number;
   lineCount: number;
 }
 
@@ -538,7 +538,6 @@ export interface TransferDetail {
   cancelledAt: string | null;
   cancelReason: string | null;
   remarks: string | null;
-  totalValue: number;
   lines: {
     id: string;
     itemId: string;
@@ -546,8 +545,6 @@ export interface TransferDetail {
     batchNumber: string;
     expiryDate: string | null;
     quantity: number;
-    mrp: number;
-    purchaseRate: number;
     sourceBatchId: string;
     destinationBatchId: string | null;
     /** What the receiving store counted in, when it was short of what was sent. */

@@ -174,7 +174,7 @@ record and must not leave that network. Forwarding a port to it would put every 
 the figures in a cloud would be a second system to secure and keep in step.
 **Decision:** The server serves the dashboard as a small web app of its own, at an address of its own
 (`Listener.Executive`, port 7363), listening on the server machine alone and off by default. That address answers the
-app, its two read-only endpoints and the five sign-in endpoints it needs, and nothing else. A tunnel's agent on the same
+app, its read-only endpoints and the five sign-in endpoints it needs, and nothing else. A tunnel's agent on the same
 machine publishes it by calling out to its provider, so nothing is opened on the router or in the firewall. Cloudflare
 Tunnel with Cloudflare Access in front is the recommended way: a visitor needs only a browser, and HC360 checks Access's
 signed token on every request itself, so a mistake in Cloudflare's settings opens nothing. Tailscale is the other way,
@@ -183,8 +183,23 @@ for a hospital that wants no third party able to read what passes. Signing in th
 time. Its sessions are a client type of their own: their cookie and tokens work at that address alone, and they end after
 15 minutes unused.
 **Consequences:** Patient records and the staff app stay on the hospital network whatever happens to this address: whoever
-gets past everything in front of it reaches one account's view of the headline figures. Through Cloudflare, the provider
+gets past everything in front of it reaches one account's view of the dashboard. Through Cloudflare, the provider
 can read what passes, which the hospital must accept first. Its settings there are the hospital's to make; HC360 checks
 only their result. The tunnel's agent is one more program on the server to keep up to date. The app repeats some of the
 staff app's dashboard; the words and numbers both show are made in one place (`@hc360/core`), so they cannot differ.
 Anything else wanted from outside is a new decision, not one more path at this address.
+
+## ADR-018 — The executive dashboard shows reports that name no patient, and what each person was given
+**Status:** Accepted (SRS BI-01, MIS-01..05, away from the hospital)
+**Context:** The hospital's leaders want the MIS reports, with their filters, on the dashboard of ADR-017 as well as the
+headline figures. Some of them are to have a monthly report of out-patients, in-patients and discharges and nothing else.
+A leader may hold wider roles at the hospital than what they are to see on a phone outside it.
+**Decision:** Two permissions, given by name on top of the sign-in's, say what is shown there: `analytics.executive.reports`
+(the figures and the reports) and `analytics.executive.monthly` (the monthly report). Neither a Super Admin's right to
+everything nor any other role widens them. The first still asks for each report's own permission. The reports are the
+catalogue's own, run by the same code, and leave the hospital without patients: those that list patients are answered as if
+they did not exist, and the columns staff type words into are taken out by a mark on the column. Nothing is exported there.
+**Consequences:** A new report is on the dashboard as soon as it is in the catalogue, unless it lists patients; whoever adds
+one marks its typed columns (`C.Note`), which a unit test looks for. The dashboard and the staff app show reports with the
+same components (`@hc360/ui`). Whoever gets past everything in front of the address reaches one account's reports, which
+through Cloudflare the provider can read as well, so the monthly report alone is the better choice where it is enough.

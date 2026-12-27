@@ -36,7 +36,7 @@ public sealed class CheckupResultsReachEmrTests(HospitalServer server)
 
         // The desk books a check-up of a fasting sugar and a CRP, each drawn in a tube of its own, and checks the patient in.
         var booking = await frontOffice.PostAsync<BookingDto>(Bookings,
-            new BookCheckupRequest(patient.Id, await PackageAsync(frontOffice, doctor), Today(), null, null));
+            new BookCheckupRequest(patient.Id, await PackageAsync(doctor), Today(), null, null));
         var orderId = booking.OrderId.ShouldNotBeNull();
         (await frontOffice.PostAsync<BookingDto>($"{Bookings}/{booking.Id}/check-in", new CheckInCheckupRequest(null))).Status
             .ShouldBe(BookingStatus.CheckedIn);
@@ -92,7 +92,7 @@ public sealed class CheckupResultsReachEmrTests(HospitalServer server)
     private static OrderItemDto Line(OrderDto order, string code) => order.Items.Single(i => i.ServiceCode == code);
 
     /// <summary>A check-up of a fasting sugar and a CRP: both are ordered with each booking.</summary>
-    private async Task<Guid> PackageAsync(ApiClient frontOffice, ApiClient doctor)
+    private async Task<Guid> PackageAsync(ApiClient doctor)
     {
         var tests = new List<PackageItemRequest>();
         foreach (var code in new[] { Sugar, Crp })
@@ -101,7 +101,7 @@ public sealed class CheckupResultsReachEmrTests(HospitalServer server)
             tests.Add(new PackageItemRequest(PackageItemKind.Investigation, service.Id, null, PackageGender.Any, null));
         }
 
-        var package = await server.SaveCheckupPackageAsync(frontOffice, new SavePackageRequest(
+        var package = await server.SaveCheckupPackageAsync(new SavePackageRequest(
             "HC-RS" + Letters(8), "Sugar and CRP screen", null, PackageGender.Any, MinAgeYears: null, MaxAgeYears: null, Price: 900m, IsActive: true,
             tests, Version: null));
         return package.Id;

@@ -3,6 +3,8 @@ export const SUPPLY_PERMISSIONS = {
   itemsManage: 'inventory.items.manage',
   stockRead: 'inventory.stock.read',
   indentsRaise: 'inventory.indents.raise',
+  /** Decide an indent: approve or reject it. Nothing is issued before. */
+  indentsApprove: 'inventory.indents.approve',
   indentsIssue: 'inventory.indents.issue',
   transfers: 'inventory.transfers',
   adjustmentsApprove: 'inventory.adjustments.approve',
@@ -32,6 +34,7 @@ export const CATALOG_READERS = [
   S.itemsManage,
   S.stockRead,
   S.indentsRaise,
+  S.indentsApprove,
   S.indentsIssue,
   S.transfers,
   S.counts,
@@ -53,7 +56,7 @@ export const BATCH_READERS = [
   S.adjustmentsApprove,
 ] as const;
 
-export const INDENT_READERS = [S.indentsRaise, S.indentsIssue, S.stockRead] as const;
+export const INDENT_READERS = [S.indentsRaise, S.indentsApprove, S.indentsIssue, S.stockRead] as const;
 export const TRANSFER_READERS = [S.transfers, S.stockRead] as const;
 export const ADJUSTMENT_READERS = [S.counts, S.adjustmentsApprove, S.stockRead] as const;
 export const REPORT_READERS = [S.stockRead, S.purchaseManage] as const;

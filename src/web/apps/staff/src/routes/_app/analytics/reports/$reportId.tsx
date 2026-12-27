@@ -21,7 +21,17 @@ import {
   ShieldCheckmarkRegular,
 } from '@fluentui/react-icons';
 import { isApiError } from '@hc360/core';
-import { EmptyState, ErrorState, LoadingState, Page, PageHeader, Section } from '@hc360/ui';
+import {
+  EmptyState,
+  ErrorState,
+  LoadingState,
+  Page,
+  PageHeader,
+  ReportMeta,
+  ReportTable,
+  Section,
+  SummaryFigures,
+} from '@hc360/ui';
 import { useQuery } from '@tanstack/react-query';
 import { createFileRoute, useNavigate } from '@tanstack/react-router';
 import { useState } from 'react';
@@ -42,8 +52,7 @@ import {
   type ReportSearch,
 } from '@/modules/analytics/params';
 import { ReportParameterForm } from '@/modules/analytics/ReportInputs';
-import { ReportTable } from '@/modules/analytics/ReportTable';
-import { ReportChart, ReportMeta, SummaryFigures, ViewSwitcher } from '@/modules/analytics/ReportView';
+import { ReportChart, ViewSwitcher } from '@/modules/analytics/ReportView';
 
 export const Route = createFileRoute('/_app/analytics/reports/$reportId')({
   validateSearch: (search: Record<string, unknown>): ReportSearch => parseReportSearch(search),

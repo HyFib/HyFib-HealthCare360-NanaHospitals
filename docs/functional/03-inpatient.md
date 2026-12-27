@@ -264,6 +264,7 @@ This part follows an in-patient stay from the admission desk to the cleaned, emp
   - **Policy / TPA card number**: for Insurance, Corporate or Government. "Stored encrypted".
   - **Deposit note**: "Collected at the IP billing counter".
   - **Attendant name**, **Relation to patient**, **Attendant mobile**.
+  - **Attendant Aadhaar number** (optional). "Kept encrypted; staff see the last 4 digits." It needs the attendant's name, and the tick **The person agreed**.
   - **Other notes**.
   - **Send the admission SMS (ward, bed and doctor) to the patient**: on by default.
 - **Summary panel**:
@@ -414,7 +415,7 @@ This part follows an in-patient stay from the admission desk to the cleaned, emp
     - **New policy / TPA card number** ("On file: *masked*. Leave blank to keep it.");
     - **Remove the policy number on file**;
     - the MLC switch and MLC number;
-    - the attendant fields;
+    - the attendant fields. Changing the attendant's name takes the old attendant's Aadhaar number off; **Remove the attendant's Aadhaar number** takes it off too;
     - Notes.
 - **Cancel admission** (Admitted, `inpatient.admissions.admit`):
   - Asks for a reason of at least 5 characters. "Only for an admission made in error or a patient who never arrived. This cannot be undone."

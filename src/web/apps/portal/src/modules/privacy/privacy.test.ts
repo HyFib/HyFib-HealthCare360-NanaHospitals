@@ -696,13 +696,13 @@ describe('the data summary', () => {
       'Mobile number',
       'Address',
       'ABHA number',
-      'Aadhaar (last 4 digits only)',
+      'Aadhaar (last 4 digits shown)',
       'Photo for identification',
       'Registered on',
       'Registered at',
     ]);
     expect(rows.find((row) => row.label === 'ABHA number')?.value).toBe('XX-XXXX-XXXX-1234');
-    expect(rows.find((row) => row.label === 'Aadhaar (last 4 digits only)')?.value).toBe('XXXX-XXXX-1234');
+    expect(rows.find((row) => row.label === 'Aadhaar (last 4 digits shown)')?.value).toBe('XXXX-XXXX-1234');
     expect(rows.find((row) => row.label === 'Mobile number')?.value).toBe('+91 98765 43210');
   });
 

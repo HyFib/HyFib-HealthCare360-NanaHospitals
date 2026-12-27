@@ -46,6 +46,8 @@ const manifest: ModuleManifest = {
         'pharmacy',
         'stock',
         'indent',
+        'consumables',
+        'department',
       ],
     },
     {

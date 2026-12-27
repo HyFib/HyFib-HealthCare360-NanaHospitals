@@ -128,10 +128,45 @@ public sealed class ReportQueryTranslationTests
         beds.ShouldContain("facility_id");
     }
 
-    private static async Task<List<string>> SqlOfAsync(string reportId)
+    [Fact]
+    public async Task The_consumables_report_leaves_out_medicines_and_goods_sent_to_a_pharmacy_and_keeps_a_removed_items_issues()
+    {
+        var sql = (await SqlOfAsync("department-consumables"))[0];
+
+        sql.ShouldContain("indent_issue_lines");
+        sql.ShouldContain("LEFT JOIN");
+        sql.ShouldContain("'Drug'");
+        sql.ShouldContain("'Pharmacy'");
+        sql.ShouldContain("'Central'");
+
+        // The facility's own slips, the removed ones left out; an item or a store removed since still names its issues.
+        sql.ShouldContain("facility_id");
+        System.Text.RegularExpressions.Regex.Count(sql, @"NOT \(?\w+\.is_deleted").ShouldBe(1, sql);
+    }
+
+    [Fact]
+    public async Task The_near_expiry_report_leaves_out_what_has_expired_and_other_stores_only_when_asked()
+    {
+        const string NotExpired = "expiry_date >= ";
+        const string Pharmacies = "FROM supplychain.stores";
+        var usual = (await SqlOfAsync("near-expiry-stock"))[0];
+        usual.ShouldNotContain(NotExpired);
+        usual.ShouldNotContain(Pharmacies);
+
+        var overview = (await SqlOfAsync("near-expiry-stock", new() { ["show"] = "notYetExpired", ["storeType"] = "pharmacy" }))[0];
+        overview.ShouldContain(NotExpired);
+        overview.ShouldContain(Pharmacies);
+
+        // A store named wins over the kind of store.
+        var one = (await SqlOfAsync("near-expiry-stock", new() { ["storeId"] = FilterId.ToString(), ["storeType"] = "pharmacy" }))[0];
+        one.ShouldContain("store_id = ");
+        one.ShouldNotContain(Pharmacies);
+    }
+
+    private static async Task<List<string>> SqlOfAsync(string reportId, Dictionary<string, string?>? inputs = null)
     {
         var definition = new ReportCatalog().Find(reportId)!;
-        var arguments = ReportParameterBinder.Bind(definition.Descriptor, null, ReportTestHarness.Today).Value;
+        var arguments = ReportParameterBinder.Bind(definition.Descriptor, inputs, ReportTestHarness.Today).Value;
         using var db = ReportTestHarness.CreateContext(ReportTestHarness.FacilityId);
         var executor = new SqlCapturingExecutor();
         await definition.RunAsync(new ReportContext(db, arguments, ReportTestHarness.Now, executor, 100), TestContext.Current.CancellationToken);

@@ -168,6 +168,7 @@ public static class PlatformServiceCollectionExtensions
         services.AddSingleton<IFieldProtector>(sp => sp.GetRequiredService<FieldProtector>());
         services.AddSingleton<IFieldKeyEscrow>(sp => sp.GetRequiredService<FieldProtector>());
         services.AddSingleton<IFieldKeyRing>(sp => sp.GetRequiredService<FieldProtector>());
+        services.AddScoped<AadhaarOpening>();
         services.AddScoped<IDocumentStoreLock, PostgresDocumentStoreLock>();
         services.AddSingleton<FieldKeyMoveSignal>();
         services.AddScoped<FieldKeyMover>();

@@ -748,7 +748,7 @@ internal sealed class ClaimsDeductionsReport : ReportDefinition
         [
             C.Text("insurer", "Insurer / TPA"),
             C.Text("kind", "Type"),
-            C.Text("reason", "Reason"),
+            C.Note("reason", "Reason"),
             C.Int("claims", "Claims"),
             C.Money("amount", "Amount"),
             C.Pct("share", "Share %"),

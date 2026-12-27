@@ -1,6 +1,7 @@
 using HyFib.HealthCare360.Modules.Engagement.Domain;
 using HyFib.HealthCare360.Modules.Engagement.Services;
 using HyFib.HealthCare360.Modules.Patients;
+using HyFib.HealthCare360.Modules.Pharmacy;
 using HyFib.HealthCare360.Platform.Identity;
 
 namespace HyFib.HealthCare360.Modules.Engagement.Features.Leads;
@@ -17,6 +18,10 @@ internal static class LeadEndpoints
         group.MapPost("/", async (SaveLeadRequest r, LeadService leads, CancellationToken ct) =>
                 (await leads.CreateAsync(r, ct)).ToCreated(l => $"/api/v1/crm/leads/{l.Id}"))
             .WithValidation<SaveLeadRequest>();
+
+        // Whoever may see the camp's people decides that they go to the CRM, and must work leads too.
+        group.MapPost("/from-camp/{campId:guid}", async (Guid campId, CampLeadService leads, CancellationToken ct) => (await leads.AddAsync(campId, ct)).ToOk())
+            .RequirePermission(PharmacyPermissions.CampRecordsManage).RequireFeature(FeatureKeys.Pharmacy);
         group.MapPut("/{id:guid}", async (Guid id, SaveLeadRequest r, LeadService leads, CancellationToken ct) => (await leads.UpdateAsync(id, r, ct)).ToNoContent())
             .WithValidation<SaveLeadRequest>().RequireVersion();
         group.MapPost("/{id:guid}/activities", async (Guid id, AddLeadActivityRequest r, LeadService leads, CancellationToken ct) =>

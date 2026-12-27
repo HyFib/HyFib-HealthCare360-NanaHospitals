@@ -25,10 +25,23 @@ function remove(key: string | null): void {
   }
 }
 
+/** What a draft never holds: an Aadhaar number typed on a form, and its tick. It is asked for again instead. */
+const NOT_IN_DRAFTS: Readonly<Record<string, unknown>> = {
+  aadhaarNumber: '',
+  aadhaarConsent: false,
+  attendantAadhaarNumber: '',
+  attendantAadhaarConsent: false,
+};
+
+/** A form's values, or a draft around them, as a draft on this computer holds them: without an Aadhaar number. */
+export function draftJson(value: unknown): string {
+  return JSON.stringify(value, (key, held: unknown) => (key in NOT_IN_DRAFTS ? NOT_IN_DRAFTS[key] : held));
+}
+
 /**
  * Saves a form locally every few seconds while it changes, so a WiFi drop, a crash or an accidental close never
  * loses a half-typed registration or note (SRS DED-10). Drafts are per user, kept on the computer encrypted under the
- * user's key (`draftStorage`), and wiped at sign-out.
+ * user's key (`draftStorage`), and wiped at sign-out. An Aadhaar number is never in one (`draftJson`).
  */
 export function useFormDraft<T extends FieldValues>(
   form: UseFormReturn<T> | null,
@@ -70,13 +83,13 @@ export function useFormDraft<T extends FieldValues>(
         const values = form.getValues();
         // Back at the saved state (for example after a save reset the form to what the server holds): nothing to keep,
         // so saved content never comes back later as a "draft".
-        if (JSON.stringify(values) === JSON.stringify(form.formState.defaultValues ?? {})) {
+        if (draftJson(values) === draftJson(form.formState.defaultValues ?? {})) {
           if (!offered.current) {
             draftStorage.removeItem(storageKey);
           }
           return;
         }
-        draftStorage.setItem(storageKey, JSON.stringify({ value: values, savedAt: Date.now() }));
+        draftStorage.setItem(storageKey, draftJson({ value: values, savedAt: Date.now() }));
       } catch {
         // Quota exceeded or private mode: drafts are best effort.
       }
@@ -89,7 +102,8 @@ export function useFormDraft<T extends FieldValues>(
 
   const restore = useCallback(() => {
     if (saved && form) {
-      form.reset(saved.value, { keepDefaultValues: true });
+      // Over the form's own values: a draft kept before an update of HC360 lacks the fields the update added.
+      form.reset({ ...(form.formState.defaultValues as T | undefined), ...saved.value }, { keepDefaultValues: true });
     }
     setSaved(null);
   }, [saved, form]);
@@ -110,10 +124,10 @@ export function useFormDraft<T extends FieldValues>(
       return;
     }
     const values = form.getValues();
-    if (JSON.stringify(values) === JSON.stringify(form.formState.defaultValues ?? {})) {
+    if (draftJson(values) === draftJson(form.formState.defaultValues ?? {})) {
       return;
     }
-    const raw = JSON.stringify({ value: values, savedAt: Date.now() });
+    const raw = draftJson({ value: values, savedAt: Date.now() });
     draftStorage.setItem(storageKey, raw);
     offered.current = true;
     setSaved(JSON.parse(raw) as SavedDraft<T>);

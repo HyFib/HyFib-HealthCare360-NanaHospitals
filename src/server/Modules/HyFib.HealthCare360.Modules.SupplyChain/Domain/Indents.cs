@@ -54,6 +54,9 @@ public sealed class Indent : AuditableEntity, IFacilityScoped
 
     public bool IsOpen => Status is IndentStatus.Pending or IndentStatus.Approved or IndentStatus.PartiallyIssued;
 
+    /// <summary>Whether goods may be issued against it: once approved, never while it waits for the decision.</summary>
+    public bool IsIssuable => Status is IndentStatus.Approved or IndentStatus.PartiallyIssued;
+
     /// <summary>Approves the requested (or reduced) quantities.</summary>
     public Result Approve(Guid? userId, IReadOnlyDictionary<Guid, decimal> approvedQuantities, DateTimeOffset now)
     {
@@ -99,9 +102,13 @@ public sealed class Indent : AuditableEntity, IFacilityScoped
 
     public const string ApproveOwnCode = "indent.approve_own";
     public const string IssueOwnCode = "indent.issue_own";
+    public const string NotApprovedCode = "indent.not_approved";
 
     /// <summary>Whether <paramref name="userId"/> raised the indent: it neither approves nor issues it.</summary>
     public bool IsRequester(Guid? userId) => userId is { } user && RequestedByUserId == user;
+
+    /// <summary>Why nothing is issued yet: the indent still waits for someone to approve it.</summary>
+    public Error NotApproved() => Error.Rule(NotApprovedCode, $"Indent {Number} is not approved yet: items are issued once someone approves it.");
 
     public Result Reject(Guid? userId, string reason, DateTimeOffset now)
     {
@@ -135,6 +142,11 @@ public sealed class Indent : AuditableEntity, IFacilityScoped
         if (!IsOpen)
         {
             return Error.Rule("indent.closed", $"Indent {Number} is {Status}.");
+        }
+
+        if (!IsIssuable)
+        {
+            return NotApproved();
         }
 
         var line = Lines.FirstOrDefault(l => l.Id == lineId);

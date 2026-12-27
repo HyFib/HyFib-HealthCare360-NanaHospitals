@@ -391,6 +391,7 @@ else {
 }
 Write-Host ''
 Write-Host '    Who may sign in: an account with the permission analytics.executive.remote in one of its roles, given by name,'
-Write-Host '    and an authenticator app set up at the hospital.'
+Write-Host '    and an authenticator app set up at the hospital. What they see: the figures and reports with'
+Write-Host '    analytics.executive.reports, the monthly report alone with analytics.executive.monthly.'
 Write-Host ''
 Write-Host 'Done. System health says when the dashboard''s address needs attention (executive.*).' -ForegroundColor Green

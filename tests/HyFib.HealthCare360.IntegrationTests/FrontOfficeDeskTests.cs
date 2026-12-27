@@ -75,15 +75,15 @@ public sealed class FrontOfficeDeskTests(HospitalServer server)
 
         var issuing = DateTimeOffset.UtcNow.AddSeconds(-1);
         var issued = await frontOffice.PostAsync<IssuedPass>(Passes, new IssueVisitorPassRequest(
-            patient.Id, $" {son} ", "9" + Digits(9), "Son", "Aadhaar", "2345 6789 0123", "Attendant for the stay", "Ward 3, bed 12",
-            IsAttendant: true, ValidHours: 12));
+            patient.Id, $" {son} ", "9" + Digits(9), "Son", "Aadhaar", "2345 6789 0124", "Attendant for the stay", "Ward 3, bed 12",
+            IsAttendant: true, ValidHours: 12, AadhaarConsent: true));
 
         issued.ValidUntil.ShouldBeInRange(issuing.AddHours(12), DateTimeOffset.UtcNow.AddHours(12).AddSeconds(1));
         var pass = (await PassesAsync(frontOffice, son)).ShouldHaveSingleItem();
         (pass.Id, pass.PassNumber, pass.Status).ShouldBe((issued.Id, issued.PassNumber, VisitorPassStatus.Active));
         pass.ValidUntil.ShouldBe(issued.ValidUntil, TimeSpan.FromMilliseconds(1), "PostgreSQL keeps microseconds.");
         (pass.PatientId, pass.PatientUhid, pass.VisitorName, pass.IsAttendant).ShouldBe((patient.Id, patient.Uhid, son, true));
-        pass.IdProofLast4.ShouldBe("0123", "Only the last four characters of the visitor's ID are kept.");
+        pass.IdProofLast4.ShouldBe("0124", "Only the last four characters of the visitor's ID are shown.");
 
         // One attendant at a time; other visitors may still come.
         using (var second = await frontOffice.SendRawAsync(HttpMethod.Post, Passes, VisitorOf(patient.Id, "Suresh " + Letters(8), attendant: true)))

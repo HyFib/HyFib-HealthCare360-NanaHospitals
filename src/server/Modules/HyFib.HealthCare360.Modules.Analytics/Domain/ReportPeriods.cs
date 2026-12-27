@@ -106,6 +106,24 @@ public static class ReportPeriods
         return (previousTo.AddDays(-(length - 1)), previousTo);
     }
 
+    /// <summary>
+    /// A calendar month and the one before it, to compare it with (the monthly report). A month still running ends
+    /// <paramref name="today"/> and is compared with the same days of the month before; a finished one with the whole of it.
+    /// </summary>
+    public static (DateOnly From, DateOnly To, DateOnly PreviousFrom, DateOnly PreviousTo) Month(DateOnly month, DateOnly today)
+    {
+        var from = new DateOnly(month.Year, month.Month, 1);
+        var last = from.AddMonths(1).AddDays(-1);
+        var previousFrom = from.AddMonths(-1);
+        if (last <= today)
+        {
+            return (from, last, previousFrom, from.AddDays(-1));
+        }
+
+        var sameDay = previousFrom.AddDays(today.Day - 1);
+        return (from, today, previousFrom, sameDay < from ? sameDay : from.AddDays(-1));
+    }
+
     /// <summary>"12 Sep 2026" or "01 Sep 2026 – 26 Sep 2026".</summary>
     public static string Describe(DateOnly from, DateOnly to) =>
         from == to ? AnalyticsClock.FormatDate(from) : $"{AnalyticsClock.FormatDate(from)} – {AnalyticsClock.FormatDate(to)}";

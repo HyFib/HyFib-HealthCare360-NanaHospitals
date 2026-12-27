@@ -44,6 +44,7 @@ import {
 import { dec, mul, sum, toNumber } from '@/modules/inventory/decimal';
 import { expiryLabel, formatExpiry, formatPercent, formatQty } from '@/modules/inventory/format';
 import { abcVedLabel, itemTypeLabel, type AbcClass, type FsnClass } from '@/modules/inventory/labels';
+import { NearExpiryExport } from '@/modules/inventory/NearExpiryExport';
 import { SUPPLY_PERMISSIONS as S } from '@/modules/inventory/permissions';
 import { StorePicker } from '@/modules/inventory/StorePicker';
 import { ExpiryText } from '@/modules/inventory/StockBits';
@@ -264,6 +265,9 @@ function NearExpiry({ storeId, days }: { storeId?: string; days: number }) {
           value={r ? formatInr(r.valueAtMrp, { whole: true }) : '…'}
           hint="Sell or return to the vendor before expiry"
         />
+        <div style={{ alignSelf: 'center' }}>
+          <NearExpiryExport storeId={storeId} days={days} disabled={!r || r.batchCount === 0} />
+        </div>
       </div>
       {option && (
         <div style={{ padding: '0 16px 12px' }}>

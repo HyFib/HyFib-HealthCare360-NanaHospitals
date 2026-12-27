@@ -86,13 +86,17 @@ public sealed class SupplyChainModelTests
     {
         var permissions = new SupplyChainModule().Permissions.ToList();
 
-        permissions.Count.ShouldBe(20);
+        permissions.Count.ShouldBe(21);
         permissions.Select(p => p.Name).Distinct().Count().ShouldBe(permissions.Count);
         permissions.ShouldAllBe(p => p.DefaultRoles != null && p.DefaultRoles.Length > 0);
         permissions.Single(p => p.Name == SupplyChainPermissions.StockRead).DefaultRoles!.ShouldContain("Pharmacist");
         permissions.Single(p => p.Name == SupplyChainPermissions.PaymentsManage).DefaultRoles!.ShouldBe(["Accountant", "PurchaseOfficer", "HospitalAdmin"], ignoreOrder: true);
         permissions.Single(p => p.Name == SupplyChainPermissions.IndentsRaise).DefaultRoles!.ShouldContain("Nurse");
         permissions.Single(p => p.Name == SupplyChainPermissions.AssetsMaintenance).DefaultRoles!.ShouldContain("BiomedicalEngineer");
+
+        // Whoever approved and issued indents before they were two permissions still does both.
+        permissions.Single(p => p.Name == SupplyChainPermissions.IndentsApprove).DefaultRoles!.ShouldBe(["StoreKeeper", "HospitalAdmin"], ignoreOrder: true);
+        permissions.Single(p => p.Name == SupplyChainPermissions.IndentsIssue).DefaultRoles!.ShouldBe(["StoreKeeper", "HospitalAdmin"], ignoreOrder: true);
 
         // A pharmacist decides whether a drug may be handled less strictly; the store and purchase officers who keep the
         // item master ask, and do not decide.

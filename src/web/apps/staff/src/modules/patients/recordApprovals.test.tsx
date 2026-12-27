@@ -217,15 +217,21 @@ describe("the patient's record where a second person decides", SCREEN_TESTS, () 
     });
     expect(none).toEqual({ identity: [], liftsRestriction: false, deceased: false });
 
-    const renamed = recordChangesAsked({ ...values, firstName: 'Laxmi', aadhaarNumber: '234123412346' }, PATIENT, {
-      removeAbha: false,
-      removeAadhaar: false,
-      isDeceased: false,
-      deceasedAtChanged: false,
-    });
+    // Another Aadhaar number than the one on record; a first one, or the rest of one, says nobody is someone else.
+    const linked = { ...PATIENT, aadhaarLast4: '7058', aadhaarInFull: true };
+    const unchanged = { removeAbha: false, removeAadhaar: false, isDeceased: false, deceasedAtChanged: false };
+    const renamed = recordChangesAsked(
+      { ...values, firstName: 'Laxmi', aadhaarNumber: '2345 6789 0124' },
+      linked,
+      unchanged,
+    );
     expect(renamed.identity).toEqual(['name', 'Aadhaar']);
     expect(asksForApproval(renamed, false)).toBe(true);
     expect(asksForApproval(renamed, true)).toBe(false);
+    const first = { ...values, aadhaarNumber: '9999 4105 7058' };
+    expect(recordChangesAsked(first, PATIENT, unchanged).identity).toEqual([]);
+    expect(recordChangesAsked(first, { ...linked, aadhaarInFull: false }, unchanged).identity).toEqual([]);
+    expect(recordChangesAsked(values, linked, { ...unchanged, removeAadhaar: true }).identity).toEqual(['Aadhaar']);
 
     const vip = { ...PATIENT, isVip: true };
     expect(

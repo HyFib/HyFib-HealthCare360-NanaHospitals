@@ -44,4 +44,23 @@ public sealed class PatientRecordChangeTests
         PatientIdentity.Describe(before, after, restricted: true).ShouldStartWith("name R. K. (restricted) → R. K. (restricted);");
         PatientIdentity.Describe(before, before, restricted: false).ShouldBe("unchanged");
     }
+
+    [Fact]
+    public void A_waiting_change_of_name_outlives_a_first_aadhaar_number_added_at_another_desk_and_one_of_the_number_does_not()
+    {
+        var before = new PatientIdentity("Mr.", "Ravi", null, "Kumar", Gender.Male, new DateOnly(1980, 3, 12), false, null, null, null);
+        var renamed = before with { FirstName = "Ravee" };
+        var numbered = before with { AadhaarLast4 = "0124" };
+        var name = new PatientIdentityPayload(Guid.CreateVersion7(), before, renamed, new PatientIdentifiers(null, null, null), AbhaNumberChanged: false, AadhaarChanged: false);
+
+        name.StandsOver(numbered).ShouldBeTrue("the number was added at once at the lab counter");
+        name.StandsOver(before with { LastName = "Kumaran" }).ShouldBeFalse();
+        name.AsksFor(renamed with { AadhaarLast4 = "0124" }, abhaNumberIndex: null, aadhaarChanged: false, aadhaarIndex: "index").ShouldBeTrue("the same change of name asked again");
+        name.AsksFor(renamed with { AadhaarLast4 = "0124" }, abhaNumberIndex: null, aadhaarChanged: true, aadhaarIndex: "index").ShouldBeFalse();
+
+        var number = new PatientIdentityPayload(Guid.CreateVersion7(), numbered, numbered with { AadhaarLast4 = "7058" },
+            new PatientIdentifiers(null, null, "other", "cipher", Entered), AbhaNumberChanged: false, AadhaarChanged: true);
+        number.StandsOver(numbered).ShouldBeTrue();
+        number.StandsOver(numbered with { AadhaarLast4 = "9012" }).ShouldBeFalse("the number it would replace is no longer there");
+    }
 }

@@ -29,7 +29,7 @@ public sealed class BookedCheckupReachesEmrTests(HospitalServer server)
         var frontOffice = await server.SignInAsync(HospitalServer.Users.FrontOffice);
         var doctor = await server.SignInAsync(HospitalServer.Users.Doctor);
         var patient = await LabVerificationTests.RegisterPatientAsync(server);
-        var packageId = await PackageAsync(frontOffice, doctor);
+        var packageId = await PackageAsync(doctor);
 
         // The desk books the check-up while the doctor has the patient's orders open in the EMR.
         await using var emr = await LiveOrders.OpenAsync(server, doctor);
@@ -57,7 +57,7 @@ public sealed class BookedCheckupReachesEmrTests(HospitalServer server)
         var frontOffice = await server.SignInAsync(HospitalServer.Users.FrontOffice);
         var doctor = await server.SignInAsync(HospitalServer.Users.Doctor);
         var company = await CompanyAsync(await server.SignInAsync(HospitalServer.Users.HospitalAdmin));
-        var packageId = await PackageAsync(frontOffice, doctor);
+        var packageId = await PackageAsync(doctor);
         var employees = new[] { (await LabVerificationTests.RegisterPatientAsync(server)).Id, (await LabVerificationTests.RegisterPatientAsync(server)).Id };
 
         // The desk books the company's drive, one save for every employee, while doctors have the employees' orders open in the EMR.
@@ -80,10 +80,10 @@ public sealed class BookedCheckupReachesEmrTests(HospitalServer server)
     }
 
     /// <summary>A check-up of a blood count alone: its blood count is ordered with each booking.</summary>
-    private async Task<Guid> PackageAsync(ApiClient frontOffice, ApiClient doctor)
+    private async Task<Guid> PackageAsync(ApiClient doctor)
     {
         var cbc = (await doctor.GetAsync<List<ServiceItemDto>>($"/api/v1/masters/lookups/services?search={Cbc}")).Single(s => s.Code == Cbc).Id;
-        var package = await server.SaveCheckupPackageAsync(frontOffice, new SavePackageRequest(
+        var package = await server.SaveCheckupPackageAsync(new SavePackageRequest(
             "HC-EB" + Letters(8), "Fever screen", null, PackageGender.Any, MinAgeYears: null, MaxAgeYears: null, Price: 1500m, IsActive: true,
             [new PackageItemRequest(PackageItemKind.Investigation, cbc, null, PackageGender.Any, null)], Version: null));
         return package.Id;

@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Text.RegularExpressions;
+using HyFib.HealthCare360.Platform.Files;
 
 namespace HyFib.HealthCare360.Modules.Billing.Domain;
 

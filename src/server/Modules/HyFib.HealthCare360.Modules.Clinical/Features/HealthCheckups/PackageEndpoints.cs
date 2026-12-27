@@ -3,20 +3,24 @@ using HyFib.HealthCare360.Modules.Clinical.Services;
 
 namespace HyFib.HealthCare360.Modules.Clinical.Features.HealthCheckups;
 
-/// <summary>/api/v1/health-checkups/packages — the health package master (MHC-01).</summary>
+/// <summary>
+/// /api/v1/health-checkups/packages — the health package master (MHC-01). The desk that books check-ups reads the packages;
+/// changing one is its own permission (healthcheck.packages.manage).
+/// </summary>
 internal static class PackageEndpoints
 {
     public static void Map(IEndpointRouteBuilder app)
     {
         var group = app.MapGroup("/api/v1/health-checkups/packages").WithTags("Health Checkups");
 
-        group.MapGet("/", List).RequireAnyPermission(ClinicalPermissions.HealthCheckManage, ClinicalPermissions.EmrRead);
-        group.MapGet("/{id:guid}", Get).RequireAnyPermission(ClinicalPermissions.HealthCheckManage, ClinicalPermissions.EmrRead);
+        string[] readers = [ClinicalPermissions.HealthCheckManage, ClinicalPermissions.HealthCheckPackagesManage, ClinicalPermissions.EmrRead];
+        group.MapGet("/", List).RequireAnyPermission(readers);
+        group.MapGet("/{id:guid}", Get).RequireAnyPermission(readers);
         group.MapGet("/{id:guid}/eligibility", Eligibility).RequireAnyPermission(ClinicalPermissions.HealthCheckManage, ClinicalPermissions.EmrRead);
         group.MapPost("/", (SavePackageRequest r, HealthCheckupService s, CancellationToken ct) => Save(null, r, s, ct))
-            .RequirePermission(ClinicalPermissions.HealthCheckManage).WithValidation<SavePackageRequest>();
+            .RequirePermission(ClinicalPermissions.HealthCheckPackagesManage).WithValidation<SavePackageRequest>();
         group.MapPut("/{id:guid}", (Guid id, SavePackageRequest r, HealthCheckupService s, CancellationToken ct) => Save(id, r, s, ct))
-            .RequirePermission(ClinicalPermissions.HealthCheckManage).WithValidation<SavePackageRequest>().RequireVersion();
+            .RequirePermission(ClinicalPermissions.HealthCheckPackagesManage).WithValidation<SavePackageRequest>().RequireVersion();
     }
 
     private static async Task<IResult> List(string? search, bool? includeInactive, HospitalDbContext db, CancellationToken ct)

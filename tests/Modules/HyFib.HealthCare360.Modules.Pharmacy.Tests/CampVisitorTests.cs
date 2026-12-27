@@ -89,13 +89,24 @@ public sealed class CampVisitorTests
     [InlineData("two three four", false)]
     public void An_Aadhaar_number_is_never_required_and_is_refused_when_mistyped(string? number, bool valid)
     {
-        var result = Validate(Request() with { AadhaarNumber = number });
+        var result = Validate(Request() with { AadhaarNumber = number, AadhaarConsent = true });
 
         result.IsValid.ShouldBe(valid);
         if (!valid)
         {
             result.ShouldHaveValidationErrorFor(x => x.AadhaarNumber).ShouldAllBe(e => !e.ErrorMessage.Contains(number!, StringComparison.Ordinal));
         }
+    }
+
+    [Fact]
+    public void An_Aadhaar_number_is_taken_only_with_the_tick_that_the_person_agreed()
+    {
+        var typed = Request() with { AadhaarNumber = "2345 6789 0124" };
+
+        Validate(typed).ShouldHaveValidationErrorFor(x => x.AadhaarConsent);
+        Validate(typed with { AadhaarConsent = true }).ShouldNotHaveAnyValidationErrors();
+        Validate(typed with { RemoveAadhaar = true }).ShouldNotHaveAnyValidationErrors();
+        Validate(Request()).ShouldNotHaveAnyValidationErrors();
     }
 
     [Fact]

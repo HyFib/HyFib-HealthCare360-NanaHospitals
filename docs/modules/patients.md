@@ -239,15 +239,36 @@ refused, as before.
 |---|---|---|---|
 | POST | `/api/v1/patients/duplicates` | `patients.register` | `DuplicateCheckRequest` (firstName, lastName, dateOfBirth, phone, abhaNumber, aadhaarNumber) → `DuplicateCandidate[]` (the five likeliest) |
 | POST | `/api/v1/patients` | `patients.register` | `RegisterPatientRequest` (… `confirmedNotDuplicate`, `notDuplicateReason`, `notDuplicateOf[]`, `whatsAppOptIn`, `privacyNoticeGiven`, `paper`) → 201 `PatientCreated { id, uhid }`; 409 `patient.possible_duplicate`, `patient.abha_in_use`, `patient.aadhaar_in_use`; 400 `patient.not_duplicate_reason` |
+| GET | `/api/v1/patients/{id}/aadhaar` | `patients.read` | → `PatientAadhaarDto { last4, inFull }` (*Aadhaar numbers*, below) |
+| POST | `/api/v1/patients/{id}/aadhaar` | `patients.aadhaar.record` | `RecordPatientAadhaarRequest { aadhaarNumber, consent }` → `PatientAadhaarDto`; 400 without consent; 409 `patient.aadhaar_in_use`; 422 `patient.aadhaar_other`, `patient.merged` |
+| POST | `/api/v1/patients/{id}/aadhaar/open` | `aadhaar.open` | `OpenAadhaarRequest { reason }` → `OpenedAadhaar { number }`; 422 `aadhaar.not_kept` |
+| POST | `/api/v1/front-office/visitor-passes/{id}/aadhaar/open` | `aadhaar.open` | As above, for an attendant's pass |
 | POST | `/api/v1/visits` | `visits.manage` | `CreateVisitRequest` (… `origin`: `Appointment` or `WalkIn`) → 201 `VisitDetail` (with `token`, `origin`); 409 `visit.already_open { visitId, visitNumber, token }`; 400 `origin` (an out-patient visit with neither an appointment nor an origin, where the steps are mandatory) |
 | GET | `/api/v1/visits/{id}/journey` | `visits.read` | → `VisitJourneyDto` (the out-patient journey, above) |
 | POST | `/api/v1/visits/{id}/journey/overrides` | `visits.journey.override` | `OverrideJourneyStepRequest { step, reason }` → `VisitJourneyDto`; 409 `opd.already_overridden`; 422 `opd.nothing_to_override`, `opd.journey_not_mandatory`, `opd.not_outpatient`, `visit.closed` |
 | POST | `/api/v1/visits/{id}/complete` | `visits.manage` | → `VisitDetail`; 422 `opd.journey_incomplete { visitId, gate, outstanding[] }` while a step is outstanding |
 
+## Aadhaar numbers
+
+Optional at every desk, and kept in full, encrypted, once *The person agreed* is ticked beside it (SECURITY.md, "Aadhaar numbers"). The
+number is on the patient's record alone (`Patient.AadhaarCipher`, `AadhaarLast4`, `AadhaarIndex`, `AadhaarConsentAt`, `AadhaarConsentBy`):
+
+- **Registration and Edit patient** take it with `aadhaarConsent`. A first number is saved at once. Another number, or
+  taking one off, is an identity change and waits for approval past the correction window (`patients.identity`).
+- **OP check-in, admission and a new lab order** show the last four digits, or *Add Aadhaar* where none is on record
+  (`PatientAadhaarService`). Another number than the one on record is refused there and corrected under Edit.
+- **Records made before December 2026** have only the last four digits (`inFull` false). Entering the same number again adds
+  the rest; a different one is refused by its index.
+- **A merge** moves the whole number to the record kept when that one has none.
+- **An attendant's pass** with Aadhaar as the ID keeps the number the same way (`aadhaarConsent` needed); any other pass or ID
+  keeps the last four characters. An attendant's number can also be on the admission ([inpatient.md](inpatient.md)).
+
 ## Audit
 
 | Action | Severity | When |
 |---|---|---|
+| `patient.aadhaar_recorded` | Info | A first Aadhaar number, or the rest of one, added to a record: its last four digits |
+| `aadhaar.opened` | Warning (PHI access) | An Aadhaar number opened in full: whose and why, never the number |
 | `patient.not_duplicate_confirmed` | Warning (deliberate: a routine desk override, as above) | A patient registered over strong matches the desk confirmed are somebody else: the reason and the records (UHID, score, reason) |
 | `patient.merged` | Warning | A duplicate merged into the record kept, after a second person approved it |
 | `visit.journey_overridden` | Critical | A pending step of an out-patient visit let go by the hospital administrator: the step, its hold code, what was pending, and the reason |
@@ -278,5 +299,20 @@ refused, as before.
   chain, at most 10 hops (`PatientAccessGuard.RecordKeptAsync`, `HiddenNamesAsync`). The staff app prints the pass from this response.
 - The UHID stays in the visitor passes and in the privacy-request register, as patient search and the visit list show it:
   the masking of a restricted patient hides the name, not the UHID (the breach list keeps the masked phone and the has-email flag, as patient search does).
+
+## Management and repair visits
+
+People who come to meet the management, and people who come for repair work, are kept in the visitor register
+(`VisitorPass`, table `patients.visitor_passes`), told apart by `kind` (`Patient`, `Management`, `Repair`; every pass issued
+before is `Patient`). They take their number from the same series as the visitor passes and name no patient.
+
+| Method | Path | Permission | Request → response |
+|---|---|---|---|
+| POST | `/api/v1/front-office/hospital-visits` | `frontoffice.visitors` | `RecordHospitalVisitRequest` (kind, visitorName, organisation, phone, personToMeet, purpose, location, idProofType, idProofNumber, validHours 1 to 168) → 201 id, passNumber, validUntil. A management visit needs `personToMeet` and `purpose`; a repair needs `purpose` (what needs repair) and `location`. Only the last four characters of the ID number are kept |
+| POST | `/api/v1/front-office/hospital-visits/{id}/repair-done` | `frontoffice.visitors` | `FinishRepairRequest` (workDone, finished) → 204, and checks the person out, also after the pass ran out; 422 `visitor.not_repair`, `visitor.closed` |
+| GET | `/api/v1/front-office/visitor-passes?activeOnly&kind&from&to&search&page` | `frontoffice.visitors` | → paged `VisitorPassDto`, latest first. `from` and `to` are hospital dates of when the person came in. The active list keeps a repair whose pass ran out until its work is recorded |
+
+Checking a repair out like a visitor (`/visitor-passes/{id}/checkout`) is refused with 422 `visitor.work_needed`; revoking it
+is allowed, for a pass issued by mistake.
 
 See also [privacy.md](privacy.md) and the restricted records in [SECURITY.md](../security/SECURITY.md).

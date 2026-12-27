@@ -1,7 +1,7 @@
 # Engagement module (healthcare CRM, campaigns, feedback, portal preferences)
 
 Project: `src/server/Modules/HyFib.HealthCare360.Modules.Engagement` · schema `engagement` · depends on Platform,
-Patients and Clinical (layer 6). It covers these SRS requirements:
+Patients, Clinical and Pharmacy (layer 6). It covers these SRS requirements:
 * **CRM-01..05**: leads, follow-up calls (including those it creates and reminds by itself), consent-only SMS/WhatsApp
   campaigns, patient 360°, referring doctors.
 * **FB-01..04**: feedback forms (QR, kiosk, portal, SMS link), low-score complaints, complaint handling and escalation,
@@ -45,6 +45,13 @@ are stored as text, so lists never sort by an enum in SQL; priorities and status
 | POST | `/{id}/activities` | `AddLeadActivityRequest {type: Call\|Sms\|WhatsApp\|Email\|Visit\|Note, occurredAt, outcome, notes, nextFollowUpAt}` → 201. Any contact except a note moves a New lead to Contacted |
 | POST | `/{id}/status` | `ChangeLeadStatusRequest {status, lostReason}` → 204. Lost needs a reason. A lost lead reopens only as New or Contacted. Converted is reached only through `/convert` |
 | POST | `/{id}/convert` | `ConvertLeadRequest {patientId \| registerPatient {gender, dateOfBirth \| ageYears, confirmedNotDuplicate, notDuplicateReason, notDuplicateOf[]}, appointmentId}` → `LeadConversion {leadId, patientId, uhid, appointmentId}`. Registering a patient goes through `PatientRegistrationService`, which applies its duplicate check under its lock (409 with candidates); confirming the lead is somebody else takes a reason of at least 10 characters and names the records shown (`notDuplicateOf`; without them the matches are shown again, 409), audited with those records ([patients.md](patients.md#registration-and-likely-duplicates)). It also needs `patients.register`, so the CRM screen is never a side door around Patients |
+| POST | `/from-camp/{campId}` | also `camps.records.manage` → `CampLeadsAdded {added, alreadyInCrm, notAgreed, withoutPhone}`. Follows the pharmacy feature's switch |
+
+**From a medical camp** (`CampLeadService`). The people of a camp who agreed to be called become leads of source *Health
+camp*, with the camp's name, place and day as the source detail, and no owner yet. A lead gets the name, age and phone
+numbers. Vital signs and the Aadhaar number stay in the camp's records, since whoever works leads (the front office too) may
+not see those. Each person is added once (`leads.camp_visitor_id`), whatever became of the lead since, and not at all while an
+open lead has the same name and mobile number. It can be run again as more people are recorded.
 
 ### Follow-up calls (`/api/v1/crm/follow-ups`, `crm.followups.manage`)
 | Method | Path | Body → Response |

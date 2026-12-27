@@ -31,7 +31,7 @@ import {
   DismissRegular,
   PrintRegular,
 } from '@fluentui/react-icons';
-import { formatDateTime, formatInr, isApiError, useSearchText } from '@hc360/core';
+import { formatDateTime, isApiError, useSearchText } from '@hc360/core';
 import {
   DataTable,
   EmptyState,
@@ -99,7 +99,10 @@ const STATUS_LABEL: Record<TransferStatus, string> = {
   Cancelled: 'Cancelled',
 };
 
-/** Stock transfer notes between stores (INV-06, PH-04): goods leave the source on dispatch and arrive when received. */
+/**
+ * Stock transfer notes between stores (INV-06, PH-04): goods leave the source on dispatch and arrive when received. No amount
+ * is shown on a transfer, on screen or on the printed note.
+ */
 function TransfersPage() {
   const search = Route.useSearch();
   const navigate = useNavigate({ from: Route.fullPath });
@@ -176,7 +179,6 @@ function TransfersPage() {
               render: (t) => (t.receivedAt ? formatDateTime(t.receivedAt) : '—'),
             },
             { key: 'lines', header: 'Lines', align: 'end', width: 70, render: (t) => t.lineCount },
-            { key: 'value', header: 'Value', align: 'end', priority: 'low', render: (t) => formatInr(t.totalValue) },
             {
               key: 'status',
               header: 'Status',
@@ -354,7 +356,6 @@ function TransferDrawer({ transferId, onClose }: { transferId: string; onClose: 
               <Detail label="To">{t.toStoreName}</Detail>
               <Detail label="Sent">{formatDateTime(t.dispatchedAt)}</Detail>
               <Detail label="Received">{t.receivedAt ? formatDateTime(t.receivedAt) : null}</Detail>
-              <Detail label="Value at cost">{formatInr(t.totalValue)}</Detail>
               {t.remarks && <Detail label="Remarks">{t.remarks}</Detail>}
               {t.cancelReason && <Detail label="Cancelled because">{t.cancelReason}</Detail>}
             </DetailGrid>
@@ -378,14 +379,6 @@ function TransferDrawer({ transferId, onClose }: { transferId: string; onClose: 
                       : t.status === 'Received'
                         ? formatQty(l.quantity)
                         : '—',
-                },
-                { key: 'mrp', header: 'MRP', align: 'end', priority: 'low', render: (l) => formatInr(l.mrp) },
-                {
-                  key: 'rate',
-                  header: 'Cost',
-                  align: 'end',
-                  priority: 'low',
-                  render: (l) => formatInr(l.purchaseRate),
                 },
               ]}
             />
@@ -551,6 +544,7 @@ function SendDialog({ onClose, onSent }: { onClose: () => void; onSent: (id: str
               onPick={add}
               label="Add item"
               hint="Stock shown is what the sending store has"
+              showMrp={false}
             />
             <LineTable
               ariaLabel="Items to send"
@@ -603,6 +597,7 @@ function SendDialog({ onClose, onSent }: { onClose: () => void; onSent: (id: str
                       pickedBatchId={p.line.batchId}
                       onPick={(batchId) => update(p.line.item.id, { batchId })}
                       unit={p.line.item.baseUnit}
+                      showMrp={false}
                     />
                   ),
                 },

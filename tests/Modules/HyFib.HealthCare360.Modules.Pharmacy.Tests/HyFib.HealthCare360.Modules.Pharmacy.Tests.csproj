@@ -4,6 +4,10 @@
   </ItemGroup>
 
   <ItemGroup>
+    <Compile Include="..\..\Shared\FilledCampFormat.cs" Link="Shared/FilledCampFormat.cs" />
+  </ItemGroup>
+
+  <ItemGroup>
     <Using Include="HyFib.HealthCare360.SharedKernel" />
     <Using Include="HyFib.HealthCare360.Platform.Contracts" />
     <Using Include="HyFib.HealthCare360.Modules.Pharmacy.Domain" />

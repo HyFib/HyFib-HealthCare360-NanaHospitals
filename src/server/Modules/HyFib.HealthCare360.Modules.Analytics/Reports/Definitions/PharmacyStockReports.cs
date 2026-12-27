@@ -114,7 +114,7 @@ internal sealed class StockUpdateHistoryReport : ReportDefinition
             C.Text("document", "Document"),
             C.Text("raisedBy", "Raised by"),
             C.Text("postedBy", "Posted by"),
-            C.Text("remarks", "Remarks"),
+            C.Note("remarks", "Remarks"),
         ],
         null,
         DefaultSort: "when");
@@ -392,7 +392,7 @@ internal sealed class StockTransactionReport : ReportDefinition
             C.Money("unitCost", "Unit cost"),
             C.Money("value", "Value"),
             C.Text("by", "By"),
-            C.Text("remarks", "Remarks"),
+            C.Note("remarks", "Remarks"),
         ],
         null,
         DefaultSort: "when");

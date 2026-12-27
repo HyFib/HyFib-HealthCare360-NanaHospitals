@@ -12,6 +12,9 @@ import type {
   WidgetWidth,
 } from './api';
 
+// Shared with the executive dashboard reached from outside the hospital (apps/executive).
+export { CUSTOM_PERIOD, DEFAULT_PERIOD, PERIOD_PRESETS } from '@hc360/core';
+
 /** Server permission names (docs/modules/analytics.md). */
 export const ANALYTICS_PERMISSIONS = {
   misRead: 'analytics.mis.read',
@@ -19,6 +22,7 @@ export const ANALYTICS_PERMISSIONS = {
   clinicalRead: 'analytics.clinical.read',
   pharmacyRead: 'analytics.pharmacy.read',
   pharmacyPatientsRead: 'analytics.pharmacy.patients.read',
+  consumablesRead: 'analytics.consumables.read',
   dashboardsManage: 'analytics.dashboards.manage',
   schedulesManage: 'analytics.schedules.manage',
   kpiTargetsManage: 'analytics.kpi_targets.manage',
@@ -31,15 +35,23 @@ export const ANY_ANALYTICS: readonly string[] = [
   ANALYTICS_PERMISSIONS.clinicalRead,
   ANALYTICS_PERMISSIONS.pharmacyRead,
   ANALYTICS_PERMISSIONS.pharmacyPatientsRead,
+  ANALYTICS_PERMISSIONS.consumablesRead,
 ];
 
 /**
  * Those the server gives the hospital's headline figures (KPIs) to: a reader of MIS, clinical or finance reports
- * (KpiService). A reader of the pharmacy's reports alone is refused them.
+ * (KpiService). A reader of the pharmacy's reports, or of the consumables report, alone is refused them.
  */
 export const KPI_READERS: readonly string[] = [
   ANALYTICS_PERMISSIONS.misRead,
   ANALYTICS_PERMISSIONS.clinicalRead,
+  ANALYTICS_PERMISSIONS.financeRead,
+];
+
+/** Who opens and downloads the stock reports (the server's Audience.Stock): the pharmacy, MIS and accounts. */
+export const STOCK_REPORT_READERS: readonly string[] = [
+  ANALYTICS_PERMISSIONS.pharmacyRead,
+  ANALYTICS_PERMISSIONS.misRead,
   ANALYTICS_PERMISSIONS.financeRead,
 ];
 
@@ -94,27 +106,6 @@ export const CHART_TYPE_LABELS: Record<ReportChartType, string> = {
   Table: 'Table',
   Summary: 'Headline figures',
 };
-
-/** The period keys every report shares (mirrors the server's ReportPeriods; the catalogue sends the same list). */
-export const CUSTOM_PERIOD = 'custom';
-
-export const PERIOD_PRESETS: readonly { value: string; label: string }[] = [
-  { value: 'today', label: 'Today' },
-  { value: 'yesterday', label: 'Yesterday' },
-  { value: 'last7Days', label: 'Last 7 days' },
-  { value: 'last30Days', label: 'Last 30 days' },
-  { value: 'thisWeek', label: 'This week' },
-  { value: 'lastWeek', label: 'Last week' },
-  { value: 'thisMonth', label: 'This month' },
-  { value: 'lastMonth', label: 'Last month' },
-  { value: 'thisQuarter', label: 'This quarter' },
-  { value: 'lastQuarter', label: 'Last quarter' },
-  { value: 'thisFinancialYear', label: 'This financial year' },
-  { value: 'lastFinancialYear', label: 'Last financial year' },
-  { value: CUSTOM_PERIOD, label: 'Custom dates' },
-];
-
-export const DEFAULT_PERIOD = 'thisMonth';
 
 export const WEEKDAYS: readonly Weekday[] = [
   'Monday',
@@ -220,5 +211,5 @@ export const FEATURED_REPORTS: readonly string[] = [
   'feedback-nps',
 ];
 
-export const PAGE_SIZES: readonly number[] = [25, 50, 100, 200];
+export { REPORT_PAGE_SIZES as PAGE_SIZES } from '@hc360/ui';
 export const DEFAULT_PAGE_SIZE = 50;

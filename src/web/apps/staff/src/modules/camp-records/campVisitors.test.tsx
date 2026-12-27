@@ -17,11 +17,14 @@ import { emptyVitals } from '../emr/vitals';
 import {
   campToShow,
   campVitalChips,
+  checkCampFile,
   emptyPerson,
   formatCampAge,
+  leadsAddedText,
   personProblems,
   toRequest,
   toValues,
+  type CampFileResult,
   type SaveCampVisitorRequest,
 } from './campVisitors';
 
@@ -72,9 +75,14 @@ describe('camp visitor helpers', () => {
     expect(personProblems({ ...person, alternatePhone: '+91 98000 02290' })).toHaveProperty('alternatePhone');
     expect(personProblems({ ...person, alternatePhone: '98000' })).toHaveProperty('alternatePhone');
     expect(personProblems({ ...person, phone: '', noPhone: true, alternatePhone: '98000 02290' })).toEqual({});
-    expect(personProblems({ ...person, aadhaar: MADE_UP_AADHAAR })).toEqual({});
-    expect(personProblems({ ...person, aadhaar: '2345 6789 0123' })).toHaveProperty('aadhaar');
-    expect(toRequest(person, emptyVitals)).toMatchObject({ alternatePhone: null, aadhaarNumber: null });
+    expect(personProblems({ ...person, aadhaar: MADE_UP_AADHAAR, aadhaarConsent: true })).toEqual({});
+    expect(Object.keys(personProblems({ ...person, aadhaar: MADE_UP_AADHAAR }))).toEqual(['aadhaarConsent']);
+    expect(personProblems({ ...person, aadhaar: '2345 6789 0123', aadhaarConsent: true })).toHaveProperty('aadhaar');
+    expect(toRequest({ ...person, aadhaarConsent: true }, emptyVitals)).toMatchObject({
+      alternatePhone: null,
+      aadhaarNumber: null,
+      aadhaarConsent: false,
+    });
     expect(toRequest({ ...person, aadhaar: MADE_UP_AADHAAR, removeAadhaar: true }, emptyVitals)).toMatchObject({
       aadhaarNumber: null,
       removeAadhaar: true,
@@ -103,6 +111,7 @@ describe('camp visitor helpers', () => {
       // Only its last digits are known, so what is on record is kept.
       aadhaarNumber: null,
       removeAadhaar: false,
+      mayContact: true,
       systolicBp: 192,
       temperature: 98.6,
       temperatureUnit: 'Fahrenheit',
@@ -115,6 +124,171 @@ describe('camp visitor helpers', () => {
     expect(formatCampAge({ ageYears: 0, ageMonths: 7 })).toBe('7 m');
     expect(formatCampAge({ ageYears: 2, ageMonths: 4 })).toBe('2 y 4 m');
     expect(campVitalChips({ ...CAMP_VISITORS[2]!, heightCm: 160 }).at(-1)?.value).toBe('160 cm');
+  });
+});
+
+describe('an Excel file of camp visitors', () => {
+  it('is sent only when it can be the format', () => {
+    expect(checkCampFile({ name: 'Visitors.XLSX', size: 9_000 })).toBeNull();
+    expect(checkCampFile({ name: 'visitors.xls', size: 9_000 })).toMatch(/\.xlsx/);
+    expect(checkCampFile({ name: 'visitors.xlsx', size: 0 })).toBe('The file is empty.');
+    expect(checkCampFile({ name: 'visitors.xlsx', size: 6 * 1024 * 1024 })).toMatch(/5 MB/);
+  });
+
+  it('says who went to the CRM and why the others did not', () => {
+    expect(leadsAddedText({ added: 1, alreadyInCrm: 0, notAgreed: 0, withoutPhone: 0 })).toBe(
+      'Added 1 person to the CRM as leads.',
+    );
+    expect(leadsAddedText({ added: 0, alreadyInCrm: 2, notAgreed: 3, withoutPhone: 1 })).toBe(
+      'Nobody new was added to the CRM (2 already there, 3 did not agree to a call, 1 without a phone number).',
+    );
+  });
+});
+
+const UPLOADS = `/api/v1/camp-records/camps/${RECORD_ID}/uploads`;
+const TO_CRM = `/api/v1/crm/leads/from-camp/${RECORD_ID}`;
+const FOUND: CampFileResult = {
+  checked: true,
+  people: 3,
+  added: 2,
+  mayContact: 1,
+  alreadyRecorded: [{ row: 2, name: 'Selvi M.', serialNumber: 1 }],
+  problems: [],
+  critical: [],
+};
+
+const excelFile = () => new File(['PK'], 'visitors.xlsx');
+
+/** What each upload asked for: a check of the file (true) or its saving (false). */
+const checksOf = (server: ReturnType<typeof fakeServer>) =>
+  server.requests
+    .filter((r) => r.method === 'POST' && r.url.pathname === UPLOADS)
+    .map((r) => (r.body as FormData).get('dryRun') === 'true');
+
+describe('uploading camp visitors from Excel', SCREEN_TESTS, () => {
+  it('shows what is in the file, then saves it and adds those who agreed to the CRM', async () => {
+    stubBrowserApis();
+    const server = fakeServer({
+      ...PHARMACY_ANSWERS,
+      ...CAMP_RECORDS,
+      [`POST ${UPLOADS}`]: (request: { body?: unknown }) =>
+        (request.body as FormData).get('dryRun') === 'true'
+          ? FOUND
+          : {
+              ...FOUND,
+              checked: false,
+              critical: [{ row: 3, name: 'Alagar S.', serialNumber: 4, messages: ['Hypertensive crisis range'] }],
+            },
+      [`POST ${TO_CRM}`]: { added: 1, alreadyInCrm: 0, notAgreed: 2, withoutPhone: 0 },
+    });
+    const user = userEvent.setup();
+    openScreen('/camp-records/enter');
+
+    await user.upload(await screen.findByLabelText('Filled Excel file', {}, SLOW), excelFile());
+    expect(await screen.findByText(/1 already recorded at this camp, 2 to add/, {}, SLOW)).toBeInTheDocument();
+    expect(checksOf(server)).toEqual([true]);
+    expect(screen.getByRole('checkbox', { name: /1 person who agreed to a call/ })).toBeChecked();
+    await user.click(screen.getByRole('button', { name: 'Save 2 people' }));
+
+    expect(await screen.findByText(/Saved 2 people/, {}, SLOW)).toBeInTheDocument();
+    expect(screen.getByText(/Added 1 person to the CRM as leads/)).toBeInTheDocument();
+    expect(screen.getByText(/No\. 4, Alagar S\.: Hypertensive crisis range/)).toBeInTheDocument();
+    expect(checksOf(server)).toEqual([true, false]);
+    expect(server.requests.filter((r) => r.url.pathname === TO_CRM)).toHaveLength(1);
+  });
+
+  it('leaves the CRM alone when that is unticked', async () => {
+    stubBrowserApis();
+    const server = fakeServer({
+      ...PHARMACY_ANSWERS,
+      ...CAMP_RECORDS,
+      [`POST ${UPLOADS}`]: (request: { body?: unknown }) => ({
+        ...FOUND,
+        checked: (request.body as FormData).get('dryRun') === 'true',
+      }),
+    });
+    const user = userEvent.setup();
+    openScreen('/camp-records/enter');
+
+    await user.upload(await screen.findByLabelText('Filled Excel file', {}, SLOW), excelFile());
+    await user.click(await screen.findByRole('checkbox', { name: /agreed to a call/ }, SLOW));
+    await user.click(screen.getByRole('button', { name: 'Save 2 people' }));
+
+    expect(await screen.findByText(/Saved 2 people/, {}, SLOW)).toBeInTheDocument();
+    expect(server.requests.some((r) => r.url.pathname === TO_CRM)).toBe(false);
+  });
+
+  it('says they are saved when the CRM does not answer', async () => {
+    stubBrowserApis();
+    fakeServer({
+      ...PHARMACY_ANSWERS,
+      ...CAMP_RECORDS,
+      [`POST ${UPLOADS}`]: (request: { body?: unknown }) => ({
+        ...FOUND,
+        checked: (request.body as FormData).get('dryRun') === 'true',
+      }),
+      [`POST ${TO_CRM}`]: () => json({ status: 500, title: 'Error' }, 500),
+    });
+    const user = userEvent.setup();
+    openScreen('/camp-records/enter');
+
+    await user.upload(await screen.findByLabelText('Filled Excel file', {}, SLOW), excelFile());
+    await user.click(await screen.findByRole('button', { name: 'Save 2 people' }, SLOW));
+
+    expect(await screen.findByText(/They are saved, but could not be added to the CRM/, {}, SLOW)).toBeInTheDocument();
+    expect(screen.getByText(/Saved 2 people/)).toBeInTheDocument();
+  });
+
+  it('lists the cells to correct and offers no save', async () => {
+    stubBrowserApis();
+    fakeServer({
+      ...PHARMACY_ANSWERS,
+      ...CAMP_RECORDS,
+      [`POST ${UPLOADS}`]: {
+        ...FOUND,
+        problems: [{ row: 4, column: 'Phone number (or None)', message: 'Write the phone number, or None.' }],
+      },
+    });
+    const user = userEvent.setup();
+    openScreen('/camp-records/enter');
+
+    await user.upload(await screen.findByLabelText('Filled Excel file', {}, SLOW), excelFile());
+
+    const table = within(await screen.findByRole('region', { name: 'Cells to correct' }, SLOW));
+    expect(table.getByRole('row', { name: /4 Phone number \(or None\) Write the phone number/ })).toBeInTheDocument();
+    expect(screen.getByText(/Nothing is saved yet/)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /^Save \d/ })).not.toBeInTheDocument();
+  });
+
+  it('says why a file is refused', async () => {
+    stubBrowserApis();
+    const refusal = 'This file was made for camp NHMC260009, not this one.';
+    fakeServer({
+      ...PHARMACY_ANSWERS,
+      ...CAMP_RECORDS,
+      [`POST ${UPLOADS}`]: () => json({ status: 400, title: 'Check the file', errors: { file: [refusal] } }, 400),
+    });
+    const user = userEvent.setup();
+    openScreen('/camp-records/enter');
+
+    await user.upload(await screen.findByLabelText('Filled Excel file', {}, SLOW), excelFile());
+    expect(await screen.findByText(refusal, {}, SLOW)).toBeInTheDocument();
+  });
+
+  it('is not offered at a closed camp', async () => {
+    stubBrowserApis();
+    const camp = { ...CAMPS_FOR_VISITORS[0]!, status: 'Closed' as const };
+    fakeServer({
+      ...PHARMACY_ANSWERS,
+      ...CAMP_RECORDS,
+      'GET /api/v1/camp-records/camps': paged([camp]),
+      [`GET /api/v1/camp-records/camps/${RECORD_ID}`]: camp,
+    });
+    openScreen('/camp-records/enter');
+
+    expect(await screen.findByRole('combobox', { name: 'Camp' }, SLOW)).toBeInTheDocument();
+    expect(await screen.findByText(/closed/i, { selector: 'span, div, p' }, SLOW)).toBeInTheDocument();
+    expect(screen.queryByLabelText('Filled Excel file')).not.toBeInTheDocument();
   });
 });
 
@@ -161,6 +335,10 @@ describe('recording camp visitors', SCREEN_TESTS, () => {
     await user.type(screen.getByRole('textbox', { name: /^Phone number/ }), '9800005555');
     await user.type(screen.getByRole('textbox', { name: /^Alternate number/ }), '9800006620');
     await user.type(screen.getByRole('textbox', { name: /^Aadhaar number/ }), `${MADE_UP_AADHAAR}{Enter}`);
+    expect(await screen.findByText(/Tick "The person agreed"/, {}, SLOW)).toBeInTheDocument();
+    expect(server.requests.some((r) => r.method === 'POST' && r.url.pathname === VISITORS)).toBe(false);
+    await user.click(screen.getByRole('checkbox', { name: 'The person agreed' }));
+    await user.click(screen.getByRole('button', { name: /^Save/ }));
     await user.click(await screen.findByRole('button', { name: 'Correct this entry' }, SLOW));
 
     const dialog = await screen.findByRole('dialog', { name: /Edit No\. 4/ }, SLOW);
@@ -176,6 +354,7 @@ describe('recording camp visitors', SCREEN_TESTS, () => {
     expect(server.requests.find((r) => r.method === 'POST' && r.url.pathname === VISITORS)?.body).toMatchObject({
       alternatePhone: '9800006620',
       aadhaarNumber: MADE_UP_AADHAAR,
+      aadhaarConsent: true,
     });
     expect(server.requests.find((r) => r.method === 'PUT')?.body).toMatchObject({
       name: 'Karuppasamy P.',
@@ -218,6 +397,7 @@ describe('recording camp visitors', SCREEN_TESTS, () => {
     await user.type(name, 'Karuppasamy P.');
     await user.type(screen.getByRole('spinbutton', { name: /^Age/ }), '58');
     await user.type(screen.getByRole('textbox', { name: /^Phone number/ }), '9800005555');
+    await user.click(screen.getByRole('checkbox', { name: /^Agreed that the hospital may call them/ }));
     await user.type(screen.getByRole('spinbutton', { name: 'Systolic' }), '200');
     await user.type(screen.getByRole('spinbutton', { name: 'Diastolic' }), '100{Enter}');
 
@@ -233,6 +413,7 @@ describe('recording camp visitors', SCREEN_TESTS, () => {
       systolicBp: 200,
       diastolicBp: 100,
       pulse: null,
+      mayContact: true,
       confirmedNotRepeated: false,
     });
     expect(name).toHaveValue('');
@@ -368,6 +549,25 @@ describe('the camp records screen', SCREEN_TESTS, () => {
       expect(asked?.url.searchParams.get('camp')).toBeNull();
     });
     expect(router.state.location.href).toBe('/camp-records');
+  });
+
+  it('adds a chosen camp to the CRM, and offers it only once a camp is chosen', async () => {
+    stubBrowserApis();
+    const server = fakeServer({
+      ...PHARMACY_ANSWERS,
+      ...CAMP_RECORDS,
+      [`POST ${TO_CRM}`]: { added: 2, alreadyInCrm: 0, notAgreed: 1, withoutPhone: 0 },
+    });
+    const user = userEvent.setup();
+    const { router } = openScreen('/camp-records');
+
+    await screen.findByRole('table', { name: 'People recorded at camps' }, SLOW);
+    expect(screen.queryByRole('button', { name: 'Add to CRM' })).not.toBeInTheDocument();
+    await router.navigate({ to: '/camp-records', search: { camp: RECORD_ID } as never });
+    await user.click(await screen.findByRole('button', { name: 'Add to CRM' }, SLOW));
+
+    expect(await screen.findByText(/Added 2 people to the CRM as leads/, {}, SLOW)).toBeInTheDocument();
+    expect(server.requests.some((r) => r.method === 'POST' && r.url.pathname === TO_CRM)).toBe(true);
   });
 
   it('takes a person entered by mistake off the camp, with the reason', async () => {

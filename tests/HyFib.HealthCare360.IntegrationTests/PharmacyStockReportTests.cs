@@ -1,3 +1,4 @@
+using System.Net;
 using System.Text.Json;
 using HyFib.HealthCare360.Modules.SupplyChain.Domain;
 using HyFib.HealthCare360.Modules.SupplyChain.Features.Items;
@@ -106,6 +107,20 @@ public sealed class PharmacyStockReportTests(HospitalServer server)
         (expiredBatch.BatchNumber, expiredBatch.ItemId, expiredBatch.ExpiryDate, expiredBatch.DaysToExpiry, expiredBatch.Quantity)
             .ShouldBe(($"VX{suffix}", vitamin, today.AddDays(-5), -5, 60m));
         (expired.BatchCount, expired.ValueAtCost, expired.ValueAtMrp).ShouldBe((1, 120m, 180m));
+
+        // The list's Export is the near-expiry report without what has expired: the same batches, quantities and values, for the
+        // pharmacist too. Asked for the pharmacy stores with no store named, it has them as well; left as it was, the report
+        // also lists the expired batch.
+        var listed = await ReportedAsync(pharmacist, $"storeId={store}&days=60&show=notYetExpired");
+        listed.ShouldBe(nearExpiry.Batches.Select(b => (b.BatchNumber, b.Quantity, b.ValueAtCost, b.ValueAtMrp)).ToArray());
+        (await ReportedAsync(pharmacist, "storeType=pharmacy&days=60&show=notYetExpired"))
+            .Where(b => b.Batch.EndsWith(suffix, StringComparison.Ordinal)).ToArray().ShouldBe(listed);
+        (await ReportedAsync(pharmacist, $"storeId={store}&days=60")).Select(b => b.Batch).ShouldBe([$"VX{suffix}", $"VT{suffix}", $"CN{suffix}", $"CE{suffix}"]);
+        using (var excel = await pharmacist.SendRawAsync(HttpMethod.Get, $"/api/v1/analytics/reports/near-expiry-stock/export?format=xlsx&storeId={store}&days=60&show=notYetExpired"))
+        {
+            excel.StatusCode.ShouldBe(HttpStatusCode.OK);
+            excel.Content.Headers.ContentType?.MediaType.ShouldBe("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
+        }
 
         // The other store has nothing near expiry or expired of ours.
         (await pharmacist.GetAsync<ExpiryReport>($"{Reports}/near-expiry?storeId={otherStore}&days=730")).Batches.ShouldNotContain(b => ours.Contains(b.ItemId));
@@ -218,6 +233,18 @@ public sealed class PharmacyStockReportTests(HospitalServer server)
     /// <summary>The store's reorder report, cut down to the test's own medicines (every active item has a row in a store without it).</summary>
     private static async Task<List<ReorderRow>> ReorderAsync(ApiClient pharmacist, Guid storeId, Guid[] ours) =>
         (await pharmacist.GetAsync<List<ReorderRow>>($"{Reports}/reorder?storeId={storeId}")).Where(r => ours.Contains(r.ItemId)).ToList();
+
+    /// <summary>The rows of the near-expiry report as its export writes them: batch, quantity, value at cost and value at MRP.</summary>
+    private static async Task<(string Batch, decimal Quantity, decimal Cost, decimal Mrp)[]> ReportedAsync(ApiClient client, string inputs)
+    {
+        var report = await client.GetAsync<JsonElement>($"/api/v1/analytics/reports/near-expiry-stock/run?{inputs}&pageSize=500");
+        var columns = report.GetProperty("columns").EnumerateArray().Select(c => c.GetProperty("key").GetString()).ToList();
+        return report.GetProperty("rows").EnumerateArray()
+            .Select(r => (
+                r[columns.IndexOf("batch")].GetString()!, r[columns.IndexOf("quantity")].GetDecimal(),
+                r[columns.IndexOf("valueAtCost")].GetDecimal(), r[columns.IndexOf("valueAtMrp")].GetDecimal()))
+            .ToArray();
+    }
 
     private static string Letters(int length) => new([.. Enumerable.Range(0, length).Select(_ => (char)('A' + Random.Shared.Next(26)))]);
 }

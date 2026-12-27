@@ -96,7 +96,7 @@ public sealed class CorporateCheckupTests(HospitalServer server)
     {
         var admin = await server.SignInAsync(HospitalServer.Users.HospitalAdmin);
         var company = await CompanyAsync(admin, isActive: true);
-        var package = await PackageFromThirtyAsync(admin);
+        var package = await PackageFromThirtyAsync();
 
         var frontOffice = await server.SignInAsync(HospitalServer.Users.FrontOffice);
         var today = server.Services.GetRequiredService<TimeProvider>().Today();
@@ -165,7 +165,7 @@ public sealed class CorporateCheckupTests(HospitalServer server)
     {
         var admin = await server.SignInAsync(HospitalServer.Users.HospitalAdmin);
         var company = await CompanyAsync(admin, isActive: true);
-        var package = await PackageFromThirtyAsync(admin);
+        var package = await PackageFromThirtyAsync();
         var frontOffice = await server.SignInAsync(HospitalServer.Users.FrontOffice);
         var doctor = await server.SignInAsync(HospitalServer.Users.Doctor);
         var today = server.Services.GetRequiredService<TimeProvider>().Today();
@@ -240,7 +240,7 @@ public sealed class CorporateCheckupTests(HospitalServer server)
     public async Task Only_an_active_corporate_payer_can_be_the_company_of_a_batch()
     {
         var admin = await server.SignInAsync(HospitalServer.Users.HospitalAdmin);
-        var package = await PackageFromThirtyAsync(admin);
+        var package = await PackageFromThirtyAsync();
         var frontOffice = await server.SignInAsync(HospitalServer.Users.FrontOffice);
         var today = server.Services.GetRequiredService<TimeProvider>().Today();
         var employee = await EmployeeAsync(frontOffice, "Vinod", Gender.Male, today.AddYears(-40));
@@ -285,8 +285,8 @@ public sealed class CorporateCheckupTests(HospitalServer server)
             CreditDays: 45, DefaultCoPayPercent: 0m, PortalUrl: null, IsActive: isActive, Notes: null, Version: null));
 
     /// <summary>A package for adults from 30, with one consultation.</summary>
-    private Task<PackageDto> PackageFromThirtyAsync(ApiClient admin) =>
-        server.SaveCheckupPackageAsync(admin, new SavePackageRequest(
+    private Task<PackageDto> PackageFromThirtyAsync() =>
+        server.SaveCheckupPackageAsync(new SavePackageRequest(
             $"HC-CO{Letters(8).ToUpperInvariant()}", "Employee Annual Checkup", null, PackageGender.Any, MinAgeYears: 30, MaxAgeYears: null, Price: 2400m, IsActive: true,
             [new PackageItemRequest(PackageItemKind.Consultation, null, "GM", PackageGender.Any, null)], Version: null));
 
@@ -317,7 +317,7 @@ public sealed class CorporateCheckupTests(HospitalServer server)
         var seeded = (await frontOffice.GetAsync<List<PackageDto>>("/api/v1/health-checkups/packages?search=HC-WOMEN")).Single(p => p.Code == "HC-WOMEN");
         var bloodCount = seeded.Items.Single(i => i.ServiceCode == "LAB-CBC");
         var mammography = seeded.Items.Single(i => i.ServiceCode == "RAD-MAMMO");
-        var package = await server.SaveCheckupPackageAsync(frontOffice, new SavePackageRequest(
+        var package = await server.SaveCheckupPackageAsync(new SavePackageRequest(
             "HC-IT-" + Letters(8).ToUpperInvariant(), "Working women's check-up", null, PackageGender.Female, MinAgeYears: 18, MaxAgeYears: 55,
             Price: 2500m, IsActive: true,
             [

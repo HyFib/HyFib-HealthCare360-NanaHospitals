@@ -151,6 +151,13 @@ public static class PlatformPermissions
     public const string FilesWrite = "files.write";
 
     /// <summary>
+    /// See an Aadhaar number in full: a patient's, an attendant's, or a person's at a medical camp. Everyone else sees its last
+    /// four digits. Each opening asks for a reason and is recorded (<see cref="AadhaarOpening"/>). The hospital administrator
+    /// alone holds it by default. Defined here because the numbers are kept by more than one module.
+    /// </summary>
+    public const string AadhaarOpen = "aadhaar.open";
+
+    /// <summary>
     /// Sign in to the executive dashboard from outside the hospital, over the internet (<see cref="Http.Listener.Executive"/>),
     /// with a code from an authenticator app every time. Given to no role: the hospital chooses who may, a Super Admin
     /// included (<see cref="Identity.AuthService"/>), and those who hold it must use two-step verification
@@ -205,6 +212,7 @@ public static class PlatformPermissions
         new(PricesApprove, "Masters", "Approve the changes another person makes to a service's price, GST and use, to tariff plans, packages and payers' terms, and to the PM-JAY HBP master", PriceApprovers),
         new(FilesRead, "Documents", "Download stored documents", AllStaff),
         new(FilesWrite, "Documents", "Upload documents", AllStaff),
+        new(AadhaarOpen, "Aadhaar", "See an Aadhaar number in full, with a reason (others see its last four digits); each opening is recorded", Admins),
         new(ExecutiveDashboard, "Analytics", "Sign in to the executive dashboard from outside the hospital, over the internet (an authenticator code every time; a Super Admin needs this too)"),
     ];
 }

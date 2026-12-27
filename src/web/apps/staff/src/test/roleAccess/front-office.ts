@@ -171,7 +171,52 @@ const pass = (overrides: Partial<VisitorPassDto> & Pick<VisitorPassDto, 'id' | '
   validUntil: minutesAgo(-600),
   status: 'Active',
   checkedOutAt: null,
+  kind: 'Patient',
+  organisation: null,
+  personToMeet: null,
+  workDone: null,
+  workFinished: null,
+  issuedBy: 'Anitha Krishnan',
   ...overrides,
+});
+
+/** Someone who came to meet the management, and a repair whose pass ran out before what was done was recorded. */
+const hospitalVisit = (overrides: Partial<VisitorPassDto> & Pick<VisitorPassDto, 'id' | 'passNumber'>) =>
+  pass({
+    patientId: null,
+    patientName: null,
+    patientUhid: null,
+    phone: '+919800002290',
+    relation: null,
+    idProofType: 'Company ID',
+    idProofLast4: '0417',
+    isAttendant: false,
+    ...overrides,
+  });
+
+export const MANAGEMENT_VISIT = hospitalVisit({
+  id: id('22'),
+  passNumber: 'VP2600342',
+  kind: 'Management',
+  visitorName: 'Test Visitor',
+  organisation: 'Example Medical Supplies',
+  personToMeet: 'Managing director',
+  purpose: 'Rate contract for next year',
+  location: 'Administration office',
+});
+
+export const REPAIR_VISIT = hospitalVisit({
+  id: id('23'),
+  passNumber: 'VP2600339',
+  kind: 'Repair',
+  visitorName: 'Test Technician',
+  organisation: 'Example Cooling Services',
+  personToMeet: 'Duty manager',
+  purpose: 'AC not cooling',
+  location: 'Ward 3',
+  validFrom: minutesAgo(60 * 10),
+  validUntil: minutesAgo(120),
+  status: 'Expired',
 });
 
 const PASSES: VisitorPassDto[] = [
@@ -189,6 +234,8 @@ const PASSES: VisitorPassDto[] = [
     status: 'CheckedOut',
     checkedOutAt: minutesAgo(30),
   }),
+  MANAGEMENT_VISIT,
+  REPAIR_VISIT,
 ];
 
 const DISPLAY: DisplayDepartment[] = [

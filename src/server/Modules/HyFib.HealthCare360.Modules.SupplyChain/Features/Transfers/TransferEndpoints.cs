@@ -17,6 +17,10 @@ public sealed record ReceivedLineInput(Guid LineId, decimal ReceivedQuantity);
 /// <param name="Note">Why it arrived short (broken, missing), for whoever decides the shortfall.</param>
 public sealed record ReceiveTransferRequest(IReadOnlyList<ReceivedLineInput>? Lines, string? Note);
 
+/// <summary>
+/// A transfer as the stores see it: what moved and how much, never what it is worth. No amount is sent to the screens or the
+/// printed note; the stock ledger, the valuation and the GST books keep the values, and the reports of transfers give quantities only.
+/// </summary>
 public sealed record TransferListItem(
     Guid Id,
     string Number,
@@ -27,7 +31,6 @@ public sealed record TransferListItem(
     TransferStatus Status,
     DateTimeOffset DispatchedAt,
     DateTimeOffset? ReceivedAt,
-    decimal TotalValue,
     int LineCount);
 
 public sealed record TransferLineDto(
@@ -37,8 +40,6 @@ public sealed record TransferLineDto(
     string BatchNumber,
     DateOnly? ExpiryDate,
     decimal Quantity,
-    decimal Mrp,
-    decimal PurchaseRate,
     Guid SourceBatchId,
     Guid? DestinationBatchId,
     decimal? ReceivedQuantity = null);
@@ -56,7 +57,6 @@ public sealed record TransferDetail(
     DateTimeOffset? CancelledAt,
     string? CancelReason,
     string? Remarks,
-    decimal TotalValue,
     IReadOnlyList<TransferLineDto> Lines,
     uint Version);
 
@@ -152,7 +152,7 @@ internal static class TransferEndpoints
                 db.Set<Store>().Where(s => s.Id == t.FromStoreId).Select(s => s.Name).FirstOrDefault() ?? string.Empty,
                 t.ToStoreId,
                 db.Set<Store>().Where(s => s.Id == t.ToStoreId).Select(s => s.Name).FirstOrDefault() ?? string.Empty,
-                t.Status, t.DispatchedAt, t.ReceivedAt, t.TotalValue, t.Lines.Count))
+                t.Status, t.DispatchedAt, t.ReceivedAt, t.Lines.Count))
             .ToPagedResultAsync(page, ct);
         return TypedResults.Ok(result);
     }
@@ -170,9 +170,8 @@ internal static class TransferEndpoints
         return TypedResults.Ok(new TransferDetail(
             t.Id, t.Number, t.FromStoreId, stores.GetValueOrDefault(t.FromStoreId) ?? string.Empty, t.ToStoreId,
             stores.GetValueOrDefault(t.ToStoreId) ?? string.Empty, t.Status, t.DispatchedAt, t.ReceivedAt, t.CancelledAt, t.CancelReason, t.Remarks,
-            t.TotalValue,
             t.Lines.OrderBy(l => l.ItemName).Select(l => new TransferLineDto(
-                l.Id, l.ItemId, l.ItemName, l.BatchNumber, l.ExpiryDate, l.Quantity, l.Mrp, l.PurchaseRate, l.SourceBatchId, l.DestinationBatchId,
+                l.Id, l.ItemId, l.ItemName, l.BatchNumber, l.ExpiryDate, l.Quantity, l.SourceBatchId, l.DestinationBatchId,
                 l.ReceivedQuantity)).ToList(),
             t.Version));
     }

@@ -50,7 +50,7 @@ const manifest: ModuleManifest = {
       label: 'Visitor passes',
       to: '/front-office/visitors',
       permission: 'frontoffice.visitors',
-      keywords: ['attendant', 'gate pass'],
+      keywords: ['attendant', 'gate pass', 'management visitor', 'repair', 'maintenance', 'contractor', 'vendor'],
     },
     {
       label: 'Queue display board',

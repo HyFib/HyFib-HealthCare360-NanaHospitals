@@ -677,7 +677,8 @@ the simulator works.
   (not set up, a capture that could not be used) keeps nothing.
 * **Linking the number.** Before asking UIDAI, the number must be the one on the record when the record has one
   (compared by its blind index; a Virtual ID cannot be compared) and must not be linked to another patient. A verified
-  check of an Aadhaar number links it to a record that had none, as registration would (last 4 digits and blind index).
+  check of an Aadhaar number links it to a record that had none (last 4 digits and blind index only, unlike registration: SECURITY.md, "Aadhaar
+  numbers"). Switching this integration on would make the hospital answer to UIDAI's Aadhaar Data Vault rules.
 * **Log.** Each call is logged as `authenticate` with `uid ****<last 4>`, the biometric type, the device and `udc`, and
   `ret`, `err` and `code`; the licence keys, the certificate and the capture are never logged.
 * **Simulator.** Stands in for UIDAI in training: a *training capture* (`RdService.TrainingCapture`, made by the staff

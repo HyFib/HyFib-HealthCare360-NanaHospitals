@@ -283,7 +283,7 @@ internal sealed class SalesReturnRegisterReport : ReportDefinition
             C.Date("date", "Date"),
             C.Text("invoice", "Against invoice"),
             C.Text("store", "Store"),
-            C.Text("reason", "Reason"),
+            C.Note("reason", "Reason"),
             C.Money("taxable", "Taxable value"),
             C.Money("cgst", "CGST"),
             C.Money("sgst", "SGST"),

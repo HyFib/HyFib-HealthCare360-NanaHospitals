@@ -242,6 +242,8 @@ public sealed partial class PatientAccessGuardTests
             "Saves an enquiry the desk took (FrontOfficeEndpoints.SaveEnquiry): the name, phone and details it typed, and a patient id it neither reads nor checks. It answers with the enquiry's id; nothing of a record is read or shown.",
         ["PUT /api/v1/front-office/enquiries/{id:guid}"] =
             "Changes an enquiry the desk took (FrontOfficeEndpoints.SaveEnquiry): the name, phone and details it typed, and a patient id it neither reads nor checks. It answers with no content; nothing of a record is read or shown.",
+        ["POST /api/v1/front-office/hospital-visits/{id:guid}/repair-done"] =
+            "Records what a repair person did and checks them out, by the pass's id (FrontOfficeEndpoints.FinishRepair). A repair pass names no patient, and any other kind of pass is refused. Nothing of a patient is read, shown or changed.",
         ["POST /api/v1/front-office/visitor-passes/{id:guid}/checkout"] =
             "Checks a visitor out by the pass's id (FrontOfficeEndpoints.CloseVisitorPass). Nothing of the patient is read, shown or changed.",
         ["POST /api/v1/front-office/visitor-passes/{id:guid}/revoke"] =

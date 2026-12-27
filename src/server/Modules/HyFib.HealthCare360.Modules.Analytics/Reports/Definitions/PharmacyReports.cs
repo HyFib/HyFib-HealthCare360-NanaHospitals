@@ -132,14 +132,30 @@ internal sealed class PharmacySalesMarginReport : ReportDefinition
 /// <summary>PH-04 / INV-08: near-expiry and expired stock with value.</summary>
 internal sealed class NearExpiryStockReport : ReportDefinition
 {
+    /// <summary>
+    /// The lists of stock nearing its expiry (the Pharmacy overview and Inventory reports) leave out what has already expired, and
+    /// the overview's "All pharmacies" the other stores: their Export asks for these, so the file holds what the list shows.
+    /// </summary>
+    public const string NotYetExpired = "notYetExpired";
+
+    public const string PharmacyStores = "pharmacy";
+
+    private const string Everything = "all";
+
     public override ReportDescriptor Descriptor { get; } = new(
         "near-expiry-stock",
         "Near-expiry and expired stock",
         ReportCategory.Pharmacy,
         "Batches in stock that have expired or expire within the chosen number of days, with their value, soonest first.",
-        "Batches with stock on hand whose expiry date is within the chosen days from today (expired batches included). Value at cost = quantity × purchase rate (excl. GST); value at MRP = quantity × MRP.",
+        "Batches with stock on hand whose expiry date is within the chosen days from today (expired batches included, unless only those not yet expired are chosen). Value at cost = quantity × purchase rate (excl. GST); value at MRP = quantity × MRP.",
         Audience.Stock,
-        [P.Facility(), P.Store(), P.Number(ReportKeys.Days, "Expiring within (days)", 90, 1, 365)],
+        [
+            P.Facility(),
+            P.Store(),
+            P.Choice(ReportKeys.StoreType, "Kind of store", [new(PharmacyStores, "Pharmacy stores")], hint: "Used when no store is chosen. Leave empty for every store."),
+            P.Number(ReportKeys.Days, "Expiring within (days)", 90, 1, 730),
+            P.Choice(ReportKeys.Show, "Show", [new(Everything, "Expired and expiring"), new(NotYetExpired, "Not yet expired")], Everything),
+        ],
         [
             C.Text("store", "Store"),
             C.Text("item", "Item"),
@@ -179,6 +195,7 @@ internal sealed class NearExpiryStockReport : ReportDefinition
             .ToList();
 
         var expired = batches.Where(b => b.Expiry < today).ToList();
+        var withExpired = ctx.Args.Text(ReportKeys.Show) != NotYetExpired;
         var within30 = batches.Where(b => b.Expiry >= today && b.Expiry <= today.AddDays(30)).ToList();
         return new ReportData(rows)
         {
@@ -187,22 +204,33 @@ internal sealed class NearExpiryStockReport : ReportDefinition
             [
                 new("batches", "Batches", batches.Count, ReportValueType.Integer),
                 new("valueAtCost", "Value at cost", Figures.Round2(batches.Sum(b => b.Cost)), ReportValueType.Money),
-                new("expired", "Already expired (cost)", Figures.Round2(expired.Sum(b => b.Cost)), ReportValueType.Money),
+                .. withExpired
+                    ? new ReportFigure[] { new("expired", "Already expired (cost)", Figures.Round2(expired.Sum(b => b.Cost)), ReportValueType.Money) }
+                    : Array.Empty<ReportFigure>(),
                 new("within30", "Expiring in 30 days (cost)", Figures.Round2(within30.Sum(b => b.Cost)), ReportValueType.Money),
             ],
         };
     }
 
     /// <summary>
-    /// Batches with stock on hand that have expired or expire within the chosen days from today, in the chosen store. The query behind
+    /// Batches with stock on hand that have expired or expire within the chosen days from today, in the chosen store (or the pharmacy
+    /// stores), without the expired ones when only those not yet expired are asked for. The query behind
     /// this report and "Expiry report distributor wise", which groups the same batches by the supplier they came from.
     /// </summary>
     public static IQueryable<StockBatch> ExpiringBatches(ReportContext ctx)
     {
-        var limit = ctx.Today.AddDays(ctx.Args.NumberOf(ReportKeys.Days) ?? 90);
+        var today = ctx.Today;
+        var limit = today.AddDays(ctx.Args.NumberOf(ReportKeys.Days) ?? 90);
         var storeId = ctx.Args.StoreId;
-        return ctx.Db.Set<StockBatch>().AsNoTracking()
+        var batches = ctx.Db.Set<StockBatch>().AsNoTracking()
             .Where(b => b.QuantityOnHand > 0 && b.ExpiryDate != null && b.ExpiryDate <= limit && (storeId == null || b.StoreId == storeId));
+        if (storeId is null && ctx.Args.Text(ReportKeys.StoreType) == PharmacyStores)
+        {
+            var pharmacies = ctx.Db.Set<Store>().Where(s => s.Type == StoreType.Pharmacy && s.IsActive);
+            batches = batches.Where(b => pharmacies.Any(s => s.Id == b.StoreId));
+        }
+
+        return ctx.Args.Text(ReportKeys.Show) == NotYetExpired ? batches.Where(b => b.ExpiryDate >= today) : batches;
     }
 
     /// <summary>The plain-language state of an expiring batch (shared with the distributor-wise report).</summary>

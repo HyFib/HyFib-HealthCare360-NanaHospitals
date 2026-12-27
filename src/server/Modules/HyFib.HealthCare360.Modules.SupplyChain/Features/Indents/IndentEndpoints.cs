@@ -8,7 +8,8 @@ namespace HyFib.HealthCare360.Modules.SupplyChain.Features.Indents;
 /// <summary>/api/v1/inventory/indents — department/sub-store requests, approval with reservation, and issue (INV-05).</summary>
 internal static class IndentEndpoints
 {
-    private static readonly string[] Readers = [SupplyChainPermissions.IndentsRaise, SupplyChainPermissions.IndentsIssue, SupplyChainPermissions.StockRead];
+    private static readonly string[] Readers =
+        [SupplyChainPermissions.IndentsRaise, SupplyChainPermissions.IndentsApprove, SupplyChainPermissions.IndentsIssue, SupplyChainPermissions.StockRead];
 
     public static void Map(IEndpointRouteBuilder app)
     {
@@ -22,10 +23,10 @@ internal static class IndentEndpoints
             .RequirePermission(SupplyChainPermissions.IndentsRaise).WithValidation<CreateIndentRequest>();
         group.MapPost("/{id:guid}/approve", async (Guid id, ApproveIndentRequest r, IndentService indents, CancellationToken ct) =>
                 (await indents.ApproveAsync(id, r, ct)).ToNoContent())
-            .RequirePermission(SupplyChainPermissions.IndentsIssue).WithValidation<ApproveIndentRequest>();
+            .RequirePermission(SupplyChainPermissions.IndentsApprove).WithValidation<ApproveIndentRequest>();
         group.MapPost("/{id:guid}/reject", async (Guid id, InventoryReasonRequest r, IndentService indents, CancellationToken ct) =>
                 (await indents.RejectAsync(id, r.Reason, ct)).ToNoContent())
-            .RequirePermission(SupplyChainPermissions.IndentsIssue).WithValidation<InventoryReasonRequest>();
+            .RequirePermission(SupplyChainPermissions.IndentsApprove).WithValidation<InventoryReasonRequest>();
         group.MapPost("/{id:guid}/cancel", async (Guid id, InventoryReasonRequest r, IndentService indents, CancellationToken ct) =>
                 (await indents.CancelAsync(id, r.Reason, ct)).ToNoContent())
             .RequireAnyPermission(SupplyChainPermissions.IndentsRaise, SupplyChainPermissions.IndentsIssue).WithValidation<InventoryReasonRequest>();

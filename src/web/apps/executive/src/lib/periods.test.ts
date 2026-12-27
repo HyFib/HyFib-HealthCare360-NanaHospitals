@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { DEFAULT_PERIOD, isPeriodKey, periodLabel, periodRange, PERIODS } from './periods';
+import { DEFAULT_PERIOD, isPeriodKey, periodLabel, periodRange, PERIODS, recentMonths } from './periods';
 
 describe('periodRange', () => {
   it('gives the dates of each period as of a day', () => {
@@ -35,5 +35,18 @@ describe('period keys', () => {
     expect(isPeriodKey('custom')).toBe(false);
     expect(isPeriodKey(undefined)).toBe(false);
     expect(periodLabel('thisFinancialYear')).toBe('This financial year');
+  });
+});
+
+describe('recentMonths', () => {
+  it('lists the running month first, and goes back over the year', () => {
+    const months = recentMonths('2026-02-28', 4);
+    expect(months.map((m) => m.value)).toEqual(['2026-02-01', '2026-01-01', '2025-12-01', '2025-11-01']);
+    expect(months.map((m) => m.label)).toEqual([
+      'February 2026 (so far)',
+      'January 2026',
+      'December 2025',
+      'November 2025',
+    ]);
   });
 });

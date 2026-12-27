@@ -28,6 +28,12 @@ const DOWNLOADED: Record<ExportFormat, string> = {
   Pdf: 'PDF downloaded',
 };
 
+/** What the export needs of a report: a run's result, or a screen's own list of the same rows. */
+export type ExportSource = Pick<
+  ReportResult,
+  'reportId' | 'parameters' | 'from' | 'to' | 'sort' | 'desc' | 'containsPatientIdentifiers' | 'pdfNotice'
+>;
+
 /**
  * "Export" → Excel, CSV or a print-ready PDF of the whole report as on screen (inputs and sort). Files carry the
  * hospital name, inputs, who generated them and a confidentiality notice; exports of patient lists are confirmed first
@@ -38,7 +44,7 @@ export function ExportMenu({
   disabled,
   appearance = 'secondary',
 }: {
-  result: ReportResult;
+  result: ExportSource;
   disabled?: boolean;
   appearance?: 'primary' | 'secondary';
 }) {

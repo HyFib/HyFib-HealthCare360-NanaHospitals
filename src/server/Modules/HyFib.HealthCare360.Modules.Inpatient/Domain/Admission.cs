@@ -88,6 +88,23 @@ public sealed class Admission : AuditableEntity, IFacilityScoped
     public string? AttendantName { get; set; }
     public string? AttendantRelation { get; set; }
     public string? AttendantPhone { get; set; }
+
+    /// <summary>The attendant's Aadhaar number, encrypted, if they chose to give it (<see cref="KeptAadhaar"/>).</summary>
+    [SensitiveData]
+    public string? AttendantAadhaarCipher { get; private set; }
+
+    /// <summary>Its last four digits, all that is shown of it.</summary>
+    public string? AttendantAadhaarLast4 { get; private set; }
+
+    /// <summary>Blind index of it, to find the stay by.</summary>
+    [SensitiveData]
+    public string? AttendantAadhaarIndex { get; private set; }
+
+    /// <summary>When the desk ticked that the attendant agreed to give it.</summary>
+    public DateTimeOffset? AttendantAadhaarConsentAt { get; private set; }
+
+    /// <summary>The member of staff who ticked it.</summary>
+    public Guid? AttendantAadhaarConsentBy { get; private set; }
     public string? Notes { get; set; }
 
     public DateTimeOffset? DischargeInitiatedAt { get; set; }
@@ -101,6 +118,22 @@ public sealed class Admission : AuditableEntity, IFacilityScoped
 
     /// <summary>The patient still occupies a bed (admitted or discharge in progress).</summary>
     public bool IsActive => Status is AdmissionStatus.Admitted or AdmissionStatus.DischargeInitiated;
+
+    /// <summary>Keeps the Aadhaar number the attendant gave, with the desk's tick that they agreed.</summary>
+    public void KeepAttendantAadhaar(KeptAadhaar number, AadhaarConsent consent)
+    {
+        ArgumentNullException.ThrowIfNull(number);
+        ArgumentNullException.ThrowIfNull(consent);
+        (AttendantAadhaarCipher, AttendantAadhaarLast4, AttendantAadhaarIndex) = (number.Cipher, number.Last4, number.Index);
+        (AttendantAadhaarConsentAt, AttendantAadhaarConsentBy) = (consent.At, consent.By);
+    }
+
+    /// <summary>Takes the attendant's Aadhaar number off the stay: they asked for it, or the attendant is someone else.</summary>
+    public void RemoveAttendantAadhaar()
+    {
+        AttendantAadhaarCipher = AttendantAadhaarLast4 = AttendantAadhaarIndex = null;
+        (AttendantAadhaarConsentAt, AttendantAadhaarConsentBy) = (null, null);
+    }
 
     /// <summary>Call once numbers are allocated and the bed is occupied: Billing opens the IP account from this event.</summary>
     public void MarkAdmitted(Guid? bedServiceItemId) =>

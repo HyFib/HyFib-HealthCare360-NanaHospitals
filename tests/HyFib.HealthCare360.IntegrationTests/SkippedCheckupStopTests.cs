@@ -146,7 +146,7 @@ public sealed class SkippedCheckupStopTests(HospitalServer server)
     /// <summary>A check-up of <paramref name="items"/>, booked at the desk for today and checked in.</summary>
     private async Task<BookingDto> CheckedInAsync(ApiClient frontOffice, ApiClient doctor, Guid patientId, params PackageItemRequest[] items)
     {
-        var package = await server.SaveCheckupPackageAsync(frontOffice, new SavePackageRequest(
+        var package = await server.SaveCheckupPackageAsync(new SavePackageRequest(
             "HC-SK" + Letters(8), "Skipped stop screen", null, PackageGender.Any, MinAgeYears: null, MaxAgeYears: null, Price: 1200m, IsActive: true,
             [.. items], Version: null));
         var today = server.Services.GetRequiredService<TimeProvider>().Today();

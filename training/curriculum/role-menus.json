@@ -143,7 +143,8 @@
       "analytics.finance.read",
       "analytics.clinical.read",
       "analytics.pharmacy.read",
-      "analytics.pharmacy.patients.read"
+      "analytics.pharmacy.patients.read",
+      "analytics.consumables.read"
      ]
     },
     {
@@ -154,7 +155,8 @@
       "analytics.finance.read",
       "analytics.clinical.read",
       "analytics.pharmacy.read",
-      "analytics.pharmacy.patients.read"
+      "analytics.pharmacy.patients.read",
+      "analytics.consumables.read"
      ]
     },
     {
@@ -165,7 +167,8 @@
       "analytics.finance.read",
       "analytics.clinical.read",
       "analytics.pharmacy.read",
-      "analytics.pharmacy.patients.read"
+      "analytics.pharmacy.patients.read",
+      "analytics.consumables.read"
      ]
     },
     {
@@ -183,7 +186,8 @@
       "analytics.finance.read",
       "analytics.clinical.read",
       "analytics.pharmacy.read",
-      "analytics.pharmacy.patients.read"
+      "analytics.pharmacy.patients.read",
+      "analytics.consumables.read"
      ]
     },
     {
@@ -1401,6 +1405,7 @@
      "to": "/inventory/indents",
      "permission": [
       "inventory.indents.raise",
+      "inventory.indents.approve",
       "inventory.indents.issue",
       "inventory.stock.read"
      ]
@@ -1446,6 +1451,7 @@
       "inventory.items.manage",
       "inventory.stock.read",
       "inventory.indents.raise",
+      "inventory.indents.approve",
       "inventory.indents.issue",
       "inventory.transfers",
       "inventory.counts",
@@ -1461,6 +1467,7 @@
       "inventory.items.manage",
       "inventory.stock.read",
       "inventory.indents.raise",
+      "inventory.indents.approve",
       "inventory.indents.issue",
       "inventory.transfers",
       "inventory.counts",
@@ -1476,6 +1483,7 @@
       "inventory.items.manage",
       "inventory.stock.read",
       "inventory.indents.raise",
+      "inventory.indents.approve",
       "inventory.indents.issue",
       "inventory.transfers",
       "inventory.counts",
@@ -1944,7 +1952,8 @@
      "label": "Packages",
      "to": "/health-checkups/packages",
      "permission": [
-      "healthcheck.manage"
+      "healthcheck.manage",
+      "healthcheck.packages.manage"
      ]
     },
     {
@@ -2577,7 +2586,8 @@
         "analytics.finance.read",
         "analytics.clinical.read",
         "analytics.pharmacy.read",
-        "analytics.pharmacy.patients.read"
+        "analytics.pharmacy.patients.read",
+        "analytics.consumables.read"
        ]
       },
       {
@@ -2588,7 +2598,8 @@
         "analytics.finance.read",
         "analytics.clinical.read",
         "analytics.pharmacy.read",
-        "analytics.pharmacy.patients.read"
+        "analytics.pharmacy.patients.read",
+        "analytics.consumables.read"
        ]
       },
       {
@@ -2599,7 +2610,8 @@
         "analytics.finance.read",
         "analytics.clinical.read",
         "analytics.pharmacy.read",
-        "analytics.pharmacy.patients.read"
+        "analytics.pharmacy.patients.read",
+        "analytics.consumables.read"
        ]
       },
       {
@@ -2617,7 +2629,8 @@
         "analytics.finance.read",
         "analytics.clinical.read",
         "analytics.pharmacy.read",
-        "analytics.pharmacy.patients.read"
+        "analytics.pharmacy.patients.read",
+        "analytics.consumables.read"
        ]
       },
       {
@@ -3835,6 +3848,7 @@
        "to": "/inventory/indents",
        "permission": [
         "inventory.indents.raise",
+        "inventory.indents.approve",
         "inventory.indents.issue",
         "inventory.stock.read"
        ]
@@ -3880,6 +3894,7 @@
         "inventory.items.manage",
         "inventory.stock.read",
         "inventory.indents.raise",
+        "inventory.indents.approve",
         "inventory.indents.issue",
         "inventory.transfers",
         "inventory.counts",
@@ -3895,6 +3910,7 @@
         "inventory.items.manage",
         "inventory.stock.read",
         "inventory.indents.raise",
+        "inventory.indents.approve",
         "inventory.indents.issue",
         "inventory.transfers",
         "inventory.counts",
@@ -3910,6 +3926,7 @@
         "inventory.items.manage",
         "inventory.stock.read",
         "inventory.indents.raise",
+        "inventory.indents.approve",
         "inventory.indents.issue",
         "inventory.transfers",
         "inventory.counts",
@@ -4378,7 +4395,8 @@
        "label": "Packages",
        "to": "/health-checkups/packages",
        "permission": [
-        "healthcheck.manage"
+        "healthcheck.manage",
+        "healthcheck.packages.manage"
        ]
       },
       {
@@ -4861,6 +4879,10 @@
    "mfa": "required-by-role",
    "permissions": [
     {
+     "name": "aadhaar.open",
+     "description": "See an Aadhaar number in full, with a reason (others see its last four digits); each opening is recorded"
+    },
+    {
      "name": "abdm.export",
      "description": "Export discharge summaries, lab reports, radiology and cardiology reports, consultation notes, prescriptions and bills as ABDM health records, and link them to the patient's ABHA (every export and link is audited). Staff only: it does not check the record-sharing consent, so never give it to an integration service account"
     },
@@ -4935,6 +4957,10 @@
     {
      "name": "analytics.clinical.read",
      "description": "View clinical quality reports, including reports that list individual patients (audited)"
+    },
+    {
+     "name": "analytics.consumables.read",
+     "description": "View and download the consumables by department report: what the stores issued to each department"
     },
     {
      "name": "analytics.dashboards.manage",
@@ -5250,7 +5276,11 @@
     },
     {
      "name": "healthcheck.manage",
-     "description": "Maintain health packages, book and run health checkups (including corporate batches)"
+     "description": "Book and run health checkups (including corporate batches)"
+    },
+    {
+     "name": "healthcheck.packages.manage",
+     "description": "Create and edit health packages: their tests, who they are for and their price"
     },
     {
      "name": "housekeeping.manage",
@@ -5393,8 +5423,12 @@
      "description": "Approve a drug made less strictly handled (no longer controlled or high-alert, or a lower schedule) or an item taken off the cold chain (not your own)"
     },
     {
+     "name": "inventory.indents.approve",
+     "description": "Approve or reject indents (stock requests) raised by someone else"
+    },
+    {
      "name": "inventory.indents.issue",
-     "description": "Approve, reserve and issue indents from a store"
+     "description": "Issue approved indents from a store, and short-close them"
     },
     {
      "name": "inventory.indents.raise",
@@ -5483,6 +5517,10 @@
     {
      "name": "ot.theatres.manage",
      "description": "Add and edit operation theatres"
+    },
+    {
+     "name": "patients.aadhaar.record",
+     "description": "Add a patient's Aadhaar number at any desk when none is on record (only its last four digits then show)"
     },
     {
      "name": "patients.back_entry",
@@ -5909,7 +5947,8 @@
         "analytics.finance.read",
         "analytics.clinical.read",
         "analytics.pharmacy.read",
-        "analytics.pharmacy.patients.read"
+        "analytics.pharmacy.patients.read",
+        "analytics.consumables.read"
        ]
       },
       {
@@ -5920,7 +5959,8 @@
         "analytics.finance.read",
         "analytics.clinical.read",
         "analytics.pharmacy.read",
-        "analytics.pharmacy.patients.read"
+        "analytics.pharmacy.patients.read",
+        "analytics.consumables.read"
        ]
       },
       {
@@ -5931,7 +5971,8 @@
         "analytics.finance.read",
         "analytics.clinical.read",
         "analytics.pharmacy.read",
-        "analytics.pharmacy.patients.read"
+        "analytics.pharmacy.patients.read",
+        "analytics.consumables.read"
        ]
       },
       {
@@ -5949,7 +5990,8 @@
         "analytics.finance.read",
         "analytics.clinical.read",
         "analytics.pharmacy.read",
-        "analytics.pharmacy.patients.read"
+        "analytics.pharmacy.patients.read",
+        "analytics.consumables.read"
        ]
       },
       {
@@ -6996,6 +7038,7 @@
        "to": "/inventory/indents",
        "permission": [
         "inventory.indents.raise",
+        "inventory.indents.approve",
         "inventory.indents.issue",
         "inventory.stock.read"
        ]
@@ -7041,6 +7084,7 @@
         "inventory.items.manage",
         "inventory.stock.read",
         "inventory.indents.raise",
+        "inventory.indents.approve",
         "inventory.indents.issue",
         "inventory.transfers",
         "inventory.counts",
@@ -7056,6 +7100,7 @@
         "inventory.items.manage",
         "inventory.stock.read",
         "inventory.indents.raise",
+        "inventory.indents.approve",
         "inventory.indents.issue",
         "inventory.transfers",
         "inventory.counts",
@@ -7071,6 +7116,7 @@
         "inventory.items.manage",
         "inventory.stock.read",
         "inventory.indents.raise",
+        "inventory.indents.approve",
         "inventory.indents.issue",
         "inventory.transfers",
         "inventory.counts",
@@ -7495,7 +7541,8 @@
        "label": "Packages",
        "to": "/health-checkups/packages",
        "permission": [
-        "healthcheck.manage"
+        "healthcheck.manage",
+        "healthcheck.packages.manage"
        ]
       },
       {
@@ -9291,6 +9338,10 @@
      "description": "View theatres, the OT calendar and surgery records"
     },
     {
+     "name": "patients.aadhaar.record",
+     "description": "Add a patient's Aadhaar number at any desk when none is on record (only its last four digits then show)"
+    },
+    {
      "name": "patients.back_entry",
      "description": "Ask for a late back-entry of paper records older than their window"
     },
@@ -10060,6 +10111,7 @@
        "to": "/inventory/indents",
        "permission": [
         "inventory.indents.raise",
+        "inventory.indents.approve",
         "inventory.indents.issue",
         "inventory.stock.read"
        ]
@@ -10071,6 +10123,7 @@
         "inventory.items.manage",
         "inventory.stock.read",
         "inventory.indents.raise",
+        "inventory.indents.approve",
         "inventory.indents.issue",
         "inventory.transfers",
         "inventory.counts",
@@ -10086,6 +10139,7 @@
         "inventory.items.manage",
         "inventory.stock.read",
         "inventory.indents.raise",
+        "inventory.indents.approve",
         "inventory.indents.issue",
         "inventory.transfers",
         "inventory.counts",
@@ -10101,6 +10155,7 @@
         "inventory.items.manage",
         "inventory.stock.read",
         "inventory.indents.raise",
+        "inventory.indents.approve",
         "inventory.indents.issue",
         "inventory.transfers",
         "inventory.counts",
@@ -10555,7 +10610,7 @@
     },
     {
      "name": "healthcheck.manage",
-     "description": "Maintain health packages, book and run health checkups (including corporate batches)"
+     "description": "Book and run health checkups (including corporate batches)"
     },
     {
      "name": "hr.self",
@@ -10584,6 +10639,10 @@
     {
      "name": "masters.read",
      "description": "View facilities, departments, doctors and services"
+    },
+    {
+     "name": "patients.aadhaar.record",
+     "description": "Add a patient's Aadhaar number at any desk when none is on record (only its last four digits then show)"
     },
     {
      "name": "patients.back_entry",
@@ -10799,7 +10858,8 @@
         "analytics.finance.read",
         "analytics.clinical.read",
         "analytics.pharmacy.read",
-        "analytics.pharmacy.patients.read"
+        "analytics.pharmacy.patients.read",
+        "analytics.consumables.read"
        ]
       },
       {
@@ -10810,7 +10870,8 @@
         "analytics.finance.read",
         "analytics.clinical.read",
         "analytics.pharmacy.read",
-        "analytics.pharmacy.patients.read"
+        "analytics.pharmacy.patients.read",
+        "analytics.consumables.read"
        ]
       },
       {
@@ -10821,7 +10882,8 @@
         "analytics.finance.read",
         "analytics.clinical.read",
         "analytics.pharmacy.read",
-        "analytics.pharmacy.patients.read"
+        "analytics.pharmacy.patients.read",
+        "analytics.consumables.read"
        ]
       },
       {
@@ -10832,7 +10894,8 @@
         "analytics.finance.read",
         "analytics.clinical.read",
         "analytics.pharmacy.read",
-        "analytics.pharmacy.patients.read"
+        "analytics.pharmacy.patients.read",
+        "analytics.consumables.read"
        ]
       }
      ]
@@ -11256,7 +11319,8 @@
        "label": "Packages",
        "to": "/health-checkups/packages",
        "permission": [
-        "healthcheck.manage"
+        "healthcheck.manage",
+        "healthcheck.packages.manage"
        ]
       },
       {
@@ -11387,6 +11451,10 @@
     {
      "name": "masters.read",
      "description": "View facilities, departments, doctors and services"
+    },
+    {
+     "name": "patients.aadhaar.record",
+     "description": "Add a patient's Aadhaar number at any desk when none is on record (only its last four digits then show)"
     },
     {
      "name": "patients.back_entry",
@@ -12461,6 +12529,10 @@
      "description": "View facilities, departments, doctors and services"
     },
     {
+     "name": "patients.aadhaar.record",
+     "description": "Add a patient's Aadhaar number at any desk when none is on record (only its last four digits then show)"
+    },
+    {
      "name": "patients.contact.read",
      "description": "See patients' phone numbers, email and address in full (others see them masked); needed to edit a patient"
     },
@@ -13197,7 +13269,8 @@
         "analytics.finance.read",
         "analytics.clinical.read",
         "analytics.pharmacy.read",
-        "analytics.pharmacy.patients.read"
+        "analytics.pharmacy.patients.read",
+        "analytics.consumables.read"
        ]
       },
       {
@@ -13208,7 +13281,8 @@
         "analytics.finance.read",
         "analytics.clinical.read",
         "analytics.pharmacy.read",
-        "analytics.pharmacy.patients.read"
+        "analytics.pharmacy.patients.read",
+        "analytics.consumables.read"
        ]
       },
       {
@@ -13219,7 +13293,8 @@
         "analytics.finance.read",
         "analytics.clinical.read",
         "analytics.pharmacy.read",
-        "analytics.pharmacy.patients.read"
+        "analytics.pharmacy.patients.read",
+        "analytics.consumables.read"
        ]
       },
       {
@@ -13230,7 +13305,8 @@
         "analytics.finance.read",
         "analytics.clinical.read",
         "analytics.pharmacy.read",
-        "analytics.pharmacy.patients.read"
+        "analytics.pharmacy.patients.read",
+        "analytics.consumables.read"
        ]
       }
      ]
@@ -13511,6 +13587,7 @@
        "to": "/inventory/indents",
        "permission": [
         "inventory.indents.raise",
+        "inventory.indents.approve",
         "inventory.indents.issue",
         "inventory.stock.read"
        ]
@@ -13556,6 +13633,7 @@
         "inventory.items.manage",
         "inventory.stock.read",
         "inventory.indents.raise",
+        "inventory.indents.approve",
         "inventory.indents.issue",
         "inventory.transfers",
         "inventory.counts",
@@ -13571,6 +13649,7 @@
         "inventory.items.manage",
         "inventory.stock.read",
         "inventory.indents.raise",
+        "inventory.indents.approve",
         "inventory.indents.issue",
         "inventory.transfers",
         "inventory.counts",
@@ -13586,6 +13665,7 @@
         "inventory.items.manage",
         "inventory.stock.read",
         "inventory.indents.raise",
+        "inventory.indents.approve",
         "inventory.indents.issue",
         "inventory.transfers",
         "inventory.counts",
@@ -13706,6 +13786,10 @@
     {
      "name": "masters.read",
      "description": "View facilities, departments, doctors and services"
+    },
+    {
+     "name": "patients.aadhaar.record",
+     "description": "Add a patient's Aadhaar number at any desk when none is on record (only its last four digits then show)"
     },
     {
      "name": "patients.read",
@@ -15350,8 +15434,12 @@
      "description": "Run physical stock counts and raise stock adjustments"
     },
     {
+     "name": "inventory.indents.approve",
+     "description": "Approve or reject indents (stock requests) raised by someone else"
+    },
+    {
      "name": "inventory.indents.issue",
-     "description": "Approve, reserve and issue indents from a store"
+     "description": "Issue approved indents from a store, and short-close them"
     },
     {
      "name": "inventory.indents.raise",
@@ -15565,6 +15653,7 @@
        "to": "/inventory/indents",
        "permission": [
         "inventory.indents.raise",
+        "inventory.indents.approve",
         "inventory.indents.issue",
         "inventory.stock.read"
        ]
@@ -15610,6 +15699,7 @@
         "inventory.items.manage",
         "inventory.stock.read",
         "inventory.indents.raise",
+        "inventory.indents.approve",
         "inventory.indents.issue",
         "inventory.transfers",
         "inventory.counts",
@@ -15625,6 +15715,7 @@
         "inventory.items.manage",
         "inventory.stock.read",
         "inventory.indents.raise",
+        "inventory.indents.approve",
         "inventory.indents.issue",
         "inventory.transfers",
         "inventory.counts",
@@ -15640,6 +15731,7 @@
         "inventory.items.manage",
         "inventory.stock.read",
         "inventory.indents.raise",
+        "inventory.indents.approve",
         "inventory.indents.issue",
         "inventory.transfers",
         "inventory.counts",
@@ -16050,6 +16142,7 @@
        "to": "/inventory/indents",
        "permission": [
         "inventory.indents.raise",
+        "inventory.indents.approve",
         "inventory.indents.issue",
         "inventory.stock.read"
        ]
@@ -16095,6 +16188,7 @@
         "inventory.items.manage",
         "inventory.stock.read",
         "inventory.indents.raise",
+        "inventory.indents.approve",
         "inventory.indents.issue",
         "inventory.transfers",
         "inventory.counts",
@@ -16110,6 +16204,7 @@
         "inventory.items.manage",
         "inventory.stock.read",
         "inventory.indents.raise",
+        "inventory.indents.approve",
         "inventory.indents.issue",
         "inventory.transfers",
         "inventory.counts",
@@ -16125,6 +16220,7 @@
         "inventory.items.manage",
         "inventory.stock.read",
         "inventory.indents.raise",
+        "inventory.indents.approve",
         "inventory.indents.issue",
         "inventory.transfers",
         "inventory.counts",
@@ -16580,7 +16676,8 @@
         "analytics.finance.read",
         "analytics.clinical.read",
         "analytics.pharmacy.read",
-        "analytics.pharmacy.patients.read"
+        "analytics.pharmacy.patients.read",
+        "analytics.consumables.read"
        ]
       },
       {
@@ -16591,7 +16688,8 @@
         "analytics.finance.read",
         "analytics.clinical.read",
         "analytics.pharmacy.read",
-        "analytics.pharmacy.patients.read"
+        "analytics.pharmacy.patients.read",
+        "analytics.consumables.read"
        ]
       },
       {
@@ -16602,7 +16700,8 @@
         "analytics.finance.read",
         "analytics.clinical.read",
         "analytics.pharmacy.read",
-        "analytics.pharmacy.patients.read"
+        "analytics.pharmacy.patients.read",
+        "analytics.consumables.read"
        ]
       },
       {
@@ -16613,7 +16712,8 @@
         "analytics.finance.read",
         "analytics.clinical.read",
         "analytics.pharmacy.read",
-        "analytics.pharmacy.patients.read"
+        "analytics.pharmacy.patients.read",
+        "analytics.consumables.read"
        ]
       }
      ]
@@ -20215,7 +20315,8 @@
         "analytics.finance.read",
         "analytics.clinical.read",
         "analytics.pharmacy.read",
-        "analytics.pharmacy.patients.read"
+        "analytics.pharmacy.patients.read",
+        "analytics.consumables.read"
        ]
       },
       {
@@ -20226,7 +20327,8 @@
         "analytics.finance.read",
         "analytics.clinical.read",
         "analytics.pharmacy.read",
-        "analytics.pharmacy.patients.read"
+        "analytics.pharmacy.patients.read",
+        "analytics.consumables.read"
        ]
       },
       {
@@ -20237,7 +20339,8 @@
         "analytics.finance.read",
         "analytics.clinical.read",
         "analytics.pharmacy.read",
-        "analytics.pharmacy.patients.read"
+        "analytics.pharmacy.patients.read",
+        "analytics.consumables.read"
        ]
       },
       {
@@ -20248,7 +20351,8 @@
         "analytics.finance.read",
         "analytics.clinical.read",
         "analytics.pharmacy.read",
-        "analytics.pharmacy.patients.read"
+        "analytics.pharmacy.patients.read",
+        "analytics.consumables.read"
        ]
       }
      ]
@@ -20902,7 +21006,8 @@
         "analytics.finance.read",
         "analytics.clinical.read",
         "analytics.pharmacy.read",
-        "analytics.pharmacy.patients.read"
+        "analytics.pharmacy.patients.read",
+        "analytics.consumables.read"
        ]
       },
       {
@@ -20913,7 +21018,8 @@
         "analytics.finance.read",
         "analytics.clinical.read",
         "analytics.pharmacy.read",
-        "analytics.pharmacy.patients.read"
+        "analytics.pharmacy.patients.read",
+        "analytics.consumables.read"
        ]
       },
       {
@@ -20924,7 +21030,8 @@
         "analytics.finance.read",
         "analytics.clinical.read",
         "analytics.pharmacy.read",
-        "analytics.pharmacy.patients.read"
+        "analytics.pharmacy.patients.read",
+        "analytics.consumables.read"
        ]
       },
       {
@@ -20935,7 +21042,8 @@
         "analytics.finance.read",
         "analytics.clinical.read",
         "analytics.pharmacy.read",
-        "analytics.pharmacy.patients.read"
+        "analytics.pharmacy.patients.read",
+        "analytics.consumables.read"
        ]
       }
      ]
@@ -21453,7 +21561,8 @@
         "analytics.finance.read",
         "analytics.clinical.read",
         "analytics.pharmacy.read",
-        "analytics.pharmacy.patients.read"
+        "analytics.pharmacy.patients.read",
+        "analytics.consumables.read"
        ]
       },
       {
@@ -21464,7 +21573,8 @@
         "analytics.finance.read",
         "analytics.clinical.read",
         "analytics.pharmacy.read",
-        "analytics.pharmacy.patients.read"
+        "analytics.pharmacy.patients.read",
+        "analytics.consumables.read"
        ]
       },
       {
@@ -21475,7 +21585,8 @@
         "analytics.finance.read",
         "analytics.clinical.read",
         "analytics.pharmacy.read",
-        "analytics.pharmacy.patients.read"
+        "analytics.pharmacy.patients.read",
+        "analytics.consumables.read"
        ]
       },
       {
@@ -21486,7 +21597,8 @@
         "analytics.finance.read",
         "analytics.clinical.read",
         "analytics.pharmacy.read",
-        "analytics.pharmacy.patients.read"
+        "analytics.pharmacy.patients.read",
+        "analytics.consumables.read"
        ]
       },
       {
