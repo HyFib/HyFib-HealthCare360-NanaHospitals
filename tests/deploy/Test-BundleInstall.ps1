@@ -27,10 +27,12 @@
          server hands out against the fingerprint in the record, the scheduled tasks, the firewall rules, the version,
          and the installers the bundle carries as signed by EnterpriseDB and Microsoft;
       6. installs HC360 Desktop as START-HERE.txt says for a trial workstation, and checks it;
-      7. updates that server, given the next build's bundle (-NextBundleRoot): first from a copy whose settings stop HC360 as
-         it starts, which must end with the build before back and running; then from the zip, as a hospital downloads it,
-         with HC360-Setup beside it: a wrong SHA-256 must change nothing, the right one updates the server and HC360
-         Desktop; then once more from the Start menu's program, which finds nothing to change;
+      7. updates that server, given the next build's bundle (-NextBundleRoot): first with the right on the program folder
+         that File Explorer gives an administrator's own account, which must be refused with HC360 running, and put right by
+         the command the refusal gives; then from a copy whose settings stop HC360 as it starts, which must end with the
+         build before back and running; then from the zip, as a hospital downloads it, with HC360-Setup beside it: a wrong
+         SHA-256 must change nothing, the right one updates the server and HC360 Desktop; then once more from the Start
+         menu's program, which finds nothing to change;
       8. removes the test server as LOAD-TESTS.md says ("Removing the test server"), and runs the guided installer's
          guard step again: it must find nothing left of it.
     Exit code 1 when a check fails. The records, the preflight reports and, when a step fails, the logs go to
@@ -415,6 +417,29 @@ try {
         $brokenPackage = Join-Path $brokenBundle $server
         Expand-Archive -LiteralPath (Join-Path $brokenBundle "$server.zip") -DestinationPath $brokenPackage
         Set-Content -LiteralPath (Join-Path $brokenPackage 'server\appsettings.json') -Value '{ "HealthCare360": ' -Encoding ASCII
+
+        # The program folder as File Explorer leaves it when an administrator opens one closed to users and clicks
+        # Continue: their own account has full control of it. The update stops with HC360 running, and gives the command
+        # that takes the right out; the updates after it go through.
+        $programDir = Split-Path -Parent $serverExe
+        $users = @((Get-Acl -LiteralPath $programDir).GetAccessRules($true, $true, [System.Security.Principal.SecurityIdentifier]) | Where-Object { $_.IdentityReference.Value -eq 'S-1-5-32-545' } | ForEach-Object { "$($_.FileSystemRights)" })
+        Assert (($users -join ' | ') -eq 'ReadAndExecute, Synchronize') "users may read the program folder and change nothing in it, so File Explorer has nothing to ask there (found: $($users -join ' | '))"
+        $own = [System.Security.Principal.WindowsIdentity]::GetCurrent().User.Value
+        icacls.exe $programDir /grant "*$($own):(OI)(CI)F" /Q | Out-Null
+        $process = (Get-CimInstance Win32_Service -Filter "Name='HC360Server'").ProcessId
+        $global:LASTEXITCODE = 0
+        Invoke-Guided (Join-Path $brokenPackage 'deploy') @{ Mode = 'Update'; Confirmed = $true }
+        $openedCode = $LASTEXITCODE
+        $state = Read-DeploymentState (Join-Path $brokenPackage 'deployment-record\update-state.json')
+        Save-Evidence (Join-Path $brokenPackage 'deployment-record') 'update-refused-record'
+        $openedNote = Get-StepNote $state 'update'
+        Assert ($openedCode -eq 1 -and (Get-StepStatus $state 'update') -eq 'failed' -and $openedNote -match 'HC360 was not changed') "an administrator's own right on the program folder stops the update, exit code $($openedCode): $openedNote"
+        Assert ((Get-CimInstance Win32_Service -Filter "Name='HC360Server'").ProcessId -eq $process) 'and HC360 did not stop for it'
+        $commands = @($openedNote -split '\r?\n' | Where-Object { $_ -match '^\s+icacls ' })
+        Assert ($commands.Count -eq 1) 'its message gives one command to put it right, on a line of its own'
+        if ($commands.Count -eq 1) { . ([scriptblock]::Create($commands[0])) | Out-Host }
+        else { icacls.exe $programDir /remove:g "*$own" /Q | Out-Null }
+
         $global:LASTEXITCODE = 0
         Invoke-Guided (Join-Path $brokenPackage 'deploy') @{ Mode = 'Update'; Confirmed = $true }
         $brokenCode = $LASTEXITCODE
