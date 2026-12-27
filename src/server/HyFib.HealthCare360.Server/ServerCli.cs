@@ -94,6 +94,8 @@ internal static class ServerCli
               run, checks each document by its QuickXorHash, and tells the primary, through the folder, how it went.
               Enable-HC360DocumentCopy.ps1 -Standby runs it every minute; run it once more before HC360 starts on a
               promoted standby. Exit code 2 when a document did not come; the next run fetches it.
+              On a rebuilt server whose documents were copied to a personal account's OneDrive: run it once the database and
+              the keys are restored, before HC360 starts.
 
           settings protect [--data-dir <folder>]
               Protects the secrets in config\hc360.settings.json with Windows DPAPI for this machine: every connection string
