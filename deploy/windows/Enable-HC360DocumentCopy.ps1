@@ -19,8 +19,16 @@
       which fills the documents folder every minute as SYSTEM, and runs it once.
 
     -NewCertificate makes a new certificate: System health says so 30 days before the one in use expires. Upload the new
-    .cer, run this again, then remove the old certificate from the app registration. -Remove turns the copy off on this
-    machine: its settings, the task and its certificates go; the folder in OneDrive is left as it is.
+    .cer, run this again, then remove the old certificate from the app registration.
+
+    A hospital without Microsoft 365 may use a personal Microsoft account's OneDrive instead: -PersonalAccount, with the app
+    registration's -ClientId alone. There is no certificate and no drive to name: the script writes the settings and starts
+    HC360 again, and an administrator then connects the OneDrive in HC360 (Administration > Backups > Documents in OneDrive),
+    where its owner signs in at Microsoft's own page. DEPLOYMENT.md, "Documents in a personal OneDrive", has the steps and
+    what the hospital should weigh first. It fills no standby.
+
+    -Remove turns the copy off on this machine: its settings, the task and its certificates go; the folder in OneDrive is
+    left as it is.
 
 .PARAMETER TenantId
     The hospital's Microsoft Entra tenant: its ID (Directory (tenant) ID), or a domain of it. Read from the settings when
@@ -39,6 +47,10 @@
 .PARAMETER Standby
     This machine is the warm standby: fill its documents folder from OneDrive every minute, rather than copy to it.
 
+.PARAMETER PersonalAccount
+    Copy to a personal Microsoft account's OneDrive, which its owner signs in to from HC360, rather than to a OneDrive of the
+    hospital's Microsoft 365. Needs -ClientId alone (or the one in the settings), and is not for the standby.
+
 .PARAMETER NewCertificate
     Make a new certificate for this machine even though the one it has is still good.
 
@@ -52,6 +64,10 @@
 .EXAMPLE
     # On the standby, the same way
     .\Enable-HC360DocumentCopy.ps1 -TenantId 2f4a… -ClientId 6f0c… -DriveId 'b!x4…' -Standby
+
+.EXAMPLE
+    # A personal account's OneDrive; then connect it in HC360, Administration > Backups > Documents in OneDrive
+    .\Enable-HC360DocumentCopy.ps1 -PersonalAccount -ClientId 6f0c…
 #>
 [CmdletBinding()]
 param(
@@ -60,6 +76,7 @@ param(
     [string] $DriveId,
     [string] $Folder,
     [switch] $Standby,
+    [switch] $PersonalAccount,
     [switch] $NewCertificate,
     [switch] $Remove,
     [string] $DataDirectory = (Join-Path $env:ProgramData 'HyFib\HealthCare360'),
@@ -195,6 +212,16 @@ function Get-CheckArguments([string] $Tenant, [string] $Client, [string] $Thumbp
     return , $arguments
 }
 
+# Why the parameters do not go together with -PersonalAccount; $null when they do.
+function Get-PersonalAccountProblem([string] $Client, [string[]] $Given) {
+    $other = @($Given | Where-Object { $_ })
+    if ($other -contains 'Standby') { return 'A personal account''s OneDrive fills no standby: run -PersonalAccount on the primary alone (DEPLOYMENT.md, "Documents in a personal OneDrive").' }
+    if ($other) { return "A personal account's OneDrive has no $(($other | ForEach-Object { "-$_" }) -join ', '): give -PersonalAccount and -ClientId alone." }
+    $id = [guid]::Empty
+    if (-not [guid]::TryParse($Client, [ref] $id)) { return "Give -ClientId, the app registration's Application (client) ID: '$Client' is not one." }
+    return $null
+}
+
 # Takes HealthCare360:DocumentCopy out of $Settings; true when it was there.
 function Remove-DocumentCopySettings($Settings) {
     $nested = Find-Setting $Settings 'HealthCare360'
@@ -267,6 +294,25 @@ foreach ($pair in @(@('TenantId', [ref] $TenantId), @('ClientId', [ref] $ClientI
     if (-not $pair[1].Value) { $set = Find-Setting $settings "${Section}:$($pair[0])"; if ($set) { $pair[1].Value = "$($set.Value)" } }
 }
 if (-not $Folder) { $Folder = 'HC360' }
+
+# ---------------------------------------------------------------- a personal account's OneDrive
+if ($PersonalAccount) {
+    $given = @(@('Standby', 'NewCertificate', 'TenantId', 'DriveId') | Where-Object { $PSBoundParameters.ContainsKey($_) })
+    $problem = Get-PersonalAccountProblem $ClientId $given
+    if ($problem) { throw $problem }
+    Write-Step "Setting the copy up for a personal account's OneDrive ($Section in $settingsFile)"
+    # The hospital's Microsoft 365, set up before, is named no more; its certificates stay until -Remove.
+    $null = Remove-DocumentCopySettings $settings
+    foreach ($pair in @(@('Account', 'Personal'), @('ClientId', $ClientId), @('Folder', $Folder))) { $null = Set-Setting $settings "${Section}:$($pair[0])" $pair[1] -Replace }
+    Save-SettingsFile $settings $before @($before.Keys | Where-Object { $_ -like "$Section*" }) $settingsFile
+    $service = Get-Service -Name $ServiceName -ErrorAction SilentlyContinue
+    if ($service -and $service.Status -eq 'Running') { Restart-Service -Name $ServiceName; Write-Host '    HC360 started again.' }
+    Write-Host ''
+    Write-Host 'Nothing is copied yet. In HC360, as a system administrator, open Administration > Backups > Documents in OneDrive' -ForegroundColor Yellow
+    Write-Host 'and press Connect OneDrive. The account''s owner types the code it shows at Microsoft''s page and signs in there.' -ForegroundColor Yellow
+    return
+}
+
 foreach ($missing in @(@{ Name = 'TenantId'; Value = $TenantId }, @{ Name = 'ClientId'; Value = $ClientId }, @{ Name = 'DriveId'; Value = $DriveId }) | Where-Object { -not $_.Value }) {
     throw "Give -$($missing.Name): it is not in $settingsFile yet (DEPLOYMENT.md, ""Documents in OneDrive"", says where the administrator finds it)."
 }
@@ -303,7 +349,10 @@ if ($LASTEXITCODE -ne 0) {
 # ---------------------------------------------------------------- on
 Write-Step "Turning the copy on ($Section in $settingsFile)"
 $changed = @()
-foreach ($pair in @(@('TenantId', $TenantId), @('ClientId', $ClientId), @('CertificateThumbprint', $certificate.Thumbprint), @('DriveId', $DriveId), @('Folder', $Folder))) {
+$values = @(@('TenantId', $TenantId), @('ClientId', $ClientId), @('CertificateThumbprint', $certificate.Thumbprint), @('DriveId', $DriveId), @('Folder', $Folder))
+# Set up before for a personal account's OneDrive: the hospital's own Microsoft 365 from now on.
+if (Find-Setting $settings "${Section}:Account") { $values += , @('Account', 'Organization') }
+foreach ($pair in $values) {
     $name = Set-Setting $settings "${Section}:$($pair[0])" $pair[1] -Replace
     if ($name) { $changed += $name }
 }
