@@ -4,7 +4,7 @@
   "totals": {
     "roles": 32,
     "permissions": 320,
-    "guardedEndpoints": 1938,
+    "guardedEndpoints": 1941,
     "approvalKinds": 96
   },
   "security": {
@@ -24,7 +24,7 @@
       "defaultPermissions": [
         "*"
       ],
-      "endpoints": 1938,
+      "endpoints": 1941,
       "mfa": "required-by-role",
       "canBeTurnedOff": false
     },
@@ -1384,7 +1384,7 @@
       "description": "Run backups and see which recovery key opens each",
       "defaultRoles": [],
       "administrative": true,
-      "endpoints": 7
+      "endpoints": 10
     },
     {
       "name": "admin.devices.manage",
@@ -1471,7 +1471,7 @@
       "description": "Change the server's database password and keys, make backup recovery keys, sign everybody out, and set how long the audit trail is kept and purge it (with a second person)",
       "defaultRoles": [],
       "administrative": true,
-      "endpoints": 15
+      "endpoints": 17
     },
     {
       "name": "admin.system.read",
