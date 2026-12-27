@@ -1,4 +1,9 @@
 import '@testing-library/jest-dom/vitest';
+import { configure } from '@testing-library/react';
+
+// The first screen a file draws takes about a second even on a quiet machine, and longer when the web apps' suites run side
+// by side, as they do when a release is built. The default wait of 1 s for something to show would then end too soon.
+configure({ asyncUtilTimeout: 10_000 });
 
 // As in the staff app's test setup: jsdom does no layout, so offsetParent is always null and every box is empty.
 // Tabster, which Fluent uses to move focus, reads both to tell whether an element is shown, and without them it finds
