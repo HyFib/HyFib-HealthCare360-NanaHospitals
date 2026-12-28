@@ -127,7 +127,9 @@ export function IpRunningBill({ account }: { account: IpAccountDetail }) {
           </TabList>
           {takesCharges(account) && (
             <AddChargeButton
-              appearance="subtle"
+              // The provisional and final bills take their services from here: the desk must not miss it.
+              appearance="primary"
+              label="Add services"
               target={{
                 patientId: account.patientId,
                 visitId: null,

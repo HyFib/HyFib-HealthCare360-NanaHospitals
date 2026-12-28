@@ -733,7 +733,7 @@ Shown in the consultation (its signed and cancelled prescriptions; empty "Signed
 - The visit's unbilled services are repriced. A change of payer kind, or a change that makes the bill cheaper, waits for approval. Not possible once a final bill exists for the visit.
 
 #### Add or cancel a charge (Billing role)
-- **Add charge**: **Service**, **Quantity** (required), **Price each** (where editable), **Service date** (not in the future), **Department**, **Doctor**, **Description on the bill**. The charge waits unbilled on the visit. Implants cannot be charged by hand.
+- **Add charge**: **Service**, **Quantity** (required), **Price each** (where editable), **Service date** (not in the future), **Department**, **Doctor**, **Description on the bill**. The charge waits unbilled on the visit. **Add and pick another** keeps the window for the next service. Implants cannot be charged by hand.
 - Cancelling a charge (✕) asks "Why is it cancelled?" (at least 5 characters). OT, procedure, implant and bed-day charges, and any charge above ₹1,000 (as shipped), wait for a discount approver. Cancelling a charge does not cancel the order it came from.
 
 #### Finalise

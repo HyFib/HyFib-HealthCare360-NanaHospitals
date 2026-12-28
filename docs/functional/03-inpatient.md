@@ -1072,7 +1072,7 @@ The sections appear in this order:
   - **By category**: Category, Items, Amount, Discount, GST, Net.
   - **By day**: a chart.
   - **All services**: Date, Service, Qty, Rate, Net, Billed.
-- **Add charge** (`billing.charges.manage`) adds a service by hand.
+- **Add services** (`billing.charges.manage`) adds a service by hand: type two or more letters of its name or code. **Add and pick another** keeps the window, and the service date, for the next one. The services then print on the provisional and final bills. Bed and nursing charges come by themselves, and lab, scan, theatre and pharmacy charges from their own departments.
 - **Cancel this charge** works on a line not yet billed. Some cancellations go for approval ("Asked for approval").
 
 #### Tab: Bills and advances
