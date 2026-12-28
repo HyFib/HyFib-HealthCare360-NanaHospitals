@@ -1117,7 +1117,8 @@ enrolled as kiosks or display boards never use it, and HC360 Desktop in kiosk mo
 - Receipt and token printers (80 mm), label printers, wristband printers and A4/A5 printers are ordinary Windows
   printers on each workstation. In HC360 Desktop, open **Printers on this computer** (user menu; **Printers on this
   terminal** at a terminal, see *Terminals* below) to choose the printer for each kind of print and print a test. HC360 then prints silently to that printer; a kind with no printer shows
-  the print dialog, never the Windows default. Changing the printers needs the "set up printers" permission
+  the print dialog, never the Windows default. A receipt sent to an A4 printer prints at its own size near the left edge, clear
+  of the strip the printer cannot print. Changing the printers needs the "set up printers" permission
   (`integrations.printers.setup`, Hospital Admin by default), and each change is in the audit trail.
 - For Zebra (ZPL) and TSC (TSPL) label and wristband printers, choose the language, resolution (203 or 300 dpi) and
   label or band size; the server then writes the printer commands so barcodes scan. Other label printers print

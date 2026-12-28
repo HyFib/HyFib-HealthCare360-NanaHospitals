@@ -20774,10 +20774,6 @@
      "description": "View MIS reports: census, occupancy, diagnostics, pharmacy stock, quality and HR"
     },
     {
-     "name": "billing.advances.send",
-     "description": "Check the receipts of in-patient advances someone else took, and send them to patients on WhatsApp or hold them back"
-    },
-    {
      "name": "billing.bills.cancel",
      "description": "Approve and perform the cancellation of finalized bills"
     },

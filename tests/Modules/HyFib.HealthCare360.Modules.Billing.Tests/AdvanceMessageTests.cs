@@ -1,4 +1,5 @@
 using HyFib.HealthCare360.Modules.Billing.Domain;
+using HyFib.HealthCare360.Platform.Security;
 
 namespace HyFib.HealthCare360.Modules.Billing.Tests;
 
@@ -39,6 +40,13 @@ public sealed class AdvanceMessageTests
         message.Send(Admin, "Ravi", At.AddHours(2)).Error!.Code.ShouldBe("billing.advance_message_sent");
         message.Hold("Too late", Admin, "Ravi", At.AddHours(2)).IsFailure.ShouldBeTrue();
         message.HeldReason.ShouldBe("Cheque not cleared");
+    }
+
+    [Fact]
+    public void Only_the_hospital_administrators_check_them_by_default()
+    {
+        // The hospital's answer of 28 Dec 2026: the accountants no longer approve them.
+        new BillingModule().Permissions.Single(p => p.Name == BillingPermissions.AdvancesSend).DefaultRoles.ShouldBe([SystemRoles.HospitalAdmin]);
     }
 
     private static AdvanceMessage Message(Guid? takenBy) =>

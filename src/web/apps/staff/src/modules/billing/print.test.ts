@@ -611,7 +611,7 @@ describe('receipt prints', () => {
 
     expect(html).toContain('<header class="lh compact">');
     expect(html).toContain('Nana Hospitals Pvt Ltd');
-    expect(html).toContain('margin: 2mm;');
+    expect(html).toContain('margin: 2mm 4mm;');
     expect(html).toContain('<div class="closing-note">Subject to Pune jurisdiction.</div>');
     expect(buildReceiptHtml(receipt, { ...facility, templates: { bill: stationery } }, 'A4')).not.toContain(
       'closing-note">',

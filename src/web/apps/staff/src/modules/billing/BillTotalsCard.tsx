@@ -3,6 +3,7 @@ import { formatInr } from '@hc360/core';
 import { gstStateName } from '../inventory/gst';
 import type { BillDetail } from './api';
 import { formatPercent, fromPaise, toPaise } from './money';
+import { billPayMode } from './print';
 import { Amount, SummaryList, SummaryRow } from './ui';
 
 const useStyles = makeStyles({
@@ -47,6 +48,7 @@ export function BillTotalsCard({ bill }: { bill: BillDetail }) {
   const cancelled = bill.status === 'Cancelled' || bill.status === 'Refunded';
   const settled = !isDraft && !cancelled && bill.dueAmount === 0;
   const free = !cancelled && Boolean(bill.freeTreatmentReason);
+  const payMode = billPayMode(bill);
 
   const heroLabel = free
     ? 'Free of cost by law'
@@ -163,6 +165,11 @@ export function BillTotalsCard({ bill }: { bill: BillDetail }) {
             {nonZero(bill.refundedAmount) && (
               <SummaryRow label="Refunded">
                 <Amount value={-bill.refundedAmount} />
+              </SummaryRow>
+            )}
+            {payMode && (
+              <SummaryRow label="Pay mode on the bill">
+                <Text weight="semibold">{payMode}</Text>
               </SummaryRow>
             )}
           </>

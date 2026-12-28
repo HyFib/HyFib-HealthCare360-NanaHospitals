@@ -1072,7 +1072,7 @@ The sections appear in this order:
   - **By category**: Category, Items, Amount, Discount, GST, Net.
   - **By day**: a chart.
   - **All services**: Date, Service, Qty, Rate, Net, Billed.
-- **Add charge** (`billing.charges.manage`) adds a service by hand.
+- **Add services** (`billing.charges.manage`) adds a service by hand: type two or more letters of its name or code. **Add and pick another** keeps the window, and the service date, for the next one. The services then print on the provisional and final bills. Bed and nursing charges come by themselves, and lab, scan, theatre and pharmacy charges from their own departments.
 - **Cancel this charge** works on a line not yet billed. Some cancellations go for approval ("Asked for approval").
 
 #### Tab: Bills and advances
@@ -1167,7 +1167,7 @@ The sections appear in this order:
 - **Collect** opens the "Collect IP advance" dialog:
   - It shows the patient, UHID, admission, advance held and estimate, and the **Advance amount**.
   - Split the amount across cash, card, UPI or cheque. Or use **Card / UPI terminal** or **Send payment link**.
-  - **Estimated surgery cost (approx.)** (optional): what the family was told the surgery may cost. It stays on the admission for the next advance; clear it to take it off.
+  - **Estimated surgery cost (approx.)** (optional): what the family was told the surgery may cost. The receipt shows a surgery cost only when it is filled in here. It stays on the admission for the next advance; clear it to take it off.
   - **Note on the receipt** (optional).
   - Then **Collect ₹x** (Ctrl+Enter).
 - When the advance is received:
@@ -1194,7 +1194,7 @@ The sections appear in this order:
 - **Print list** prints every advance of the period on A4, numbered, with the total.
 - **Download for Excel** saves the same list as a CSV file, at most one year at a time. The download is recorded in the audit log.
 - The print button on a row reprints that advance's receipt. Click a row to open the IP account.
-- **Receipts for WhatsApp** (`billing.advances.send`; the hospital administrator and accountants) lists the advance receipts waiting to go on WhatsApp. Choose the receipts you have checked, or **Choose all**, then **Approve and send**. **Hold** keeps one back, with a reason; it can be sent later from **Held back**. **Remind to check every** sets how often you are told that receipts wait: 30 minutes, 1 hour (the default), 2 hours or 4 hours.
+- **Receipts for WhatsApp** (`billing.advances.send`; the hospital administrator) lists the advance receipts waiting to go on WhatsApp. Choose the receipts you have checked, or **Choose all**, then **Approve and send**. **Hold** keeps one back, with a reason; it can be sent later from **Held back**. **Remind to check every** sets how often you are told that receipts wait: 30 minutes, 1 hour (the default), 2 hours or 4 hours.
 
 **Rules and checks.**
 - **WhatsApp:** the SMS of an advance goes when the money is taken; its WhatsApp receipt goes only after someone who did not take the money approves it. Under the advance number the list says whether it waits, was sent or is held back. Nothing waits while the "Payment receipt" message for WhatsApp is switched off in Notification templates.

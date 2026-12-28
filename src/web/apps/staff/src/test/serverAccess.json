@@ -4,7 +4,6 @@
       "ambulance.waivers.approve",
       "analytics.finance.read",
       "analytics.mis.read",
-      "billing.advances.send",
       "billing.bills.cancel",
       "billing.charges.read",
       "billing.discounts.approve",
