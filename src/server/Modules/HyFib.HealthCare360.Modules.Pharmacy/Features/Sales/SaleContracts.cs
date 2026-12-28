@@ -16,13 +16,11 @@ public sealed record ExternalPrescription(string PrescriberName, string? Prescri
 /// naming the earlier batch).
 /// </param>
 /// <param name="ShortExpiryReason">
-/// The pharmacist's reason (at least 10 characters) for selling a batch that expires within 90 days, taken only while the store
-/// has nothing longer-dated of the medicine and the batch lasts the course; audited. Without it such a line is refused (422
-/// <c>pharmacy.short_dated</c>).
+/// The reason (at least 10 characters) a sale entered from paper had sold a batch within 90 days of its expiry; audited. Without
+/// it such a line is refused (422 <c>pharmacy.short_dated</c>). A sale made now is refused such a batch with a reason too.
 /// </param>
-/// <param name="CourseDays">With <paramref name="ShortExpiryReason"/>, the days the medicine will be taken, which the batch must last.</param>
 public sealed record CounterSaleLine(
-    Guid ItemId, decimal Quantity, Guid? BatchId, string? LaterBatchReason = null, string? ShortExpiryReason = null, int? CourseDays = null);
+    Guid ItemId, decimal Quantity, Guid? BatchId, string? LaterBatchReason = null, string? ShortExpiryReason = null);
 
 /// <summary>
 /// A buyer registered for GST (a clinic, a nursing home). <paramref name="DeliveryState"/>: the GST state code the goods
@@ -269,7 +267,6 @@ public sealed class CounterSaleRequestValidator : AbstractValidator<CounterSaleR
             line.RuleFor(l => l.Quantity).GreaterThan(0);
             line.RuleFor(l => l.LaterBatchReason).LaterBatchReason();
             line.RuleFor(l => l.ShortExpiryReason).ShortExpiryReason();
-            line.RuleFor(l => l.CourseDays).InclusiveBetween(1, ShortDatedSales.MaxCourseDays);
         });
         RuleFor(x => x.SafetyOverrideReason).OverrideReason("selling over the safety check");
         RuleFor(x => x.DiscountPercent).InclusiveBetween(0, 100);

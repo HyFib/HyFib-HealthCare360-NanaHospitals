@@ -26,9 +26,9 @@ using Users = HyFib.HealthCare360.IntegrationTests.HospitalServer.Users;
 namespace HyFib.HealthCare360.IntegrationTests;
 
 /// <summary>
-/// The counter refuses a batch that expires within 90 days (PH-01, PH-02; the hospital's answer of December 2026), to a walk-in
-/// customer and on a prescription (422 <c>pharmacy.short_dated</c>). The pharmacist sells one with a reason, audited, only when
-/// the store has nothing longer-dated of the medicine and the batch lasts the course. An issue to the ward keeps its own rule.
+/// The counter always refuses a batch that expires within 90 days (PH-01, PH-02; the hospital's answer of December 2026), to a
+/// walk-in customer and on a prescription (422 <c>pharmacy.short_dated</c>), with a reason and with nothing longer-dated in the
+/// store too. A sale entered from paper needs the reason, audited. An issue to the ward keeps its own rule.
 /// </summary>
 public sealed class ShortDatedCounterTests(HospitalServer server)
 {
@@ -39,7 +39,7 @@ public sealed class ShortDatedCounterTests(HospitalServer server)
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
     [Fact]
-    public async Task A_walk_in_sale_takes_longer_dated_stock_first_and_then_short_dated_only_with_a_reason_for_a_course_it_lasts()
+    public async Task A_walk_in_sale_takes_longer_dated_stock_and_never_a_batch_expiring_within_90_days()
     {
         var storeKeeper = await server.SignInAsync(Users.HospitalAdmin);
         var pharmacist = await server.SignInAsync(Users.Pharmacist);
@@ -49,32 +49,23 @@ public sealed class ShortDatedCounterTests(HospitalServer server)
         var day91 = await ReceiveAsync(storeKeeper, pharmacist, store, item, server.Today.AddDays(91), 2m);
 
         // While longer-dated stock is left, the short-dated batch is refused, reason or not, and a sale can't run over into it.
-        ShouldBeRefused(await RefusedAsync(pharmacist, Counter, Sale(store, new CounterSaleLine(item, 1m, day90.BatchId, null, Reason, 5))), day90.BatchNumber, day91.BatchNumber);
-        ShouldBeRefused(await RefusedAsync(pharmacist, Counter, Sale(store, new CounterSaleLine(item, 3m, null, null, Reason, 5))), "only 2 in stock");
+        ShouldBeRefused(await RefusedAsync(pharmacist, Counter, Sale(store, new CounterSaleLine(item, 1m, day90.BatchId, null, Reason))), day90.BatchNumber, day91.BatchNumber);
+        ShouldBeRefused(await RefusedAsync(pharmacist, Counter, Sale(store, new CounterSaleLine(item, 3m, null, null, Reason))), "only 2 in stock");
 
         // Left to the system, the sale takes the batch of day 91 past the earlier one; named, it needs no later-batch reason.
         await pharmacist.PostAsync<PharmacySaleCreated>(Counter, Sale(store, new CounterSaleLine(item, 1m, null)));
         await pharmacist.PostAsync<PharmacySaleCreated>(Counter, Sale(store, new CounterSaleLine(item, 1m, day91.BatchId)));
         (await AvailableAsync(pharmacist, store, item, day90, day91)).ShouldBe((5m, 0m));
 
-        // With nothing longer-dated: refused by default, then for want of the days, then for a course it does not last.
-        ShouldBeRefused(await RefusedAsync(pharmacist, Counter, Sale(store, new CounterSaleLine(item, 1m, null))), "Give the reason", day90.BatchNumber);
-        ShouldBeRefused(await RefusedAsync(pharmacist, Counter, Sale(store, new CounterSaleLine(item, 1m, day90.BatchId, null, Reason))), "how many days");
-        ShouldBeRefused(await RefusedAsync(pharmacist, Counter, Sale(store, new CounterSaleLine(item, 1m, day90.BatchId, null, Reason, 91))), "before the 91-day course ends");
+        // With nothing longer-dated it is refused as well, reason or not, and nothing leaves the store.
+        ShouldBeRefused(await RefusedAsync(pharmacist, Counter, Sale(store, new CounterSaleLine(item, 1m, null))), "everything in stock expires within 90 days", day90.BatchNumber);
+        ShouldBeRefused(await RefusedAsync(pharmacist, Counter, Sale(store, new CounterSaleLine(item, 1m, null, null, Reason))), "The counter does not sell it");
+        ShouldBeRefused(await RefusedAsync(pharmacist, Counter, Sale(store, new CounterSaleLine(item, 1m, day90.BatchId, null, Reason))), day90.BatchNumber, "The counter does not sell it");
         (await AvailableAsync(pharmacist, store, item, day90, day91)).ShouldBe((5m, 0m));
-
-        // With the reason and a course it lasts, it goes, and the reason is audited against the sale.
-        var sold = await pharmacist.PostAsync<PharmacySaleCreated>(Counter, Sale(store, new CounterSaleLine(item, 1m, day90.BatchId, null, Reason, 90)));
-        (await AvailableAsync(pharmacist, store, item, day90, day91)).ShouldBe((4m, 0m));
-        var audit = (await AuditsAsync(sold.Id)).ShouldHaveSingleItem();
-        audit.Severity.ShouldBe(AuditSeverity.Warning);
-        audit.Summary.ShouldNotBeNull().ShouldContain(Reason);
-        audit.Summary.ShouldContain(day90.BatchNumber);
-        audit.Summary.ShouldContain("for 90 days");
     }
 
     [Fact]
-    public async Task A_prescription_is_held_to_its_whole_course_and_refused_again_once_longer_dated_stock_comes_in()
+    public async Task A_prescription_is_refused_short_dated_stock_until_longer_dated_stock_comes_in()
     {
         var frontOffice = await server.SignInAsync(Users.FrontOffice);
         var doctor = await server.SignInAsync(Users.Doctor);
@@ -84,7 +75,7 @@ public sealed class ShortDatedCounterTests(HospitalServer server)
         var name = $"Cetirizine 10 mg Tablet {Letters(6)}";
         var item = await TabletAsync(storeKeeper, name, "Cetirizine", "10 mg");
 
-        // A 45-day course: a batch of 40 days, which the counter took before for a course over 30 days, and one of 60.
+        // Neither a batch that ends before the 45-day course nor one that outlasts it is given.
         var tooShort = await ReceiveAsync(storeKeeper, pharmacist, store, item, server.Today.AddDays(40), 10m);
         var lasting = await ReceiveAsync(storeKeeper, pharmacist, store, item, server.Today.AddDays(60), 10m);
         var patient = (await TeleconsultationJourneyTests.RegisterPatientAsync(frontOffice)).Id;
@@ -94,26 +85,21 @@ public sealed class ShortDatedCounterTests(HospitalServer server)
         var entry = await pharmacist.GetAsync<QueueEntryDetail>($"/api/v1/pharmacy/queue/{listed.Id}?storeId={store}");
         var line = entry.Lines.ShouldHaveSingleItem();
         var path = $"/api/v1/pharmacy/queue/{entry.Id}/dispense";
-        DispenseRequest Dispense(Guid? batchId, string? reason, int? days = null) => new(
-            store, [new DispenseLineRequest(line.Id, item, 1m, batchId, null, false, ShortExpiryReason: reason, CourseDays: days)], null, 0m,
+        DispenseRequest Dispense(Guid? batchId, string? reason) => new(
+            store, [new DispenseLineRequest(line.Id, item, 1m, batchId, null, false, ShortExpiryReason: reason)], null, 0m,
             [new SalePayment(PaymentMode.Cash, Mrp, null)], false);
 
-        ShouldBeRefused(await RefusedAsync(pharmacist, path, Dispense(null, null)), "Give the reason", tooShort.BatchNumber, lasting.BatchNumber);
+        ShouldBeRefused(await RefusedAsync(pharmacist, path, Dispense(null, null)), "everything in stock expires within 90 days", tooShort.BatchNumber, lasting.BatchNumber);
+        ShouldBeRefused(await RefusedAsync(pharmacist, path, Dispense(null, Reason)), "The counter does not sell it");
+        ShouldBeRefused(await RefusedAsync(pharmacist, path, Dispense(lasting.BatchId, Reason)), lasting.BatchNumber, "The counter does not sell it");
+        (await AvailableAsync(pharmacist, store, item, tooShort, lasting)).ShouldBe((10m, 10m));
 
-        // The prescription's own course counts, whatever days are sent.
-        ShouldBeRefused(await RefusedAsync(pharmacist, path, Dispense(tooShort.BatchId, Reason, days: 5)), tooShort.BatchNumber, "before the 45-day course ends");
-
-        // Left to the system, it takes the batch that lasts the course, with the reason.
-        var sold = await pharmacist.PostAsync<PharmacySaleCreated>(path, Dispense(null, Reason));
-        (await AvailableAsync(pharmacist, store, item, tooShort, lasting)).ShouldBe((10m, 9m));
-        (await AuditsAsync(sold.Id)).ShouldHaveSingleItem().Summary.ShouldNotBeNull().ShouldContain(lasting.BatchNumber);
-
-        // Once longer-dated stock is in, the reason no longer helps, and the longer-dated batch goes without one.
+        // Once longer-dated stock is in, that is given, and the refusal of the short-dated batch names it.
         var delivered = await ReceiveAsync(storeKeeper, pharmacist, store, item, server.Today.AddYears(2), 10m);
         ShouldBeRefused(await RefusedAsync(pharmacist, path, Dispense(lasting.BatchId, Reason)), lasting.BatchNumber, delivered.BatchNumber);
-        var longer = await pharmacist.PostAsync<PharmacySaleCreated>(path, Dispense(null, null));
-        (await AvailableAsync(pharmacist, store, item, lasting, delivered)).ShouldBe((9m, 9m));
-        (await AuditsAsync(longer.Id)).ShouldBeEmpty();
+        var sold = await pharmacist.PostAsync<PharmacySaleCreated>(path, Dispense(null, null));
+        (await AvailableAsync(pharmacist, store, item, lasting, delivered)).ShouldBe((10m, 9m));
+        (await AuditsAsync(sold.Id)).ShouldBeEmpty();
     }
 
     [Fact]
@@ -152,7 +138,10 @@ public sealed class ShortDatedCounterTests(HospitalServer server)
         ShouldBeRefused(await RefusedAsync(pharmacist, Counter, Paper(null)), "Give the reason it was sold short-dated", shortDated.BatchNumber);
         var sold = await pharmacist.PostAsync<PharmacySaleCreated>(Counter, Paper(Reason));
         (await AvailableAsync(pharmacist, store, item, shortDated, longer)).ShouldBe((4m, 5m));
-        (await AuditsAsync(sold.Id)).ShouldHaveSingleItem().Summary.ShouldNotBeNull().ShouldContain(Reason);
+        var audit = (await AuditsAsync(sold.Id)).ShouldHaveSingleItem();
+        audit.Severity.ShouldBe(AuditSeverity.Warning);
+        audit.Summary.ShouldNotBeNull().ShouldContain(Reason);
+        audit.Summary.ShouldContain(shortDated.BatchNumber);
     }
 
     /// <summary>The refusal is the short-dated one, and its words hold each of <paramref name="words"/>.</summary>

@@ -114,11 +114,9 @@ public sealed record AcknowledgeOverrideRequest(string? Note);
 /// refused (422 <c>stock.expiry_order</c>, naming the earlier batch).
 /// </param>
 /// <param name="ShortExpiryReason">
-/// The pharmacist's reason (at least 10 characters) for selling a batch that expires within 90 days, taken only while the store
-/// has nothing longer-dated of the medicine and the batch lasts the course; audited. Without it such a line is refused (422
-/// <c>pharmacy.short_dated</c>).
+/// The reason (at least 10 characters) a sale entered from paper had sold a batch within 90 days of its expiry; audited. Without
+/// it such a line is refused (422 <c>pharmacy.short_dated</c>). A sale made now is refused such a batch with a reason too.
 /// </param>
-/// <param name="CourseDays">With <paramref name="ShortExpiryReason"/>, the days the medicine will be taken, where the prescription does not say.</param>
 public sealed record DispenseLineRequest(
     Guid QueueLineId,
     Guid ItemId,
@@ -128,8 +126,7 @@ public sealed record DispenseLineRequest(
     bool PrescriberConsent,
     string? FormOverrideReason = null,
     string? LaterBatchReason = null,
-    string? ShortExpiryReason = null,
-    int? CourseDays = null);
+    string? ShortExpiryReason = null);
 
 /// <param name="ConfirmControlledDrugs">Explicit confirmation for Schedule H1/X or narcotic medicines (ERX-06).</param>
 /// <param name="Paper">
@@ -244,13 +241,13 @@ public static class PharmacyRules
             .WithMessage($"Give the reason for giving a batch that expires after one still in stock (at least {SubstitutionPolicy.MinimumOverrideReason} characters).");
 
     /// <summary>
-    /// The reason for selling a batch that expires within 90 days (<see cref="ShortDatedSales"/>): optional, and when given at
-    /// least <see cref="SubstitutionPolicy.MinimumOverrideReason"/> characters of plain text, kept in the audit trail.
+    /// The reason a sale entered from paper had sold a batch within 90 days of its expiry (<see cref="ShortDatedSales"/>):
+    /// optional, and when given at least <see cref="SubstitutionPolicy.MinimumOverrideReason"/> characters of plain text, kept in the audit trail.
     /// </summary>
     public static IRuleBuilderOptions<T, string?> ShortExpiryReason<T>(this IRuleBuilder<T, string?> rule) =>
         rule.SafeText(300)
             .Must(r => string.IsNullOrWhiteSpace(r) || r.Trim().Length >= SubstitutionPolicy.MinimumOverrideReason)
-            .WithMessage($"Give the reason for selling short-dated stock (at least {SubstitutionPolicy.MinimumOverrideReason} characters).");
+            .WithMessage($"Give the reason it was sold short-dated (at least {SubstitutionPolicy.MinimumOverrideReason} characters).");
 }
 
 public sealed class PharmacyReasonRequestValidator : AbstractValidator<PharmacyReasonRequest>
@@ -304,7 +301,6 @@ public sealed class DispenseRequestValidator : AbstractValidator<DispenseRequest
             line.RuleFor(l => l.FormOverrideReason).OverrideReason("giving another dosage form or release");
             line.RuleFor(l => l.LaterBatchReason).LaterBatchReason();
             line.RuleFor(l => l.ShortExpiryReason).ShortExpiryReason();
-            line.RuleFor(l => l.CourseDays).InclusiveBetween(1, ShortDatedSales.MaxCourseDays);
         });
         RuleFor(x => x.SafetyOverrideReason).OverrideReason("dispensing it over the safety check");
         RuleFor(x => x.CounsellingNotes).SafeText(2000);

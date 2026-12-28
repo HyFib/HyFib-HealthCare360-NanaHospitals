@@ -102,13 +102,11 @@ import {
 import { priceSaleLine, saleTotals } from '@/modules/pharmacy/pricing';
 import {
   counterExpiryText,
-  courseDaysOf,
   daysSincePaper,
   planCounterIssue,
   SHORT_DATED,
   shortDatedProblem,
   shortDatedRequest,
-  type ShortDatedEntry,
 } from '@/modules/pharmacy/shortDated';
 import { ShortDatedReview } from '@/modules/pharmacy/ShortDatedReview';
 import { useFacilityGstin } from '@/modules/purchase/hooks';
@@ -208,8 +206,8 @@ function CounterSalePage() {
   // Batches the server refused because one of the medicine that expires earlier has stock, and the reasons given for them.
   const [laterBatches, setLaterBatches] = useState<ExpiryOrderRefusals>({});
   const [laterReasons, setLaterReasons] = useState<Record<string, string>>({});
-  // The reason, and the days it will be taken, for a medicine of which only short-dated stock is left, by item.
-  const [shortEntries, setShortEntries] = useState<Record<string, ShortDatedEntry>>({});
+  // The reason a sale entered from paper had sold a medicine short-dated, by item.
+  const [shortReasons, setShortReasons] = useState<Record<string, string>>({});
 
   const draft = useDraft<CounterDraft>('pharmacy-counter-sale', { cart }, { enabled: cart.length > 0 });
   const [savedDraft, setSavedDraft] = useState(() => draft.restore());
@@ -229,7 +227,6 @@ function CounterSalePage() {
         quantity,
         remaining: null,
         batchId: line.batchId,
-        courseDays: courseDaysOf(shortEntries[line.item.itemId]),
         paper: paperSale.onPaper ? { daysAgo: paperDaysAgo, shelfLifeDays: 0 } : null,
       },
       batches,
@@ -288,9 +285,7 @@ function CounterSalePage() {
       blockers.push(`${l.line.item.name}: ${problem}`);
     }
     const shortProblem =
-      l.plan.shortDated.length > 0
-        ? shortDatedProblem(l.line.item.name, shortEntries[l.line.item.itemId], !paperSale.onPaper)
-        : null;
+      l.plan.shortDated.length > 0 ? shortDatedProblem(l.line.item.name, shortReasons[l.line.item.itemId]) : null;
     if (shortProblem) {
       blockers.push(shortProblem);
     }
@@ -404,7 +399,7 @@ function CounterSalePage() {
     setSafetyReason('');
     setLaterBatches({});
     setLaterReasons({});
-    setShortEntries({});
+    setShortReasons({});
     setSessionKey((k) => k + 1);
     setDone(null);
     draft.clear();
@@ -432,7 +427,7 @@ function CounterSalePage() {
             quantity: a.quantity,
             batchId: a.batchId,
             laterBatchReason: laterBatchReasonFor(laterBatches, laterReasons, l.line.item.itemId, a.batchId),
-            ...shortDatedRequest(l.plan, shortEntries[l.line.item.itemId]),
+            ...shortDatedRequest(l.plan, shortReasons[l.line.item.itemId]),
           })),
         ),
         discountPercent,
@@ -665,7 +660,7 @@ function CounterSalePage() {
                       aria-label={`Remove ${l.line.item.name}`}
                       onClick={() => {
                         setCart(cart.filter((x) => x.item.itemId !== l.line.item.itemId));
-                        setShortEntries(({ [l.line.item.itemId]: _, ...rest }) => rest);
+                        setShortReasons(({ [l.line.item.itemId]: _, ...rest }) => rest);
                       }}
                     />
                   ),
@@ -904,11 +899,9 @@ function CounterSalePage() {
                     key: l.line.item.itemId,
                     itemName: l.line.item.name,
                     batches: l.plan.shortDated,
-                    courseDays: null,
                   }))}
-                entries={shortEntries}
-                onChange={(key, entry) => setShortEntries((known) => ({ ...known, [key]: entry }))}
-                fromPaper={paperSale.onPaper}
+                reasons={shortReasons}
+                onReasonChange={(key, reason) => setShortReasons((known) => ({ ...known, [key]: reason }))}
                 disabled={!canSell || sell.isPending}
               />
               {checkable && safetyCheck.isError && (

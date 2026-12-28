@@ -82,20 +82,16 @@ Dispensing rules. OP entries only; IP prescriptions are issued to the ward. The 
 * **Short-dated stock at the counter** (PH-01, PH-02; `ShortDatedSales`). On a dispensing and a counter sale, a batch that
   expires within 90 days (day 90 included; one without an expiry date never does) is refused: 422 `pharmacy.short_dated`,
   its words naming each batch, `data.items` the medicines. FEFO passes over it, and a later batch needs no `laterBatchReason`
-  for having passed it over. The pharmacist sells one with `shortExpiryReason` on the line (at least 10 characters) only
-  when both hold:
-  * the store has nothing longer-dated of the medicine that can be sold (blocked, recalled, held and reserved stock does
-    not count). While any is left, the short-dated batch is refused with a reason too, and a sale for more than the
-    longer-dated stock says how much there is;
-  * the batch lasts the course: the prescription line's own days, in full. A counter sale, and a prescription line without
-    days, sends `courseDays` (1 to 365), the days the pharmacist enters.
+  for having passed it over. There is no way round it (the hospital, 28 December 2026): a medicine of which the store has
+  only short-dated stock is not sold, with a reason either, and a sale for more than the longer-dated stock says how much
+  there is. Blocked, recalled, held and reserved stock does not count as stock that can be sold.
 
-  What is sold so is audited against the sale (`pharmacy.short_dated_sold`, Warning, with the batches, the days and the
-  reason). A sale **entered from paper** after a downtime has already been handed over, so it is not refused for what the
-  store holds now: the 90 days count from the day on the paper, a short-dated batch needs only the reason, and a
-  dispensing keeps a shelf life of min(course days, 30). An issue to the **ward** and to a **camp** is not held to the 90
-  days: the ward's rule is its own (*short-dated stock*, below). The screens plan the same way (`shortDated.ts`) and ask
-  for the reason and the days beside the bill (`ShortDatedReview`).
+  A sale **entered from paper** after a downtime has already been handed over, so it is not refused for what the store
+  holds now: the 90 days count from the day on the paper, a short-dated batch needs `shortExpiryReason` on the line (at
+  least 10 characters), and a dispensing keeps a shelf life of min(course days, 30). It is audited against the sale
+  (`pharmacy.short_dated_sold`, Warning, with the batches and the reason). An issue to the **ward** and to a **camp** is
+  not held to the 90 days: the ward's rule is its own (*short-dated stock*, below). The screens plan the same way
+  (`shortDated.ts`) and ask for a paper sale's reason beside the bill (`ShortDatedReview`).
 * **Batches in expiry order** (PH-01 to PH-03, SRS revision 2.4). On a dispensing, a counter sale and an issue to the
   ward, a batch the screen names (scanned, picked, or the screen's own first-expiry-first-out plan, which names every
   batch it takes) is refused while another usable batch of the medicine in the store expires earlier and still has stock
