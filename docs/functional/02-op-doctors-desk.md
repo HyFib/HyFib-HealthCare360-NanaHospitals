@@ -756,12 +756,14 @@ Shown in the consultation (its signed and cancelled prescriptions; empty "Signed
 - Card or UPI terminal: **Paid by** card or UPI QR, **Amount**, **Terminal**, **Send to terminal**, **Cancel on the terminal**, **Try again**, **Record from the slip** (RRN and approval code). "Paid, but no receipt yet" means the money has arrived: do not collect again.
 - **Send payment link**: the amount, **Send by SMS** or **Send on WhatsApp**, **Create link**; then a QR code, **Copy link** and **Check payment**. The receipt is recorded by itself when the patient pays.
 - **Note on the receipt**; **Collect ₹…** (Ctrl+Enter) → **Payment recorded**, with the receipt number, the change to return, and the balance or "The bill is fully paid".
+- **Hold and print bill** (a self-paying patient's bill): takes no payment now and prints the bill with the pay mode **Hold**. Nothing else changes: the balance stays due, and **Collect ₹…** on the bill takes it later. Collect or clear an amount already typed first.
 - **Print receipt**: an 80 mm receipt, an A4 receipt, an A4 bill with GST details, an A4 PDF, or the bill on the receipt printer. **Done**.
 - Pressing **Collect** again after a network error never records the payment twice.
 
 #### Printing and sending
 - A draft: **Print estimate** (A4, marked DRAFT) and PDF. A final bill: **Print bill (A4)**, 80 mm, and PDF; F9 prints. A template and the number of copies can be chosen.
 - The A4 bill is a **Tax invoice** when any line carries GST, otherwise a **Bill of supply**, and says which it is: **Consultation bill** or **Investigation bill**.
+- A self-paying patient's bill prints the pay mode: **Hold** while any amount is due, **Full paid** once nothing is. The totals beside the bill say which it prints now (**Pay mode on the bill**). A bill printed on hold is printed again after the payment.
 - More (…): **Send payment link**; **Send on WhatsApp** — the PDF to the patient's verified mobile number (refused with no mobile, an unverified one, or after the patient replied STOP; sent by itself once paid where that setting is on).
 
 #### After finalising

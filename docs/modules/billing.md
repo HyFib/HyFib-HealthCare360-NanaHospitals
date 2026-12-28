@@ -1040,7 +1040,8 @@ language*).
 * Patient, age and sex, UHID, status, payer, tariff, package and co-pay. The UHID is the main number: an OP bill adds the
   **OPD number** (the visit's), a bill of a stay the **IPD number**. A self-paying patient's **OP** bill prints the
   **pay mode** in place of the status and the payer, in the hospital's two words: **Full paid**, or **Hold** while any
-  amount is due. The amounts paid and due stay in the totals, and how it was paid in the payments. A bill of a **stay**
+  amount is due. It is worked out, not chosen: **Hold and print bill** in Collect payment closes it without a payment and prints
+  the bill. The amounts paid and due stay in the totals, and how it was paid in the payments. A bill of a **stay**
   adds the mobile number, the admission and discharge, the bed (with the earlier ones after a transfer), the consultant,
   the department and the **procedure done** (the stay's completed operations). The final bill is usually made before the
   patient leaves: until the discharge is recorded it prints when the discharge was advised, never as the date of
