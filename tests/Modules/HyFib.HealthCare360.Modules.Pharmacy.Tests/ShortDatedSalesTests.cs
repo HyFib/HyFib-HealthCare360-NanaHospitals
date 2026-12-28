@@ -4,9 +4,9 @@ using HyFib.HealthCare360.SharedKernel;
 namespace HyFib.HealthCare360.Modules.Pharmacy.Tests;
 
 /// <summary>
-/// The counter refuses a batch that expires within 90 days (PH-01, PH-02). The pharmacist can sell one with a reason only
-/// while the store has nothing longer-dated, and only when the batch lasts the course. A sale entered from paper is judged
-/// on the day written on it, and is not refused for what the store holds now.
+/// The counter always refuses a batch that expires within 90 days (PH-01, PH-02), with a reason and with nothing longer-dated
+/// in the store too. A sale entered from paper is judged on the day written on it, and is not refused for what the store
+/// holds now.
 /// </summary>
 public sealed class ShortDatedSalesTests
 {
@@ -35,7 +35,7 @@ public sealed class ShortDatedSalesTests
     public void A_short_dated_batch_is_refused_while_longer_dated_stock_is_left_even_with_a_reason()
     {
         var short40 = Batch("S", 40);
-        var refused = Check([Line(1m, short40, course: 5, reason: Reason)], short40, Batch("L", 200, 1m)).Error.ShouldNotBeNull();
+        var refused = Check([Line(1m, short40, reason: Reason)], short40, Batch("L", 200, 1m)).Error.ShouldNotBeNull();
         refused.Code.ShouldBe("pharmacy.short_dated");
         refused.Message.ShouldContain("batch S");
         refused.Message.ShouldContain("Sell batch L instead");
@@ -43,27 +43,23 @@ public sealed class ShortDatedSalesTests
 
     [Fact]
     public void More_than_the_longer_dated_stock_is_refused_saying_how_much_there_is() =>
-        Check([Line(6m, course: 5, reason: Reason)], Batch("S", 40), Batch("L", 200, 4m)).Error.ShouldNotBeNull().Message.ShouldContain("only 4 in stock");
+        Check([Line(6m, reason: Reason)], Batch("S", 40), Batch("L", 200, 4m)).Error.ShouldNotBeNull().Message.ShouldContain("only 4 in stock");
 
     [Fact]
-    public void With_nothing_longer_dated_it_is_refused_until_there_is_a_reason_and_a_course()
+    public void With_nothing_longer_dated_it_is_refused_with_a_reason_too()
     {
         var batch = Batch("S", 40);
-        Check([Line(1m, course: 5)], batch).Error.ShouldNotBeNull().Message.ShouldContain("Give the reason");
-        Check([Line(1m, course: 5, reason: "   ")], batch).Error.ShouldNotBeNull().Message.ShouldContain("Give the reason");
-        Check([Line(1m, reason: Reason)], batch).Error.ShouldNotBeNull().Message.ShouldContain("how many days");
-        var line = Line(1m, course: 5, reason: Reason);
-        Check([line], batch).Value[line.Key].ShouldBe(5);
-    }
-
-    [Fact]
-    public void A_batch_sold_with_a_reason_must_last_the_whole_course()
-    {
-        var batch = Batch("S", 40);
-        Check([Line(1m, batch, course: 40, reason: Reason)], batch).IsSuccess.ShouldBeTrue();
-        Check([Line(1m, batch, course: 41, reason: Reason)], batch).Error.ShouldNotBeNull().Message.ShouldContain("before the 41-day course ends");
-        Check([Line(1m, course: 41, reason: Reason)], batch).Error.ShouldNotBeNull().Message.ShouldContain("nothing in stock lasts the 41-day course");
-        Check([Line(12m, course: 40, reason: Reason)], batch, Batch("T", 20)).Error.ShouldNotBeNull().Message.ShouldContain("only 10 in stock lasts");
+        foreach (var reason in new[] { null, Reason })
+        {
+            var left = Check([Line(1m, reason: reason)], batch, Batch("T", 90)).Error.ShouldNotBeNull();
+            left.Code.ShouldBe("pharmacy.short_dated");
+            left.Message.ShouldContain("everything in stock expires within 90 days (batch S");
+            left.Message.ShouldContain("batch T");
+            var named = Check([Line(1m, batch, reason)], batch).Error.ShouldNotBeNull();
+            named.Code.ShouldBe("pharmacy.short_dated");
+            named.Message.ShouldContain("batch S expires on");
+            named.Message.ShouldContain("The counter does not sell it");
+        }
     }
 
     [Fact]
@@ -105,6 +101,6 @@ public sealed class ShortDatedSalesTests
     private static SellableBatch Batch(string number, int daysLeft, decimal available = 10m) =>
         new(Guid.CreateVersion7(), number, Today.AddDays(daysLeft), available);
 
-    private static CounterStockLine Line(decimal quantity, SellableBatch? batch = null, int? course = null, string? reason = null) =>
-        new(Guid.CreateVersion7(), quantity, batch?.BatchId, course, reason);
+    private static CounterStockLine Line(decimal quantity, SellableBatch? batch = null, string? reason = null) =>
+        new(Guid.CreateVersion7(), quantity, batch?.BatchId, reason);
 }
