@@ -479,7 +479,8 @@ internal static class SettingsEndpoints
             return Error.Field("key", "Use letters, digits, dots, dashes or underscores.").ToProblem();
         }
 
-        if ((TrainingDatabase.Problem(key) ?? AuditRetention.SettingProblem(key) ?? OutboxHolds.SettingProblem(key) ?? PrintTemplateCatalog.SettingProblem(key)) is { } serverSet)
+        if ((TrainingDatabase.Problem(key) ?? AuditRetention.SettingProblem(key) ?? OutboxHolds.SettingProblem(key) ?? PrintTemplateCatalog.SettingProblem(key)
+             ?? Files.OneDrive.PersonalOneDrive.SettingProblem(key)) is { } serverSet)
         {
             return Error.Field("key", serverSet).ToProblem();
         }

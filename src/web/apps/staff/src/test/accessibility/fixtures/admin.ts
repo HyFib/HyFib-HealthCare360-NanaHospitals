@@ -337,6 +337,21 @@ export const BACKUPS_ANSWERS: FakeAnswers = {
     originalKeyId: 'rk-2026-01',
     custodians: null,
   },
+  'GET /api/v1/admin/documents/onedrive': {
+    state: 'connecting',
+    account: null,
+    connectedAt: null,
+    connectedBy: null,
+    userCode: 'ABCD-EFGH',
+    verificationUri: 'https://www.microsoft.com/link',
+    codeExpiresAt: null,
+    problem: null,
+    waiting: 12,
+    reachedAt: null,
+    spaceTotal: null,
+    spaceLeft: null,
+    spaceProblem: null,
+  },
   // No synced folder, no lab PC witness and no off-site settings yet.
   'GET /api/v1/admin/backups/synced': {
     folder: null,

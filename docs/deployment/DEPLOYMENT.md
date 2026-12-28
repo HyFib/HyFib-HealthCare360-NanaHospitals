@@ -2553,6 +2553,74 @@ folder how it went.
 
 `.\Enable-HC360DocumentCopy.ps1 -Remove` turns the copy off on a machine; the folder in OneDrive is left as it is.
 
+### Documents in a personal OneDrive: for a hospital without Microsoft 365
+
+The same copy, to the OneDrive of a personal Microsoft account. An administrator connects it once in HC360: the account's
+owner types a short code at Microsoft's own page and signs in there. HC360 never sees the password. It keeps the sign-in
+encrypted with the hospital's keys in its database, renews it by itself, and may use one folder it made
+(`Apps/<the app registration's name>/HC360`), none of the account's other files. Each document leaves the server encrypted
+with the hospital's keys, as above: whoever opens the OneDrive sees files named by numbers that they cannot read.
+
+**Weigh first**
+- *It is one person's account.* The copies last as long as the account does. If its owner deletes the folder, closes the
+  account or loses it, the copies are gone: the documents on the server and the nightly backups are not. HC360 does not
+  notice a copy deleted there. Keep the nightly backups somewhere else as well.
+- *The connection ends* when the owner changes the password, takes HC360's permission away, or leaves the account unused.
+  HC360 then says so (critical), saving goes on, and an administrator connects it again. The copies made stay good.
+- *The storage is shared* with the account's other files and its Outlook.com mail: a free account has 5 GB in all. While it
+  is over its storage, its owner's Outlook.com mail neither comes nor goes, and Microsoft may delete the OneDrive's files
+  after six months.
+- *Microsoft's terms.* A personal plan may not allow a hospital's use: have the hospital check them before real documents go.
+- It fills no standby, and nobody at the hospital can take the account over, as they can one of its own Microsoft 365.
+
+**You need**
+- a personal Microsoft account kept for this, or whose owner agrees to it, with room for the documents. Its owner signs in
+  to it at onedrive.com at least once a year: Microsoft closes a OneDrive nobody signs in to;
+- an app registration, which Microsoft lets only a directory hold (a Microsoft Entra tenant: that of an Azure sign-up will
+  do; it need not be the account's);
+- the server let through to `login.microsoftonline.com`, `graph.microsoft.com` and the download hosts Graph names, over https.
+
+**Whoever has the directory, once:** Microsoft Entra admin center › App registrations › New registration.
+1. A name, which becomes the folder's name under `Apps` (say *HC360 document copy*).
+2. Supported account types: one that includes **personal Microsoft accounts**. No redirect URI.
+3. Authentication › Advanced settings › **Allow public client flows: Yes**. No certificate, no secret.
+4. Note the **Application (client) ID**. It is no secret.
+
+**On the server**, in an elevated PowerShell in the `deploy` folder:
+
+```powershell
+.\Enable-HC360DocumentCopy.ps1 -PersonalAccount -ClientId <client ID>
+```
+
+**In HC360**, as a system administrator: Administration › Backups › Documents in OneDrive › **Connect OneDrive**. It shows a
+code and Microsoft's page for it, good for 15 minutes. The account's owner opens the page on any phone or computer, types the
+code, signs in, and agrees that the app keeps files in its own folder. HC360 then puts a test file there, reads it back,
+deletes it, and copies every document, the newest first. Connecting another account copies every document to that one too;
+the copies in the first stay until its owner deletes them. A hospital that has its own Microsoft 365 later sets it up as in
+"Documents in OneDrive" above: HC360 forgets the personal account's sign-in, and copies every document there too.
+
+**When it fills.** HC360 looks at the storage every quarter of an hour, shows what is left, and warns when it lasts less than
+30 days at the last week's rate, or a fifth of it (at most 5 GB) is left: critical at 7 days, or a twentieth (at most 1 GB).
+When it is full, saving goes on and the copies wait. Once the account has more storage HC360 copies them by itself, within
+minutes, with nothing to connect again.
+
+**When Microsoft refuses the folder just after connecting** (`accessDenied`, "Database Is Read Only"). Developers reported this
+to Microsoft from August 2026, for new connections that ask, as HC360 does, for their own folder alone. HC360 tries again
+every five minutes. If it lasts more than a day, take it up with Microsoft's support. Do not give the app registration the
+whole OneDrive to get past it without the owner's agreement: it could then read all of the owner's files.
+
+**A rebuilt server:** restore the database and the recovery key first (section 8), which bring the sign-in back; then
+`HyFib.HealthCare360.Server.exe documents mirror`, before HC360 starts, fetches the documents from OneDrive.
+
+**System health says**, in place of the certificate's warning:
+- `documents.onedrive_disconnected`: not connected yet, or (critical) the connection has ended. It is made again on that screen.
+- `documents.onedrive_space_low`: the storage fills, or (critical) is nearly or quite full.
+- `documents.onedrive_space_unknown`: Microsoft does not say how much is left: look at onedrive.com now and then.
+- `documents.onedrive_sign_in_due`: nobody has connected it for eleven months: sign in at onedrive.com, then connect it again.
+
+`.\Enable-HC360DocumentCopy.ps1 -Remove` turns it off, as above. **Disconnect** on the screen forgets the sign-in; the owner
+takes HC360's permission away in the Microsoft account's own settings.
+
 ### Backups in the hospital's OneDrive folder
 
 Nana Hospitals has no USB disk or NAS for the backups: "There is no external hard drive for the backup, we will be having

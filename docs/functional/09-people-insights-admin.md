@@ -562,8 +562,8 @@ Some changes are too sensitive for one person: a price, a refund, a patient merg
 **Where:** Administration › Administration › Backups · **Route:** `/admin/backups` · **Used by:** Super admin (`admin.backups.manage`)
 
 **Purpose.** Encrypted copies of the database.
-**What it shows.** Started, type, status, size, contents, checked, second copy, off site, and the file or error.
-**What you can do.** **Back up now**; **Recovery key** (shown for safekeeping).
+**What it shows.** Started, type, status, size, contents, checked, second copy, off site, and the file or error. Where documents are copied to a personal account's OneDrive, **Documents in OneDrive** shows the account, whether it is connected, how many documents have no copy yet, how much space is left, and what is wrong.
+**What you can do.** **Back up now**; **Recovery key** (shown for safekeeping). A system administrator (`admin.system.manage`) also presses **Connect OneDrive**, which gives a code the account's owner types at Microsoft's page, or **Disconnect**.
 **Rules and checks.** Each backup holds the database, the encryption key for identifiers and documents, and the stored documents. Keep a copy on a second disk or NAS, one off site, and the recovery key offline with two people. Restoring is done with a PowerShell script from the server, not from this screen.
 
 ## Hospital setup

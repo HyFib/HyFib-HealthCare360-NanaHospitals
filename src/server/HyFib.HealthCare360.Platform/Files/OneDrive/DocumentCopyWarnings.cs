@@ -32,6 +32,8 @@ internal sealed class DocumentCopyHealth(TimeProvider time)
     private DateTimeOffset? _lastTried;
     private IReadOnlyList<DocumentMirrorStatus>? _standbys;
     private DateTimeOffset? _standbysAt;
+    private OneDriveSpaceLook? _space;
+    private DateTimeOffset? _spaceAt;
 
     /// <summary>Copies fail since <see cref="Since"/>, the last for <see cref="Error"/>.</summary>
     internal sealed record Failing(DateTimeOffset Since, OneDriveFailure Failure, string Error);
@@ -43,6 +45,18 @@ internal sealed class DocumentCopyHealth(TimeProvider time)
             lock (_lock)
             {
                 return _failing;
+            }
+        }
+    }
+
+    /// <summary>When OneDrive last took a copy, or answered a check, since HC360 started; null before the first.</summary>
+    public DateTimeOffset? ReachedAt
+    {
+        get
+        {
+            lock (_lock)
+            {
+                return _reached;
             }
         }
     }
@@ -116,6 +130,47 @@ internal sealed class DocumentCopyHealth(TimeProvider time)
         }
     }
 
+    /// <summary>The personal OneDrive's storage when last looked at; null before the first look.</summary>
+    public OneDriveSpaceLook? Space
+    {
+        get
+        {
+            lock (_lock)
+            {
+                return _space;
+            }
+        }
+    }
+
+    /// <summary>
+    /// The storage was looked at: <paramref name="look"/>, or null when OneDrive could not be asked, which leaves what was
+    /// last seen.
+    /// </summary>
+    public void SawSpace(OneDriveSpaceLook? look)
+    {
+        lock (_lock)
+        {
+            (_space, _spaceAt) = (look ?? _space, time.GetUtcNow());
+        }
+    }
+
+    /// <summary>Another account, or none: what was seen of the last one's storage no longer counts.</summary>
+    public void ForgetSpace()
+    {
+        lock (_lock)
+        {
+            (_space, _spaceAt) = (null, null);
+        }
+    }
+
+    public bool DueForSpaceLook()
+    {
+        lock (_lock)
+        {
+            return _spaceAt is not { } at || time.GetUtcNow() - at >= PersonalOneDriveSpace.LookEvery;
+        }
+    }
+
     public bool DueForStandbyLook()
     {
         lock (_lock)
@@ -151,6 +206,12 @@ internal sealed record DocumentCopyCounts(int Waiting, int NotYetTried, int Stuc
 /// <item><c>documents.copy_backlog</c>: documents saved before the copy was set up, still being copied;</item>
 /// <item><c>documents.copy_certificate</c>: the certificate HC360 signs in with expires within 30 days (critical once
 /// expired, or missing);</item>
+/// <item><c>documents.onedrive_disconnected</c>, in place of the certificate's when the copies go to a personal account's
+/// OneDrive: critical once its connection has ended, so that an administrator makes it again; a warning before the first;</item>
+/// <item><c>documents.onedrive_sign_in_due</c>: nobody has signed in to that account here for eleven months, and Microsoft
+/// closes a OneDrive nobody has signed in to for a year;</item>
+/// <item><c>documents.onedrive_space_low</c>: that account's storage fills (critical when it is full or nearly), and
+/// <c>documents.onedrive_space_unknown</c>, when Microsoft does not say how much is left;</item>
 /// <item><c>documents.copy_off</c>: a live server whose documents are not copied at all;</item>
 /// <item><c>documents.standby_unfilled</c> and <c>documents.standby_behind</c>: the standby streams the database but
 /// does not fill its documents folder from OneDrive, or has not for 15 minutes, or could not fetch some.</item>
@@ -163,13 +224,18 @@ internal sealed class DocumentCopyWarnings(
     IDocumentCopyCertificate certificate,
     IOptions<PlatformOptions> options,
     StandbyMode standbyMode,
-    TimeProvider time) : IHealthWarningSource
+    TimeProvider time,
+    PersonalOneDriveConnection? personal = null) : IHealthWarningSource
 {
     public const string FailingCode = "documents.copy_failing";
     public const string StuckCode = "documents.copy_stuck";
     public const string BacklogCode = "documents.copy_backlog";
     public const string CertificateCode = "documents.copy_certificate";
     public const string OffCode = "documents.copy_off";
+    public const string DisconnectedCode = "documents.onedrive_disconnected";
+    public const string SignInDueCode = "documents.onedrive_sign_in_due";
+    public const string SpaceLowCode = "documents.onedrive_space_low";
+    public const string SpaceUnknownCode = "documents.onedrive_space_unknown";
     public const string StandbyUnfilledCode = "documents.standby_unfilled";
     public const string StandbyBehindCode = "documents.standby_behind";
 
@@ -181,6 +247,12 @@ internal sealed class DocumentCopyWarnings(
 
     /// <summary>How long before the certificate expires System health says so.</summary>
     public static readonly TimeSpan CertificateWarnsFor = TimeSpan.FromDays(30);
+
+    /// <summary>
+    /// How long after a personal account was last connected System health asks for a new sign-in. Microsoft closes a OneDrive
+    /// nobody has signed in to for a year (Microsoft Services Agreement, section 4), and HC360's own copying may not count.
+    /// </summary>
+    public static readonly TimeSpan SignInDueAfter = TimeSpan.FromDays(330);
 
     /// <summary>The tries after which a document that still has no copy is named.</summary>
     public const int StuckAfter = 3;
@@ -198,6 +270,13 @@ internal sealed class DocumentCopyWarnings(
         }
 
         var counts = await CountAsync(cancellationToken);
+        if (options.Value.DocumentCopy.IsPersonal && personal is not null)
+        {
+            var (account, ended) = await personal.AccountAsync(cancellationToken);
+            var at = time.GetUtcNow();
+            return [.. PersonalWarnings(counts, health.Current, account, ended, at, health.Space), .. StandbyWarnings(health.Standbys, standbyMode.State?.Streaming == true, at, personal: true)];
+        }
+
         (DateTimeOffset NotAfter, string Thumbprint)? held = null;
         string? missing = null;
         try
@@ -216,10 +295,20 @@ internal sealed class DocumentCopyWarnings(
 
     /// <summary>
     /// What the standbys say of their documents folders (<paramref name="statuses"/>, null before the first read), with a
-    /// standby streaming the database or not, at <paramref name="now"/>.
+    /// standby streaming the database or not, at <paramref name="now"/>. A personal account's OneDrive fills no standby.
     /// </summary>
-    internal static IReadOnlyList<HealthWarning> StandbyWarnings(IReadOnlyList<DocumentMirrorStatus>? statuses, bool standbyStreams, DateTimeOffset now)
+    internal static IReadOnlyList<HealthWarning> StandbyWarnings(
+        IReadOnlyList<DocumentMirrorStatus>? statuses, bool standbyStreams, DateTimeOffset now, bool personal = false)
     {
+        if (personal)
+        {
+            return standbyStreams
+                ? [new HealthWarning(StandbyUnfilledCode, "warning",
+                    "The standby streams the database, but a personal account's OneDrive does not fill its documents folder: after a failover, run " +
+                    "\"HyFib.HealthCare360.Server.exe documents mirror\" on it before HC360 starts there, to fetch the documents from OneDrive.")]
+                : [];
+        }
+
         if (statuses is null)
         {
             return [];
@@ -254,10 +343,50 @@ internal sealed class DocumentCopyWarnings(
         return warnings;
     }
 
+    /// <summary>
+    /// The warnings for copies to a personal account's OneDrive: not connected, or no longer (<paramref name="ended"/> says
+    /// why), which says it all; else how the copies go, whether its storage fills (<paramref name="space"/>), and a sign-in
+    /// due before Microsoft closes an account nobody uses.
+    /// </summary>
+    internal static IReadOnlyList<HealthWarning> PersonalWarnings(
+        DocumentCopyCounts counts, DocumentCopyHealth.Failing? failing, PersonalOneDriveAccount? account, string? ended, DateTimeOffset now,
+        OneDriveSpaceLook? space = null)
+    {
+        const string Where = "Administration › Backups › Documents in OneDrive";
+        if (ended is not null || account is not { Connected: true })
+        {
+            var alone = counts.Waiting > 0 ? $"{counts.Waiting} document(s) are on this server alone" : "the next document saved would be on this server alone";
+            return
+            [
+                ended is not null
+                    ? new HealthWarning(DisconnectedCode, "critical",
+                        $"HC360's connection to the personal OneDrive has ended, so {alone}. ({ended}) An administrator connects it again in {Where}. Saving goes on meanwhile.")
+                    : new HealthWarning(DisconnectedCode, "warning",
+                        $"HC360 is not connected to the personal OneDrive it is set up to copy documents to, so {alone}. An administrator connects it in {Where}. Saving goes on meanwhile."),
+            ];
+        }
+
+        var warnings = new List<HealthWarning>(Warnings(counts, failing, certificate: null, certificateProblem: null, now, personal: true));
+        var saidAlready = failing?.Failure is OneDriveFailure.Full && warnings.Exists(w => w.Code == FailingCode);
+        if (!saidAlready && PersonalOneDriveSpace.Warning(space, failing) is { } fills)
+        {
+            warnings.Add(fills);
+        }
+
+        if (now - account.ConnectedAt >= SignInDueAfter)
+        {
+            warnings.Add(new HealthWarning(SignInDueCode, "warning",
+                $"The personal OneDrive was last connected on {account.ConnectedAt.ToString("d MMM yyyy", CultureInfo.InvariantCulture)}. Microsoft closes a OneDrive nobody has signed in to " +
+                $"for a year, with what is in it: sign in to it at onedrive.com, then connect it again in {Where}."));
+        }
+
+        return warnings;
+    }
+
     /// <summary>The warnings for what the database and this server know of the copy, at <paramref name="now"/>.</summary>
     internal static IReadOnlyList<HealthWarning> Warnings(
         DocumentCopyCounts counts, DocumentCopyHealth.Failing? failing, (DateTimeOffset NotAfter, string Thumbprint)? certificate, string? certificateProblem,
-        DateTimeOffset now)
+        DateTimeOffset now, bool personal = false)
     {
         var warnings = new List<HealthWarning>();
         if (failing is { } failed && now - failed.Since >= FailingFor && (counts.Waiting > 0 || failed.Failure is not OneDriveFailure.Unreachable))
@@ -266,7 +395,7 @@ internal sealed class DocumentCopyWarnings(
             var what = counts.Waiting > 0
                 ? $"{counts.Waiting} document(s) are on this server alone: copying them to OneDrive has failed since {since}"
                 : $"Copying documents to OneDrive has failed since {since}, so the next document saved would be on this server alone";
-            warnings.Add(new HealthWarning(FailingCode, "critical", $"{what} ({failed.Error}) {Advice(failed.Failure)}"));
+            warnings.Add(new HealthWarning(FailingCode, "critical", $"{what} ({failed.Error}) {(personal ? PersonalAdvice(failed.Failure) : Advice(failed.Failure))}"));
         }
         else if (counts.Stuck > 0)
         {
@@ -319,6 +448,22 @@ internal sealed class DocumentCopyWarnings(
 
     private IQueryable<StoredFile> Documents() =>
         db.Set<StoredFile>().IgnoreQueryFilters([HospitalDbContext.SoftDeleteFilter, HospitalDbContext.FacilityFilter]).AsNoTracking();
+
+    /// <summary>What an administrator does about a copy to a personal account's OneDrive that failed for <paramref name="failure"/>.</summary>
+    internal static string PersonalAdvice(OneDriveFailure failure) => failure switch
+    {
+        OneDriveFailure.Unreachable =>
+            "HC360 copies them once OneDrive can be reached: check the server's internet connection. Saving goes on meanwhile.",
+        OneDriveFailure.Full =>
+            "The personal OneDrive is full: free space in it, or give the account more storage. HC360 then copies what waits by itself, with nothing to connect again. " +
+            "Microsoft may delete what is in an account left over its storage for months.",
+        OneDriveFailure.Refused =>
+            "Microsoft does not let HC360 into its own folder there. Newly made connections are refused at times by a fault of Microsoft's own: " +
+            "DEPLOYMENT.md, \"Documents in a personal OneDrive\", says what to do. Saving goes on meanwhile.",
+        OneDriveFailure.Credentials or OneDriveFailure.NotFound =>
+            "Sign in to the account at onedrive.com to see whether it is open, then connect it again in Administration › Backups › Documents in OneDrive.",
+        _ => Advice(failure),
+    };
 
     private static string Advice(OneDriveFailure failure) => failure switch
     {

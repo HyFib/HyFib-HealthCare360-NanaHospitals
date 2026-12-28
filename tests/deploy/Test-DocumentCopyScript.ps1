@@ -52,6 +52,13 @@ Assert (-not (Remove-DocumentCopySettings $settings)) 'nothing to take out the s
 $colons = '{ "HealthCare360:DocumentCopy:ClientId": "x", "Other": 1 }' | ConvertFrom-Json
 Assert ((Remove-DocumentCopySettings $colons) -and -not $colons.PSObject.Properties['HealthCare360:DocumentCopy:ClientId'] -and $colons.Other -eq 1) 'written with colons in its name too'
 
+Write-Host 'A personal account''s OneDrive'
+$client = '6f0c4b8e-2d1a-4c3e-9b7f-1a2b3c4d5e6f'
+Assert ($null -eq (Get-PersonalAccountProblem $client @())) 'it needs the app registration alone'
+Assert ((Get-PersonalAccountProblem $client @('Standby')) -like '*fills no standby*') 'not on the standby'
+Assert ((Get-PersonalAccountProblem $client @('TenantId', 'DriveId')) -like '*has no -TenantId, -DriveId:*') 'a tenant or a drive given with it is refused, by name'
+Assert ((Get-PersonalAccountProblem '' @()) -like 'Give -ClientId*') 'and it says when the app registration is missing'
+
 Write-Host 'This machine''s certificate'
 Assert ((Get-CertificateSubject 'HC360-SRV') -ceq 'CN=HC360 document copy (HC360-SRV)') 'one per machine, by its name'
 $now = [datetime] '2026-12-01'

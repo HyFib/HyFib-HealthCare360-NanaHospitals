@@ -36,13 +36,16 @@ internal sealed class BackupCloudCheck(
 
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
 
-    /// <summary>Whether the cloud check is set up: a synced folder, its path in the OneDrive, a drive, and the document copy's app registration.</summary>
+    /// <summary>
+    /// Whether the cloud check is set up: a synced folder, its path in the OneDrive, a drive, and the document copy's app
+    /// registration, which a personal account's document copy has no use of: HC360 may see its own folder there alone.
+    /// </summary>
     public static bool IsConfigured(PlatformOptions options)
     {
         ArgumentNullException.ThrowIfNull(options);
         var backup = options.Backup;
         return backup.SecondaryKind == BackupSecondaryKind.SyncedFolder && !string.IsNullOrWhiteSpace(backup.SecondaryDirectory)
-               && !string.IsNullOrWhiteSpace(backup.SyncedFolder.CloudPath) && options.DocumentCopy.Enabled
+               && !string.IsNullOrWhiteSpace(backup.SyncedFolder.CloudPath) && options.DocumentCopy is { Enabled: true, IsPersonal: false }
                && !string.IsNullOrWhiteSpace(backup.SyncedFolder.CloudDriveId ?? options.DocumentCopy.DriveId);
     }
 

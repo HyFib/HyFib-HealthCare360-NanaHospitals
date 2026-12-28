@@ -61,11 +61,13 @@ public sealed record OneDriveDelta(string Link, string RootId, IReadOnlyDictiona
 public sealed record OneDriveChanges(IReadOnlyList<OneDriveFile> Files, OneDriveDelta Next, int Unplaced);
 
 /// <summary>
-/// The document copy's folder in OneDrive for work or school (<see cref="DocumentCopyOptions"/>), through Microsoft
-/// Graph: put a file, read one, delete one, and list what changed. Paths are within the folder, separated by <c>/</c>.
+/// The document copy's folder in OneDrive (<see cref="DocumentCopyOptions"/>), through Microsoft Graph: put a file, read
+/// one, delete one, and list what changed. Paths are within the folder, separated by <c>/</c>. In OneDrive for work or
+/// school the folder is at the top of the drive named; in a personal account's it is in HC360's own app folder
+/// (<c>Apps/&lt;the app registration's name&gt;</c>), the one place HC360's permission there reaches.
 /// Nothing is retried here: the document copy decides what to try again and when.
 /// </summary>
-internal sealed class OneDriveFolder(IOptions<PlatformOptions> options, GraphTokens tokens, IHttpClientFactory httpClients)
+internal sealed class OneDriveFolder(IOptions<PlatformOptions> options, IGraphTokens tokens, IHttpClientFactory httpClients)
 {
     public const string HttpClientName = "hc360-onedrive";
 
@@ -83,6 +85,12 @@ internal sealed class OneDriveFolder(IOptions<PlatformOptions> options, GraphTok
 
     private const int ThrottledTries = 3;
 
+    /// <summary>
+    /// In place of Graph's link and root ID, for a personal account's folder: its changes are read by listing it whole
+    /// (<see cref="ListWholeAsync"/>), as Microsoft documents no delta for an app folder's permission.
+    /// </summary>
+    internal const string ListedWhole = "listed-whole";
+
     /// <summary>Deeper than any OneDrive path (400 characters): a chain of folders longer than this goes round in a loop.</summary>
     private const int MaxDepth = 200;
 
@@ -90,6 +98,9 @@ internal sealed class OneDriveFolder(IOptions<PlatformOptions> options, GraphTok
     private (string DriveId, string Folder)? _at;
 
     public bool Enabled => options.Value.DocumentCopy.Enabled;
+
+    /// <summary>The folder is in a personal account's OneDrive, in HC360's app folder there.</summary>
+    private bool Personal => _at is null && options.Value.DocumentCopy.IsPersonal;
 
     /// <summary>The drive asked about: the document copy's (<see cref="DocumentCopyOptions.DriveId"/>), or the one <see cref="At"/> gave.</summary>
     private string DriveId => _at?.DriveId ?? options.Value.DocumentCopy.DriveId!;
@@ -162,11 +173,38 @@ internal sealed class OneDriveFolder(IOptions<PlatformOptions> options, GraphTok
     }
 
     /// <summary>The files directly in the folder at <paramref name="path"/>, page by page; none when it is not there.</summary>
-    public async Task<IReadOnlyList<OneDriveFile>> ListAsync(string path, CancellationToken ct)
+    public async Task<IReadOnlyList<OneDriveFile>> ListAsync(string path, CancellationToken ct) =>
+        (await ChildrenAsync(path, "name,size,file", ct)).Files;
+
+    /// <summary>
+    /// Every file in the folder and in the folders inside it: how a personal account's folder is read, in place of Graph's
+    /// delta. A shortcut to someone else's folder is not followed: HC360 puts none there.
+    /// </summary>
+    private async Task<OneDriveChanges> ListWholeAsync(CancellationToken ct)
+    {
+        var files = new List<OneDriveFile>();
+        var toList = new Stack<string>([string.Empty]);
+        while (toList.TryPop(out var at))
+        {
+            var (here, inside) = await ChildrenAsync(at, "name,size,file,folder,remoteItem", ct);
+            files.AddRange(here);
+            foreach (var folder in inside)
+            {
+                toList.Push(folder);
+            }
+        }
+
+        files.Sort((a, b) => string.CompareOrdinal(a.Path, b.Path));
+        return new OneDriveChanges(files, new OneDriveDelta(ListedWhole, ListedWhole, new Dictionary<string, OneDriveFolderEntry>()), 0);
+    }
+
+    /// <summary>What is directly in the folder at <paramref name="path"/>, page by page: its files, and the paths of its folders.</summary>
+    private async Task<(IReadOnlyList<OneDriveFile> Files, IReadOnlyList<string> Folders)> ChildrenAsync(string path, string select, CancellationToken ct)
     {
         var copy = options.Value.DocumentCopy;
         var files = new List<OneDriveFile>();
-        var next = ItemUrl(path, ":/children?$select=name,size,file");
+        var folders = new List<string>();
+        var next = ItemUrl(path, $":/children?$select={select}");
         while (next is not null)
         {
             var url = next;
@@ -178,23 +216,33 @@ internal sealed class OneDriveFolder(IOptions<PlatformOptions> options, GraphTok
             using var response = await SendAsync(() => new HttpRequestMessage(HttpMethod.Get, url), ct);
             if (response.StatusCode == HttpStatusCode.NotFound)
             {
-                return files;
+                return (files, folders);
             }
 
             await ThrowUnlessOkAsync(response, path, ct);
             var page = await ReadJsonAsync(response, ct);
             foreach (var item in page["value"] as JsonArray ?? [])
             {
-                if (item is JsonObject { } child && child["file"] is not null && Text(child["name"]) is { Length: > 0 } name)
+                if (item is not JsonObject { } child || child["remoteItem"] is not null || Text(child["name"]) is not { Length: > 0 } name)
                 {
-                    files.Add(File(child, $"{path.TrimEnd('/')}/{name}"));
+                    continue;
+                }
+
+                var childPath = $"{path.TrimEnd('/')}/{name}".TrimStart('/');
+                if (child["file"] is not null)
+                {
+                    files.Add(File(child, childPath));
+                }
+                else if (child["folder"] is not null)
+                {
+                    folders.Add(childPath);
                 }
             }
 
             next = Text(page["@odata.nextLink"]);
         }
 
-        return files;
+        return (files, folders);
     }
 
     /// <summary>Deletes the file at <paramref name="path"/>: true when it was there, false when it was not.</summary>
@@ -211,16 +259,43 @@ internal sealed class OneDriveFolder(IOptions<PlatformOptions> options, GraphTok
     }
 
     /// <summary>
+    /// The storage of the personal account the folder is in. Microsoft lists more than HC360's own folder's permission for
+    /// this question, and answers it with that permission all the same: HC360 asks for no more, and does without an answer.
+    /// </summary>
+    public async Task<OneDriveSpace> SpaceAsync(CancellationToken ct)
+    {
+        const string What = "the OneDrive's storage";
+        using var response = await SendAsync(
+            () => new HttpRequestMessage(HttpMethod.Get, $"{Graph(options.Value.DocumentCopy)}/me/drive?$select=quota"), ct);
+        await ThrowUnlessOkAsync(response, What, ct);
+        var quota = (await ReadJsonAsync(response, ct))["quota"] as JsonObject;
+        return Number(quota?["total"]) is { } total and > 0 && Number(quota?["remaining"]) is { } remaining
+            ? new OneDriveSpace(total, remaining)
+            : throw new OneDriveException(OneDriveFailure.Other, $"Microsoft Graph did not give {What}.");
+    }
+
+    /// <summary>
     /// The files in the folder added or changed since <paramref name="from"/> (all of them, with none), and where to look
     /// from next time: Graph's delta of the drive, which it gives for the whole drive alone, page by page, kept to the
     /// folder here. Graph's delta gives an item's folder by its ID alone, never its path ("The parentReference property on
     /// items won't include a value for path ... When using delta you should always track items by id": Microsoft Learn,
     /// driveItem: delta), so the drive's folders are kept, by ID, with the link, and each file is placed through them once
     /// every page is read. When Graph no longer takes the link (410 Gone: kept too long, or Graph's own state changed), the
-    /// drive is looked at whole again, as Graph asks.
+    /// drive is looked at whole again, as Graph asks. A personal account's folder is listed whole each time.
     /// </summary>
     public async Task<OneDriveChanges> ChangesAsync(OneDriveDelta? from, CancellationToken ct)
     {
+        if (Personal)
+        {
+            return await ListWholeAsync(ct);
+        }
+
+        if (from?.Link == ListedWhole)
+        {
+            // Left by a personal account's folder, before the hospital's own OneDrive was set up in its place.
+            from = null;
+        }
+
         if (from is not null && await ReadChangesAsync(from, ct) is { } changes)
         {
             return changes;
@@ -400,7 +475,8 @@ internal sealed class OneDriveFolder(IOptions<PlatformOptions> options, GraphTok
     {
         var copy = options.Value.DocumentCopy;
         var names = Folder.Trim('/').Split('/').Concat(path.Split('/', StringSplitOptions.RemoveEmptyEntries));
-        return $"{Graph(copy)}/drives/{Uri.EscapeDataString(DriveId)}/root:/{string.Join('/', names.Select(Uri.EscapeDataString))}{rest}";
+        var top = Personal ? "me/drive/special/approot" : $"drives/{Uri.EscapeDataString(DriveId)}/root";
+        return $"{Graph(copy)}/{top}:/{string.Join('/', names.Select(Uri.EscapeDataString))}{rest}";
     }
 
     /// <summary>
@@ -501,11 +577,13 @@ internal sealed class OneDriveFolder(IOptions<PlatformOptions> options, GraphTok
 
         string? code = null;
         string? message = null;
+        string? inner = null;
         try
         {
             var error = JsonNode.Parse(body) is JsonObject answer ? answer["error"] as JsonObject : null;
             code = Text(error?["code"]);
             message = Text(error?["message"]);
+            inner = Text((error?["innerError"] as JsonObject)?["code"]);
         }
         catch (JsonException)
         {
@@ -515,16 +593,17 @@ internal sealed class OneDriveFolder(IOptions<PlatformOptions> options, GraphTok
         var status = (int)response.StatusCode;
         var failure = response.StatusCode switch
         {
+            // Said with 507, and with 403 too: a full OneDrive is no refusal.
+            _ when code is "quotaLimitReached" || inner is "quotaLimitReached" => OneDriveFailure.Full,
             HttpStatusCode.Unauthorized => OneDriveFailure.Credentials,
             HttpStatusCode.Forbidden => OneDriveFailure.Refused,
             HttpStatusCode.NotFound => OneDriveFailure.NotFound,
             HttpStatusCode.InsufficientStorage => OneDriveFailure.Full,
             HttpStatusCode.TooManyRequests or HttpStatusCode.RequestTimeout => OneDriveFailure.Unreachable,
-            _ when code is "quotaLimitReached" => OneDriveFailure.Full,
             _ when status >= 500 => OneDriveFailure.Unreachable,
             _ => OneDriveFailure.Other,
         };
-        var said = string.Join(": ", new[] { code, message }.Where(s => !string.IsNullOrWhiteSpace(s)));
+        var said = string.Join(": ", new[] { code, inner == code ? null : inner, message }.Where(s => !string.IsNullOrWhiteSpace(s)));
         throw new OneDriveException(failure, $"Microsoft Graph refused {what} ({status}{(said.Length > 0 ? ", " + said : string.Empty)}).")
         {
             Throttled = ThrottledFor(response) is not null,
