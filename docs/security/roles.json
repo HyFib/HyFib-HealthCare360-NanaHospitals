@@ -1267,7 +1267,6 @@
         "ambulance.waivers.approve",
         "analytics.finance.read",
         "analytics.mis.read",
-        "billing.advances.send",
         "billing.bills.cancel",
         "billing.charges.read",
         "billing.discounts.approve",
@@ -1298,7 +1297,7 @@
         "tasks.work",
         "visits.read"
       ],
-      "endpoints": 283,
+      "endpoints": 279,
       "mfa": "required-by-role",
       "canBeTurnedOff": true
     },
@@ -1759,7 +1758,6 @@
       "area": "Billing",
       "description": "Check the receipts of in-patient advances someone else took, and send them to patients on WhatsApp or hold them back",
       "defaultRoles": [
-        "Accountant",
         "HospitalAdmin"
       ],
       "administrative": false,

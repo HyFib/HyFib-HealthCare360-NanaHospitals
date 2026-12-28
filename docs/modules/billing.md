@@ -111,7 +111,7 @@ medical records verified for a stay or visit through `IVerifiedCodingSource`, wh
 | `billing.refunds.request` | Request refunds, credit notes, write-offs, debit notes and the credit of returns on a bill, and ask to reverse money that did not move (a receipt not received, a refund not paid out) | Cashier, Billing, HospitalAdmin |
 | `billing.refunds.approve` | Approve refunds (the pharmacy's invoice cancellations and returns paying money out or writing stock off included, see [pharmacy.md](pharmacy.md)), credit notes, write-offs, debit notes, returns credited on a bill, reversals of money that did not move, and card and UPI settlement reports withdrawn as imported in error, someone else asked for | HospitalAdmin, Accountant |
 | `billing.deposits` | Collect IP advances | Cashier, Billing, HospitalAdmin |
-| `billing.advances.send` | Check the receipts of IP advances someone else took, and send them on WhatsApp or hold them back | HospitalAdmin, Accountant |
+| `billing.advances.send` | Check the receipts of IP advances someone else took, and send them on WhatsApp or hold them back | HospitalAdmin |
 | `billing.shifts` | Cashier shifts, day-end report | Cashier, Billing, FrontOffice, Accountant, HospitalAdmin |
 | `billing.tariffs.manage` | Tariff plans, prices, packages | Billing, HospitalAdmin |
 | `billing.tally.export` | Post and export the Tally day book, mark it imported and reconcile it with Tally | HospitalAdmin, Accountant |
@@ -2453,7 +2453,8 @@ estimate is separate from the stay's estimate given at admission (`EstimatedAmou
 Someone checks and approves these receipts every hour before they go on WhatsApp (Nana Hospitals, 22 Dec 2026). The SMS of an
 IP advance goes when the money is taken, as for every receipt. Its WhatsApp message (`bill.receipt`) waits as an
 `AdvanceMessage` (`billing.advance_messages`, one per receipt), however the advance was paid, until a holder of
-`billing.advances.send` approves it or holds it back with a reason. Whoever took the money cannot do either
+`billing.advances.send` approves it or holds it back with a reason: the hospital's administrators only, as the hospital
+answered (Nana Hospitals, 28 Dec 2026), and an update takes it back from the accountants. Whoever took the money cannot do either
 (`billing.advance_message_own`); an advance paid online was taken by nobody. A receipt held back can be sent later, and
 one sent is never sent again. An advance with money reversed as not received, or of a patient with no mobile number, is
 not sent. A restricted (VIP) patient's is sent or held only by someone who may open the record. Nothing waits while the
