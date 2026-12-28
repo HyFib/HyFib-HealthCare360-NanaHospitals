@@ -84,6 +84,8 @@ internal sealed class PrintService(CoreWebView2Environment environment, IntPtr o
             ? 0.05
             : 0.4;
 
+    private static bool IsReceipt(string? pageSize) => pageSize?.StartsWith("Receipt", StringComparison.OrdinalIgnoreCase) == true;
+
     /// <summary>Silent only to a named printer: without one the person chooses in the print dialog.</summary>
     internal static bool PrintsSilently(PrintHtmlRequest request) => request.Silent == true && !string.IsNullOrWhiteSpace(request.PrinterName);
 
@@ -271,13 +273,14 @@ internal sealed class PrintService(CoreWebView2Environment environment, IntPtr o
         var printer = chosen.Printer;
         var sizeKnown = PageSizes.TryGetValue(request.PageSize ?? string.Empty, out var size);
         var fits = sizeKnown ? await Task.Run(() => PaperFitsPrinter(printer, size)) : null;
+        var edge = IsReceipt(request.PageSize) ? await Task.Run(() => PaperEdge(printer)) : null;
 
         CoreWebView2PrintStatus? last = null;
         foreach (var choice in PrintPlan.Attempts(sizeKnown, fits))
         {
             try
             {
-                var status = await view.PrintAsync(Settings(request, chosen, choice, size));
+                var status = await view.PrintAsync(Settings(request, chosen, choice, size, edge));
                 Log.Information("Print to {Printer} ({PageSize}, {Choice}) ended with {Status}", printer, request.PageSize ?? "(printer's)", choice, status);
                 if (status == CoreWebView2PrintStatus.Succeeded)
                 {
@@ -295,7 +298,7 @@ internal sealed class PrintService(CoreWebView2Environment environment, IntPtr o
 
         try
         {
-            using var pdf = await view.PrintToPdfStreamAsync(Settings(request, null, sizeKnown ? PageChoice.RequestedSize : PageChoice.PrinterPaperDefaultMargins, size));
+            using var pdf = await view.PrintToPdfStreamAsync(Settings(request, null, sizeKnown ? PageChoice.RequestedSize : PageChoice.PrinterPaperDefaultMargins, size, null));
             var pages = await PdfPagePrinter.RenderAsync(pdf);
             try
             {
@@ -320,8 +323,12 @@ internal sealed class PrintService(CoreWebView2Environment environment, IntPtr o
         }
     }
 
-    /// <summary>WebView2's settings for one attempt; with no <paramref name="chosen"/> printer, for making the PDF.</summary>
-    private CoreWebView2PrintSettings Settings(PrintHtmlRequest request, PrintChoices? chosen, PageChoice choice, (double Width, double Height) size)
+    /// <summary>
+    /// WebView2's settings for one attempt; with no <paramref name="chosen"/> printer, for making the PDF, which is drawn
+    /// inside the printer's printable area anyway.
+    /// </summary>
+    private CoreWebView2PrintSettings Settings(
+        PrintHtmlRequest request, PrintChoices? chosen, PageChoice choice, (double Width, double Height) size, (double Unprintable, double PaperWidth)? edge)
     {
         var settings = environment.CreatePrintSettings();
         settings.ShouldPrintBackgrounds = true;
@@ -344,7 +351,13 @@ internal sealed class PrintService(CoreWebView2Environment environment, IntPtr o
 
         if (choice != PageChoice.PrinterPaperDefaultMargins && request.PageSize is not null)
         {
-            settings.MarginTop = settings.MarginBottom = settings.MarginLeft = settings.MarginRight = Margin(request.PageSize);
+            var margin = Margin(request.PageSize);
+            if (edge is { } paper)
+            {
+                margin = PrintPlan.ReceiptMargin(margin, paper.Unprintable, choice == PageChoice.RequestedSize ? size.Width : paper.PaperWidth);
+            }
+
+            settings.MarginTop = settings.MarginBottom = settings.MarginLeft = settings.MarginRight = margin;
         }
 
         return settings;
@@ -373,6 +386,33 @@ internal sealed class PrintService(CoreWebView2Environment environment, IntPtr o
         catch (Exception ex) when (ex is InvalidPrinterException or System.ComponentModel.Win32Exception)
         {
             Log.Warning(ex, "Could not read the papers of {Printer}", printer);
+            return null;
+        }
+    }
+
+    /// <summary>
+    /// What a printer leaves blank at the edge of its own paper, and that paper's width, in inches; <c>null</c> when it does
+    /// not say. The wider of its two blank strips, since a driver may report them for the paper turned.
+    /// </summary>
+    private static (double Unprintable, double PaperWidth)? PaperEdge(string printer)
+    {
+        try
+        {
+            var settings = new PrinterSettings { PrinterName = printer };
+            if (!settings.IsValid)
+            {
+                return null;
+            }
+
+            var page = settings.DefaultPageSettings;
+            var edge = Math.Max(page.HardMarginX, page.HardMarginY) / 100.0;
+            var width = page.PaperSize.Width / 100.0;
+            Log.Information("The printer {Printer} leaves {Edge} in blank at the edge of its {Width} in wide paper", printer, edge, width);
+            return (edge, width);
+        }
+        catch (Exception ex) when (ex is InvalidPrinterException or System.ComponentModel.Win32Exception)
+        {
+            Log.Warning(ex, "Could not read what {Printer} leaves blank at the edge of its paper", printer);
             return null;
         }
     }

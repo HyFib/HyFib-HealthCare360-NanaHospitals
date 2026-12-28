@@ -65,6 +65,27 @@ internal static class PrintPlan
                 ? new[] { PageChoice.PrinterPaper, PageChoice.PrinterPaperDefaultMargins }
                 : new[] { PageChoice.RequestedSize, PageChoice.PrinterPaperDefaultMargins };
 
+    /// <summary>The width of what an 80 mm receipt prints, in inches: 72 mm, as the web app lays out every slip for the roll.</summary>
+    internal const double ReceiptContentWidth = 72 / 25.4;
+
+    /// <summary>What a receipt keeps clear of the strip its printer cannot print, in inches (1 mm).</summary>
+    private const double ReceiptClearance = 1 / 25.4;
+
+    /// <summary>
+    /// The margin of a receipt, in inches: its usual one, or wider where the printer cannot print that near the edge. An
+    /// office printer leaves 3 to 4 mm of the paper blank, more than a receipt's usual margin, so it cut the first letter off
+    /// every line on the left (Nana Hospitals' reception, 28 Dec 2026). It is never so wide that the receipt no longer fits
+    /// the paper: on an 80 mm roll it stays centred, in the 72 mm such printers print.
+    /// </summary>
+    /// <param name="usual">The receipt's own margin.</param>
+    /// <param name="unprintable">What the printer leaves blank at the paper's edge; 0 when it is not known.</param>
+    /// <param name="paperWidth">The width of the paper the receipt goes on.</param>
+    internal static double ReceiptMargin(double usual, double unprintable, double paperWidth)
+    {
+        var room = (paperWidth - ReceiptContentWidth) / 2;
+        return Math.Max(usual, Math.Min(unprintable + ReceiptClearance, room));
+    }
+
     /// <summary>
     /// How much a page image is shrunk to fit the printable area: never enlarged, so an 80 mm receipt on A4 prints at its
     /// own size, and shrunk only as far as needed when the page is larger than what the printer can print.

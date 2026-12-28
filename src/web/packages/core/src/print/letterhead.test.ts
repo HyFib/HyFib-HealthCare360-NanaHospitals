@@ -148,7 +148,7 @@ describe('documents printed with a template', () => {
       '@page { size: A5; margin: 47mm 12mm 31mm; }',
     );
     expect(printDocument('<p>Bill</p>', { title: 'Bill', pageSize: 'Receipt80', template: stationery })).toContain(
-      '@page { size: 80mm auto; margin: 2mm; }',
+      '@page { size: 80mm auto; margin: 2mm 4mm; }',
     );
     expect(printDocument('<p>Bill</p>', { title: 'Bill', template: DEFAULT_PRINT_TEMPLATE })).toContain(
       '@page { size: A4; margin: 12mm; }',
@@ -191,7 +191,7 @@ describe('documents printed with a template', () => {
     expect(html).toContain('@page { size: A4; margin: 20mm 40mm 12mm; }');
     expect(html).toContain('font-size: calc(12px * 1.2);');
     expect(printDocument('', { title: 'Slip', pageSize: 'Receipt80', template })).toContain(
-      '@page { size: 80mm auto; margin: 2mm; }',
+      '@page { size: 80mm auto; margin: 2mm 4mm; }',
     );
     expect(
       printDocument('', { title: 'Bill', template: { ...stationery, marginTopMm: 15, marginBottomMm: 10 } }),
