@@ -1167,7 +1167,7 @@ The sections appear in this order:
 - **Collect** opens the "Collect IP advance" dialog:
   - It shows the patient, UHID, admission, advance held and estimate, and the **Advance amount**.
   - Split the amount across cash, card, UPI or cheque. Or use **Card / UPI terminal** or **Send payment link**.
-  - **Estimated surgery cost (approx.)** (optional): what the family was told the surgery may cost. It stays on the admission for the next advance; clear it to take it off.
+  - **Estimated surgery cost (approx.)** (optional): what the family was told the surgery may cost. The receipt shows a surgery cost only when it is filled in here. It stays on the admission for the next advance; clear it to take it off.
   - **Note on the receipt** (optional).
   - Then **Collect ₹x** (Ctrl+Enter).
 - When the advance is received:
