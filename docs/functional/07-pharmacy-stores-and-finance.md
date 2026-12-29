@@ -118,9 +118,10 @@ Payout: **Awaiting approval** → **Approved, to pay** → **Paid**. Accrual: **
 
 **Purpose.** Find pharmacy invoices to reprint, take back items, collect a balance or ask for a cancellation.
 
-**What it shows.** A list for today (or a chosen date range): time, invoice number, customer (or "Walk-in", with the Rx number), type, amount, due, returned and status. Filters: search (invoice number, name or UHID), **From**/**To**, **Pharmacy**, **Type** (prescriptions or counter sales), **Status**, **Only with balance due**. Opening an invoice shows a side panel with patient, prescriber, medicines (batch, expiry, quantity and returned quantity, MRP, GST), MRP value, discount, taxable value, CGST/SGST or IGST, B2B buyer, round-off, paid, balance due, returned and refunded, a **Payments** table and a **Returns** table.
+**What it shows.** A list for today (or a chosen date range): time, invoice number, customer (or "Walk-in", with the Rx number), type, amount, due, returned and status. Filters: search (invoice number, name or UHID), **From**/**To**, **Pharmacy**, **Type** (prescriptions or counter sales), **Status**, **Only with balance due**. A whole invoice number is found whatever its date. Opening an invoice shows a side panel with patient, prescriber, medicines (batch, expiry, quantity and returned quantity, MRP, GST), MRP value, discount, taxable value, CGST/SGST or IGST, B2B buyer, round-off, paid, balance due, returned and refunded, a **Payments** table and a **Returns** table.
 
 **What you can do.**
+- **Take a return** (also **Returns and reprints** on Counter sale) — lists the last 30 days with a **Return items** button on each invoice, which opens the return form.
 - **Print again** — prints a duplicate copy.
 - **Collect ₹…** — records a payment against the balance (**Paid by** cash, card or UPI; reference or terminal; amount up to the balance).
 - **Return items** — pick the quantity per medicine, whether each pack goes **Back on shelf** (expired packs never do), and a **Reason**. A return that pays money back, or writes stock off, becomes **Ask for approval** and waits for someone who approves refunds; one that only reduces the balance due is made at once. The refund first clears any balance due, then goes back the way the sale was paid (a card payment to the card, never cash).
@@ -129,7 +130,7 @@ Payout: **Awaiting approval** → **Approved, to pay** → **Paid**. Accrual: **
 
 **Rules and checks.**
 - Only today's invoices can be cancelled, and not ones that already have returns; after midnight use a return.
-- The person who sold the invoice or took its payment cannot ask for its cancellation or take its returns; another pharmacist must.
+- The person who sold the invoice or took its payment cannot ask for its cancellation or take its returns; another pharmacist must, signed in with their own login. The invoice says so.
 - A return or cancellation already waiting for approval disables a second one.
 
 ### 4. Drug registers
