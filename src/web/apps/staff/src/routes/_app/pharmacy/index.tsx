@@ -90,7 +90,7 @@ function PharmacyDashboardPage() {
                 icon={<PillRegular />}
                 onClick={() => void navigate({ to: '/pharmacy/queue' })}
               >
-                Dispensing queue
+                Dispensing record
               </Button>
             )}
           </>

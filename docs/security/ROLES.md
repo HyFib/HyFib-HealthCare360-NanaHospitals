@@ -69,7 +69,7 @@ all-access); the table shows the defaults.
 
 ### The 32 built-in roles
 
-320 permissions are declared. 1938 of the API's endpoints ask for one or more of them; the column *Endpoints* counts those the role's default permissions open.
+321 permissions are declared. 1938 of the API's endpoints ask for one or more of them; the column *Endpoints* counts those the role's default permissions open.
 
 | Role | Responsibility | Default permissions | Endpoints | Two-step verification | Can be turned off |
 |---|---|---:|---:|---|---|
@@ -81,7 +81,7 @@ all-access); the table shows the defaults.
 | `Billing` | OP/IP billing and charge management | 30 | 262 | If the user sets it up | Yes |
 | `Cashier` | Payments, receipts and day-end closing | 22 | 207 | If the user sets it up | Yes |
 | `InsuranceDesk` | Insurance verification, pre-authorisation and claims | 23 | 234 | If the user sets it up | Yes |
-| `Pharmacist` | OP/IP pharmacy dispensing and pharmacy stock | 41 | 275 | If the user sets it up | Yes |
+| `Pharmacist` | OP/IP pharmacy dispensing and pharmacy stock | 40 | 257 | If the user sets it up | Yes |
 | `LabTechnician` | Sample collection, processing and result entry | 21 | 165 | If the user sets it up | Yes |
 | `Pathologist` | Laboratory result verification and sign-off | 21 | 175 | If the user sets it up | Yes |
 | `Radiographer` | Imaging acquisition and modality worklist | 16 | 135 | If the user sets it up | Yes |
@@ -349,7 +349,7 @@ Each permission is listed with its name, by the area that declares it.
 </details>
 
 <details>
-<summary><strong>Pharmacist</strong>: OP/IP pharmacy dispensing and pharmacy stock (41 permissions)</summary>
+<summary><strong>Pharmacist</strong>: OP/IP pharmacy dispensing and pharmacy stock (40 permissions)</summary>
 
 | Area | May |
 |---|---|
@@ -360,7 +360,7 @@ Each permission is listed with its name, by the area that declares it.
 | E-Prescribing | Approve a drug interaction switched off or made less severe, or a maximum dose raised or switched off, that someone else asked for (pharmacy and therapeutics committee) (`clinical.drug_safety.approve`); Issue an authorised refill of a signed prescription (`clinical.prescriptions.refill`) |
 | EMR / Physician Desktop | See the patient's allergies and alerts (DNR, isolation, infection control…) on the patient banner (`clinical.flags.read`) |
 | HR | Employee self-service: own profile, attendance, leave and payslips (`hr.self`) |
-| In-patients | View admissions, discharges and census statistics (`inpatient.admissions.read`); View the live bed board: every ward's beds, their state and who is in them (`inpatient.bedboard.read`) |
+| In-patients | Look up the patients in the hospital to issue medicines to them, and see the discharges in progress (`inpatient.admitted.lookup`) |
 | Integrations | Print barcode/QR labels (UHID cards, wristbands, sample, pharmacy and asset tags) (`integrations.labels.print`) |
 | Inventory | Set up refrigerators and freezers, their allowed temperatures and their data loggers; decide the batches an excursion held: usable (a second person approves) or discard (`inventory.cold_chain.manage`); Record refrigerator and freezer temperatures and the action taken on an excursion (`inventory.cold_chain.record`); Approve a drug made less strictly handled (no longer controlled or high-alert, or a lower schedule) or an item taken off the cold chain (not your own) (`inventory.drug_class.approve`); Raise indents (stock requests) to a store (`inventory.indents.raise`); Approve a recalled batch, or a batch held after a cold-chain temperature excursion, released for use (not your own request) (`inventory.recall.release`); View stock, batches, the stock ledger and inventory reports (`inventory.stock.read`); Dispatch and receive stock transfers between stores (`inventory.transfers`) |
 | Masters | View facilities, departments, doctors and services (`masters.read`) |

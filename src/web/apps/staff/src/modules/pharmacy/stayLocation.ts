@@ -1,6 +1,7 @@
 import { useQueryClient } from '@tanstack/react-query';
 import { usePermission } from '@/lib/permissions';
 import { inpatientQueries } from '@/modules/inpatient/api';
+import { ADMITTED_READERS } from '@/modules/inpatient/permissions';
 
 /** A ward and a bed, as a stay or a ward indent names them. */
 export interface WardLocation {
@@ -44,12 +45,12 @@ export function wardDestination(indent: WardLocation, stay: WardLocation | null 
 }
 
 /**
- * Reads the ward and bed of the stay `admissionId` as they are now, at issue time, for a user who may read admissions (the
- * IP pharmacist does); null when they may not, or the read fails.
+ * Reads the ward and bed of the stay `admissionId` as they are now, at issue time, for a user who may look up the admitted
+ * patients (the IP pharmacist does); null when they may not, or the read fails.
  */
 export function useStayReader(admissionId: string): () => Promise<WardLocation | null> {
   const queryClient = useQueryClient();
-  const canRead = usePermission('inpatient.admissions.read');
+  const canRead = usePermission(ADMITTED_READERS);
   return async () => {
     if (!canRead) {
       return null;

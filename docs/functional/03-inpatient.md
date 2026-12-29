@@ -79,7 +79,7 @@ This part follows an in-patient stay from the admission desk to the cleaned, emp
 ## Screens
 
 ### 1. In-patient census
-**Where:** In-patient › In-patients › Census · **Route:** `/inpatient` · **Used by:** doctors, nurses, front office, billing, cashiers, insurance desk, pharmacists, MRD officers, dietitians (`inpatient.admissions.read`)
+**Where:** In-patient › In-patients › Census · **Route:** `/inpatient` · **Used by:** doctors, nurses, front office, billing, cashiers, insurance desk, MRD officers, dietitians (`inpatient.admissions.read`)
 
 **Purpose.** Shows the figures for the whole hospital or one ward over a period: occupancy, admissions, discharges, length of stay and bed turnaround. It also lists the discharges waiting for billing.
 
@@ -140,7 +140,7 @@ This part follows an in-patient stay from the admission desk to the cleaned, emp
 
 ### 2. Bed board
 **Where:** In-patient › In-patients › Bed board · **Route:** `/inpatient/beds` · **Used by:**
-- viewing: doctors, nurses, billing, cashiers, insurance desk, pharmacists, MRD officers and dietitians (`inpatient.bedboard.read`). The front office admits patients without it: Admit patient lists the vacant beds itself. A hospital that wants an IP coordinator, not reception, to watch the board gives that role `inpatient.bedboard.read`; give it `inpatient.admissions.read` too, for the ward list and a bed's history;
+- viewing: doctors, nurses, billing, cashiers, insurance desk, MRD officers and dietitians (`inpatient.bedboard.read`). The front office admits patients without it: Admit patient lists the vacant beds itself. A hospital that wants an IP coordinator, not reception, to watch the board gives that role `inpatient.bedboard.read`; give it `inpatient.admissions.read` too, for the ward list and a bed's history;
 - bed status changes: nurses and front office (`beds.manage`);
 - cleaning: nurses (`beds.housekeeping`).
 
@@ -1475,11 +1475,11 @@ The sections appear in this order:
 
 **Home-dashboard widgets**
 
-- **Ward occupancy** (wide; `inpatient.admissions.read` or `beds.manage`):
+- **Ward occupancy** (wide; `inpatient.admissions.read` or `beds.manage`; not at a pharmacy login):
   - "Live. Blocked and maintenance beds are not counted as in service."
   - Each ward's occupancy and vacant beds, busiest first.
   - A **Bed board** button.
-- **Pending discharges** (wide; `inpatient.admissions.read`):
+- **Pending discharges** (wide; `inpatient.admissions.read`, or at a pharmacy login `inpatient.admitted.lookup`, whose rows open nothing):
   - "n waiting for billing clearance", longest wait first.
   - Waits of 3 hours or more show in red.
   - Up to 6 rows, then "And n more on the census page."

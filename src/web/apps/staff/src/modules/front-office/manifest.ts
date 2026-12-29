@@ -19,12 +19,14 @@ const manifest: ModuleManifest = {
       label: "Today's visits",
       to: '/front-office/visits',
       permission: 'visits.read',
+      audience: 'others',
       keywords: ['op', 'check-in', 'visit list'],
     },
     {
       label: 'Patients in hospital',
       to: '/front-office/in-hospital',
       permission: 'visits.read',
+      audience: 'others',
       keywords: ['pipeline', 'journey', 'where is the patient', 'board', 'time in stage'],
     },
     {

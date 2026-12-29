@@ -140,7 +140,7 @@ export const PERSONAS: Persona[] = [
     does: 'Dispenses prescriptions and keeps the stock.',
     places: [
       {
-        label: 'Dispensing queue',
+        label: 'Dispensing record',
         path: '/pharmacy/queue',
         note: "The OPD's prescriptions, Rajendran Pillai's metformin and Lakshmi Narayanan's medicines among them.",
       },

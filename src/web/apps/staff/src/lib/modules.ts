@@ -21,6 +21,48 @@ export const NAV_SECTIONS = [
 
 export type NavSection = (typeof NAV_SECTIONS)[number]['id'];
 
+/**
+ * For whom an item is, beyond its permission, where the hospital's pharmacy login differs from everyone else's (Nana
+ * Hospitals, December 2026):
+ * - `pharmacy`: only at a pharmacy login (see isPharmacyLogin).
+ * - `pharmacy-masters`: only at a pharmacy login that also keeps the drug registers.
+ * - `others`: left out of a pharmacy login, which may read it for its work but has no use for the screen.
+ */
+export type NavAudience = 'pharmacy' | 'pharmacy-masters' | 'others';
+
+/** Who works a pharmacy counter or keeps its registers. */
+const PHARMACY_WORK = ['pharmacy.dispense', 'pharmacy.sales', 'pharmacy.ip.issue', 'pharmacy.registers'] as const;
+
+/** Who runs the desk, the wards or the hospital as well: never a pharmacy login, whatever else they hold. */
+const BEYOND_THE_PHARMACY = [
+  'inpatient.admissions.admit',
+  'beds.manage',
+  'visits.manage',
+  'admin.users.manage',
+  'admin.roles.manage',
+] as const;
+
+/**
+ * True for a login whose work is the pharmacy: the built-in Pharmacist, and the hospital's own pharmacy roles. A hospital
+ * administrator holds the pharmacy's permissions too, but runs the rest of the hospital, so theirs is not one.
+ */
+export function isPharmacyLogin(user: AuthUser | null): boolean {
+  return hasPermission(user, PHARMACY_WORK) && !hasPermission(user, BEYOND_THE_PHARMACY);
+}
+
+function isForUser(audience: NavAudience | undefined, user: AuthUser | null): boolean {
+  switch (audience) {
+    case undefined:
+      return true;
+    case 'pharmacy':
+      return isPharmacyLogin(user);
+    case 'pharmacy-masters':
+      return isPharmacyLogin(user) && hasPermission(user, 'pharmacy.registers');
+    case 'others':
+      return !isPharmacyLogin(user);
+  }
+}
+
 export interface NavLink {
   label: string;
   /** Route path, e.g. "/front-office/registration". */
@@ -30,6 +72,8 @@ export interface NavLink {
   keywords?: string[];
   /** Shown only while this feature is switched on (Hospital setup > Features). */
   feature?: FeatureKey;
+  /** Shown only to these logins, of those who hold the permission. */
+  audience?: NavAudience;
 }
 
 export interface QuickAction extends NavLink {
@@ -42,6 +86,8 @@ export interface DashboardWidget {
   permission?: string | readonly string[];
   /** Shown only while this feature is switched on (Hospital setup > Features). */
   feature?: FeatureKey;
+  /** Shown only to these logins, of those who hold the permission. */
+  audience?: NavAudience;
   /** Grid columns on wide screens (the dashboard has 4). */
   span?: 1 | 2 | 4;
   order?: number;
@@ -65,13 +111,13 @@ export interface ModuleManifest {
   widgets?: DashboardWidget[];
 }
 
-/** A link, quick action or widget the user may see: they hold its permission and its feature is switched on. */
+/** A link, quick action or widget the user sees: they hold its permission, its feature is on and it is for their login. */
 export function isAvailable(
-  item: { permission?: string | readonly string[]; feature?: FeatureKey },
+  item: { permission?: string | readonly string[]; feature?: FeatureKey; audience?: NavAudience },
   user: AuthUser | null,
   features?: FeatureSwitches,
 ): boolean {
-  return hasPermission(user, item.permission) && isFeatureOn(features, item.feature);
+  return hasPermission(user, item.permission) && isFeatureOn(features, item.feature) && isForUser(item.audience, user);
 }
 
 /**

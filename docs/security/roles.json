@@ -3,7 +3,7 @@
   "version": 1,
   "totals": {
     "roles": 32,
-    "permissions": 320,
+    "permissions": 321,
     "guardedEndpoints": 1938,
     "approvalKinds": 96
   },
@@ -638,8 +638,7 @@
         "files.read",
         "files.write",
         "hr.self",
-        "inpatient.admissions.read",
-        "inpatient.bedboard.read",
+        "inpatient.admitted.lookup",
         "integrations.labels.print",
         "inventory.cold_chain.manage",
         "inventory.cold_chain.record",
@@ -670,7 +669,7 @@
         "tasks.work",
         "visits.read"
       ],
-      "endpoints": 275,
+      "endpoints": 257,
       "mfa": "optional",
       "canBeTurnedOff": true
     },
@@ -3220,8 +3219,7 @@
         "HospitalAdmin",
         "InsuranceDesk",
         "MrdOfficer",
-        "Nurse",
-        "Pharmacist"
+        "Nurse"
       ],
       "administrative": false,
       "endpoints": 21
@@ -3240,6 +3238,16 @@
       "endpoints": 6
     },
     {
+      "name": "inpatient.admitted.lookup",
+      "area": "In-patients",
+      "description": "Look up the patients in the hospital to issue medicines to them, and see the discharges in progress",
+      "defaultRoles": [
+        "Pharmacist"
+      ],
+      "administrative": false,
+      "endpoints": 3
+    },
+    {
       "name": "inpatient.bedboard.read",
       "area": "In-patients",
       "description": "View the live bed board: every ward's beds, their state and who is in them",
@@ -3251,8 +3259,7 @@
         "HospitalAdmin",
         "InsuranceDesk",
         "MrdOfficer",
-        "Nurse",
-        "Pharmacist"
+        "Nurse"
       ],
       "administrative": false,
       "endpoints": 1

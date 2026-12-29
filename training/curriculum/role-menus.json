@@ -686,7 +686,8 @@
      "permission": [
       "inpatient.admissions.read",
       "nursing.in_charge"
-     ]
+     ],
+     "audience": "others"
     },
     {
      "label": "Nursing station",
@@ -938,7 +939,7 @@
      ]
     },
     {
-     "label": "Dispensing queue",
+     "label": "Dispensing record",
      "to": "/pharmacy/queue",
      "permission": [
       "pharmacy.queue.read",
@@ -1170,14 +1171,16 @@
      "to": "/front-office/visits",
      "permission": [
       "visits.read"
-     ]
+     ],
+     "audience": "others"
     },
     {
      "label": "Patients in hospital",
      "to": "/front-office/in-hospital",
      "permission": [
       "visits.read"
-     ]
+     ],
+     "audience": "others"
     },
     {
      "label": "Queue",
@@ -3129,7 +3132,8 @@
        "permission": [
         "inpatient.admissions.read",
         "nursing.in_charge"
-       ]
+       ],
+       "audience": "others"
       },
       {
        "label": "Nursing station",
@@ -3381,7 +3385,7 @@
        ]
       },
       {
-       "label": "Dispensing queue",
+       "label": "Dispensing record",
        "to": "/pharmacy/queue",
        "permission": [
         "pharmacy.queue.read",
@@ -3613,14 +3617,16 @@
        "to": "/front-office/visits",
        "permission": [
         "visits.read"
-       ]
+       ],
+       "audience": "others"
       },
       {
        "label": "Patients in hospital",
        "to": "/front-office/in-hospital",
        "permission": [
         "visits.read"
-       ]
+       ],
+       "audience": "others"
       },
       {
        "label": "Queue",
@@ -6483,7 +6489,8 @@
        "permission": [
         "inpatient.admissions.read",
         "nursing.in_charge"
-       ]
+       ],
+       "audience": "others"
       },
       {
        "label": "Orders to countersign",
@@ -6631,7 +6638,7 @@
        ]
       },
       {
-       "label": "Dispensing queue",
+       "label": "Dispensing record",
        "to": "/pharmacy/queue",
        "permission": [
         "pharmacy.queue.read",
@@ -6828,14 +6835,16 @@
        "to": "/front-office/visits",
        "permission": [
         "visits.read"
-       ]
+       ],
+       "audience": "others"
       },
       {
        "label": "Patients in hospital",
        "to": "/front-office/in-hospital",
        "permission": [
         "visits.read"
-       ]
+       ],
+       "audience": "others"
       },
       {
        "label": "Queue",
@@ -8545,7 +8554,8 @@
        "permission": [
         "inpatient.admissions.read",
         "nursing.in_charge"
-       ]
+       ],
+       "audience": "others"
       },
       {
        "label": "Nursing station",
@@ -8786,14 +8796,16 @@
        "to": "/front-office/visits",
        "permission": [
         "visits.read"
-       ]
+       ],
+       "audience": "others"
       },
       {
        "label": "Patients in hospital",
        "to": "/front-office/in-hospital",
        "permission": [
         "visits.read"
-       ]
+       ],
+       "audience": "others"
       },
       {
        "label": "Queue",
@@ -9740,7 +9752,8 @@
        "permission": [
         "inpatient.admissions.read",
         "nursing.in_charge"
-       ]
+       ],
+       "audience": "others"
       },
       {
        "label": "Nursing station",
@@ -10034,14 +10047,16 @@
        "to": "/front-office/visits",
        "permission": [
         "visits.read"
-       ]
+       ],
+       "audience": "others"
       },
       {
        "label": "Patients in hospital",
        "to": "/front-office/in-hospital",
        "permission": [
         "visits.read"
-       ]
+       ],
+       "audience": "others"
       },
       {
        "label": "Queue",
@@ -11045,7 +11060,8 @@
        "permission": [
         "inpatient.admissions.read",
         "nursing.in_charge"
-       ]
+       ],
+       "audience": "others"
       },
       {
        "label": "Housekeeping",
@@ -11188,14 +11204,16 @@
        "to": "/front-office/visits",
        "permission": [
         "visits.read"
-       ]
+       ],
+       "audience": "others"
       },
       {
        "label": "Patients in hospital",
        "to": "/front-office/in-hospital",
        "permission": [
         "visits.read"
-       ]
+       ],
+       "audience": "others"
       },
       {
        "label": "Queue",
@@ -11790,7 +11808,8 @@
        "permission": [
         "inpatient.admissions.read",
         "nursing.in_charge"
-       ]
+       ],
+       "audience": "others"
       }
      ]
     },
@@ -11864,14 +11883,16 @@
        "to": "/front-office/visits",
        "permission": [
         "visits.read"
-       ]
+       ],
+       "audience": "others"
       },
       {
        "label": "Patients in hospital",
        "to": "/front-office/in-hospital",
        "permission": [
         "visits.read"
-       ]
+       ],
+       "audience": "others"
       },
       {
        "label": "Queue",
@@ -12350,7 +12371,8 @@
        "permission": [
         "inpatient.admissions.read",
         "nursing.in_charge"
-       ]
+       ],
+       "audience": "others"
       }
      ]
     },
@@ -12387,14 +12409,16 @@
        "to": "/front-office/visits",
        "permission": [
         "visits.read"
-       ]
+       ],
+       "audience": "others"
       },
       {
        "label": "Patients in hospital",
        "to": "/front-office/in-hospital",
        "permission": [
         "visits.read"
-       ]
+       ],
+       "audience": "others"
       },
       {
        "label": "Queue",
@@ -12831,7 +12855,8 @@
        "permission": [
         "inpatient.admissions.read",
         "nursing.in_charge"
-       ]
+       ],
+       "audience": "others"
       }
      ]
     },
@@ -12866,14 +12891,16 @@
        "to": "/front-office/visits",
        "permission": [
         "visits.read"
-       ]
+       ],
+       "audience": "others"
       },
       {
        "label": "Patients in hospital",
        "to": "/front-office/in-hospital",
        "permission": [
         "visits.read"
-       ]
+       ],
+       "audience": "others"
       },
       {
        "label": "Queue",
@@ -13005,10 +13032,6 @@
      "description": "Keep the GST e-invoice register: the e-invoice JSON of B2B invoices, their IRNs (asked of the portal or recorded), IRN cancellations and e-way bills"
     },
     {
-     "name": "camps.records.enter",
-     "description": "Record the people seen at medical camps (name, age, phone numbers, vital signs), without opening those already saved"
-    },
-    {
      "name": "clinical.ams.read",
      "description": "The antimicrobial stewardship queue and report"
     },
@@ -13037,12 +13060,8 @@
      "description": "Employee self-service: own profile, attendance, leave and payslips"
     },
     {
-     "name": "inpatient.admissions.read",
-     "description": "View admissions, discharges and census statistics"
-    },
-    {
-     "name": "inpatient.bedboard.read",
-     "description": "View the live bed board: every ward's beds, their state and who is in them"
+     "name": "inpatient.admitted.lookup",
+     "description": "Look up the patients in the hospital to issue medicines to them, and see the discharges in progress"
     },
     {
      "name": "integrations.labels.print",
@@ -13369,42 +13388,6 @@
      ]
     },
     {
-     "module": "inpatient",
-     "title": "In-patients",
-     "section": "inpatient",
-     "links": [
-      {
-       "label": "Census",
-       "to": "/inpatient",
-       "permission": [
-        "inpatient.admissions.read"
-       ]
-      },
-      {
-       "label": "Bed board",
-       "to": "/inpatient/beds",
-       "permission": [
-        "inpatient.bedboard.read"
-       ]
-      },
-      {
-       "label": "Admissions",
-       "to": "/inpatient/admissions",
-       "permission": [
-        "inpatient.admissions.read"
-       ]
-      },
-      {
-       "label": "Transfer requests",
-       "to": "/inpatient/transfers",
-       "permission": [
-        "inpatient.admissions.read",
-        "nursing.in_charge"
-       ]
-      }
-     ]
-    },
-    {
      "module": "patients",
      "title": "Patients",
      "section": "patients",
@@ -13433,7 +13416,7 @@
        ]
       },
       {
-       "label": "Dispensing queue",
+       "label": "Dispensing record",
        "to": "/pharmacy/queue",
        "permission": [
         "pharmacy.queue.read",
@@ -13523,20 +13506,6 @@
      "title": "Front office",
      "section": "patients",
      "links": [
-      {
-       "label": "Today's visits",
-       "to": "/front-office/visits",
-       "permission": [
-        "visits.read"
-       ]
-      },
-      {
-       "label": "Patients in hospital",
-       "to": "/front-office/in-hospital",
-       "permission": [
-        "visits.read"
-       ]
-      },
       {
        "label": "Queue",
        "to": "/front-office/queue",
@@ -13986,14 +13955,16 @@
        "to": "/front-office/visits",
        "permission": [
         "visits.read"
-       ]
+       ],
+       "audience": "others"
       },
       {
        "label": "Patients in hospital",
        "to": "/front-office/in-hospital",
        "permission": [
         "visits.read"
-       ]
+       ],
+       "audience": "others"
       },
       {
        "label": "Queue",
@@ -14394,14 +14365,16 @@
        "to": "/front-office/visits",
        "permission": [
         "visits.read"
-       ]
+       ],
+       "audience": "others"
       },
       {
        "label": "Patients in hospital",
        "to": "/front-office/in-hospital",
        "permission": [
         "visits.read"
-       ]
+       ],
+       "audience": "others"
       },
       {
        "label": "Queue",
@@ -14615,14 +14588,16 @@
        "to": "/front-office/visits",
        "permission": [
         "visits.read"
-       ]
+       ],
+       "audience": "others"
       },
       {
        "label": "Patients in hospital",
        "to": "/front-office/in-hospital",
        "permission": [
         "visits.read"
-       ]
+       ],
+       "audience": "others"
       },
       {
        "label": "Queue",
@@ -14861,14 +14836,16 @@
        "to": "/front-office/visits",
        "permission": [
         "visits.read"
-       ]
+       ],
+       "audience": "others"
       },
       {
        "label": "Patients in hospital",
        "to": "/front-office/in-hospital",
        "permission": [
         "visits.read"
-       ]
+       ],
+       "audience": "others"
       },
       {
        "label": "Queue",
@@ -15106,14 +15083,16 @@
        "to": "/front-office/visits",
        "permission": [
         "visits.read"
-       ]
+       ],
+       "audience": "others"
       },
       {
        "label": "Patients in hospital",
        "to": "/front-office/in-hospital",
        "permission": [
         "visits.read"
-       ]
+       ],
+       "audience": "others"
       },
       {
        "label": "Queue",
@@ -15320,14 +15299,16 @@
        "to": "/front-office/visits",
        "permission": [
         "visits.read"
-       ]
+       ],
+       "audience": "others"
       },
       {
        "label": "Patients in hospital",
        "to": "/front-office/in-hospital",
        "permission": [
         "visits.read"
-       ]
+       ],
+       "audience": "others"
       },
       {
        "label": "Queue",
@@ -16800,7 +16781,8 @@
        "permission": [
         "inpatient.admissions.read",
         "nursing.in_charge"
-       ]
+       ],
+       "audience": "others"
       }
      ]
     },
@@ -16844,14 +16826,16 @@
        "to": "/front-office/visits",
        "permission": [
         "visits.read"
-       ]
+       ],
+       "audience": "others"
       },
       {
        "label": "Patients in hospital",
        "to": "/front-office/in-hospital",
        "permission": [
         "visits.read"
-       ]
+       ],
+       "audience": "others"
       },
       {
        "label": "Queue",
@@ -17361,14 +17345,16 @@
        "to": "/front-office/visits",
        "permission": [
         "visits.read"
-       ]
+       ],
+       "audience": "others"
       },
       {
        "label": "Patients in hospital",
        "to": "/front-office/in-hospital",
        "permission": [
         "visits.read"
-       ]
+       ],
+       "audience": "others"
       },
       {
        "label": "Queue",
@@ -17608,14 +17594,16 @@
        "to": "/front-office/visits",
        "permission": [
         "visits.read"
-       ]
+       ],
+       "audience": "others"
       },
       {
        "label": "Patients in hospital",
        "to": "/front-office/in-hospital",
        "permission": [
         "visits.read"
-       ]
+       ],
+       "audience": "others"
       },
       {
        "label": "Queue",
@@ -17829,14 +17817,16 @@
        "to": "/front-office/visits",
        "permission": [
         "visits.read"
-       ]
+       ],
+       "audience": "others"
       },
       {
        "label": "Patients in hospital",
        "to": "/front-office/in-hospital",
        "permission": [
         "visits.read"
-       ]
+       ],
+       "audience": "others"
       },
       {
        "label": "Queue",
@@ -18056,14 +18046,16 @@
        "to": "/front-office/visits",
        "permission": [
         "visits.read"
-       ]
+       ],
+       "audience": "others"
       },
       {
        "label": "Patients in hospital",
        "to": "/front-office/in-hospital",
        "permission": [
         "visits.read"
-       ]
+       ],
+       "audience": "others"
       },
       {
        "label": "Queue",
@@ -18318,7 +18310,8 @@
        "permission": [
         "inpatient.admissions.read",
         "nursing.in_charge"
-       ]
+       ],
+       "audience": "others"
       }
      ]
     },
@@ -18383,14 +18376,16 @@
        "to": "/front-office/visits",
        "permission": [
         "visits.read"
-       ]
+       ],
+       "audience": "others"
       },
       {
        "label": "Patients in hospital",
        "to": "/front-office/in-hospital",
        "permission": [
         "visits.read"
-       ]
+       ],
+       "audience": "others"
       },
       {
        "label": "Queue",
@@ -19924,14 +19919,16 @@
        "to": "/front-office/visits",
        "permission": [
         "visits.read"
-       ]
+       ],
+       "audience": "others"
       },
       {
        "label": "Patients in hospital",
        "to": "/front-office/in-hospital",
        "permission": [
         "visits.read"
-       ]
+       ],
+       "audience": "others"
       },
       {
        "label": "Queue",
@@ -20501,14 +20498,16 @@
        "to": "/front-office/visits",
        "permission": [
         "visits.read"
-       ]
+       ],
+       "audience": "others"
       },
       {
        "label": "Patients in hospital",
        "to": "/front-office/in-hospital",
        "permission": [
         "visits.read"
-       ]
+       ],
+       "audience": "others"
       },
       {
        "label": "Queue",
@@ -21259,14 +21258,16 @@
        "to": "/front-office/visits",
        "permission": [
         "visits.read"
-       ]
+       ],
+       "audience": "others"
       },
       {
        "label": "Patients in hospital",
        "to": "/front-office/in-hospital",
        "permission": [
         "visits.read"
-       ]
+       ],
+       "audience": "others"
       },
       {
        "label": "Queue",

@@ -805,7 +805,7 @@ Ask for the Aadhaar number only if the person agrees, and never turn anyone away
 ## Dashboard tiles and shortcuts
 
 **Quick actions** (home screen shortcuts):
-- Pharmacy: **Dispense prescriptions** (`/pharmacy/queue`, `pharmacy.dispense`), **Counter sale** (`/pharmacy/sale`, `pharmacy.sales`), **Raise ward indent** (`/pharmacy/ward-indents`, `pharmacy.ip.indent`).
+- Pharmacy: **Dispense prescriptions** (`/pharmacy/queue`, `pharmacy.dispense`), **Counter sale** (`/pharmacy/sale`, `pharmacy.sales`), **Raise ward indent** (`/pharmacy/ward-indents`, `pharmacy.ip.indent`), and **Indent report** (`/analytics/reports/indent-report`) at a pharmacy login that keeps the registers (`pharmacy.registers` and `analytics.pharmacy.read`). A pharmacy login sees all its shortcuts in alphabetical order.
 - Stores and inventory: **Raise store indent** (`/inventory/indents`, `inventory.indents.raise`).
 - Purchase: **Receive goods** (`/purchase/grns/new`, `purchase.grn.receive`).
 - Billing: **OP billing** (`/billing/op`, `billing.op.create`), **Collect deposit** (`/billing/deposits`, `billing.deposits`).
@@ -813,7 +813,7 @@ Ask for the Aadhaar number only if the person agrees, and never turn anyone away
 
 **Home-dashboard widgets:**
 - **Pharmacy queue** (all pharmacy counter staff): OP and IP prescriptions waiting and average wait, with **Open queue**.
-- **Near-expiry stock** (stock readers and pharmacy counter staff): stock expiring in the next 90 days, opening the Near expiry report.
+- **Near-expiry stock** (stock readers and pharmacy counter staff; headed **Inventory reports** at a pharmacy login): stock expiring in the next 90 days, opening the Near expiry report.
 - **Today's collections** (`billing.payments.collect`): net collection by payment mode, bills finalised and receipts today.
 - **Discounts awaiting approval** (`billing.discounts.approve`): pending discount requests, each opening its approval.
 - **Claims pending** (`insurance.claims.manage`): what insurers owe and how much is over 90 days, opening **Receivables ageing**.

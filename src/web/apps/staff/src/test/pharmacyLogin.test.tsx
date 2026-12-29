@@ -1,0 +1,143 @@
+import type * as Core from '@hc360/core';
+import { screen, within } from '@testing-library/react';
+import type { ReactNode } from 'react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { moduleManifests } from '@/lib/moduleRegistry';
+import { isPharmacyLogin, visibleModules } from '@/lib/modules';
+import { fakeServer, openScreen, SCREEN_TESTS, SLOW, STAFF_USER, stubBrowserApis } from '@/test/appScreen';
+import access from './serverAccess.json';
+
+// The pharmacy's login at Nana Hospitals (Dec 2026): its home in alphabetical order and without the ward occupancy, only
+// the queue under Front office, no transfer requests, and the census and the admissions only for the pharmacy's masters,
+// a role of the hospital's own that reads admissions too. No other role's menu or home changes.
+
+vi.mock('@hc360/core', async (importOriginal) => ({
+  ...(await importOriginal<typeof Core>()),
+  RealtimeProvider: ({ children }: { children: ReactNode }) => children,
+}));
+
+const roles: Record<string, string[] | undefined> = access.roles;
+const held = (role: string) => roles[role] ?? [];
+const userWith = (permissions: string[]) => ({ ...STAFF_USER, roles: [], permissions });
+
+/** The labels of a module's links, or none when the module is not in the menu at all. */
+const menu = (permissions: string[], module: string) =>
+  visibleModules(userWith(permissions), moduleManifests)
+    .find((m) => m.id === module)
+    ?.links.map((l) => l.label) ?? [];
+
+const home = (permissions: string[]) => {
+  const modules = visibleModules(userWith(permissions), moduleManifests);
+  return {
+    actions: modules.flatMap((m) => m.quickActions ?? []).map((a) => a.label),
+    widgets: modules.flatMap((m) => m.widgets ?? []).map((w) => w.id),
+  };
+};
+
+const PHARMACIST = held('Pharmacist');
+const COUNTER = PHARMACIST.filter((p) => p !== 'pharmacy.registers');
+const MASTER = [...PHARMACIST, 'inpatient.admissions.read'];
+
+describe('who has a pharmacy login', () => {
+  it('is the pharmacist and the pharmacy roles of the hospital, and no other built-in role', () => {
+    expect(isPharmacyLogin(userWith(COUNTER))).toBe(true);
+    expect(isPharmacyLogin(userWith(MASTER))).toBe(true);
+    expect(isPharmacyLogin(userWith(['*']))).toBe(false);
+    expect(isPharmacyLogin(null)).toBe(false);
+    expect(Object.keys(roles).filter((role) => isPharmacyLogin(userWith(held(role))))).toEqual(['Pharmacist']);
+  });
+});
+
+describe('the menu of a pharmacy login', () => {
+  it('has only the queue under Front office, and nothing under In-patients', () => {
+    expect(menu(PHARMACIST, 'front-office')).toEqual(['Queue']);
+    expect(menu(PHARMACIST, 'inpatient')).toEqual([]);
+  });
+
+  it("gives the pharmacy's masters the census and the admissions, never the bed board or the transfer requests", () => {
+    expect(menu(MASTER, 'inpatient')).toEqual(['Census', 'Admissions']);
+  });
+
+  it('keeps the drug registers and the recall trace from whoever does not hold the registers', () => {
+    expect(menu(PHARMACIST, 'pharmacy')).toEqual(expect.arrayContaining(['Drug registers', 'Recall trace']));
+    expect(menu(COUNTER, 'pharmacy')).not.toContain('Drug registers');
+    expect(menu(COUNTER, 'pharmacy')).not.toContain('Recall trace');
+    expect(menu(COUNTER, 'pharmacy')).toEqual(
+      expect.arrayContaining(['Dispensing record', 'Narcotic accounts (NDPS)']),
+    );
+  });
+});
+
+describe('the home of a pharmacy login', () => {
+  it('leaves out the ward occupancy and keeps the pending discharges, once', () => {
+    for (const permissions of [PHARMACIST, MASTER]) {
+      const { widgets } = home(permissions);
+      expect(widgets).not.toContain('inpatient-occupancy');
+      expect(widgets.filter((id) => id.endsWith('pending-discharges'))).toEqual(['pharmacy-pending-discharges']);
+      expect(widgets).toEqual(expect.arrayContaining(['pharmacy-queue', 'inventory-near-expiry']));
+    }
+  });
+
+  it('opens the indent report only for whoever keeps the registers', () => {
+    expect(home(MASTER).actions).toContain('Indent report');
+    expect(home(COUNTER).actions).not.toContain('Indent report');
+  });
+});
+
+describe('every other role', () => {
+  it('keeps its menu and its home', () => {
+    const admin = held('HospitalAdmin');
+    expect(menu(admin, 'front-office')).toEqual(expect.arrayContaining(["Today's visits", 'Patients in hospital']));
+    expect(menu(admin, 'inpatient')).toEqual(expect.arrayContaining(['Census', 'Bed board', 'Transfer requests']));
+    expect(menu(held('Billing'), 'inpatient')).toEqual(['Census', 'Bed board', 'Admissions', 'Transfer requests']);
+    for (const permissions of [admin, held('Nurse'), held('Billing'), ['*']]) {
+      const { widgets, actions } = home(permissions);
+      expect(widgets).toContain('inpatient-occupancy');
+      expect(widgets.filter((id) => id.endsWith('pending-discharges'))).toEqual(['inpatient-pending-discharges']);
+      expect(actions).not.toContain('Indent report');
+    }
+  });
+});
+
+describe('the pharmacy home on the screen', SCREEN_TESTS, () => {
+  beforeEach(() => stubBrowserApis());
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+  });
+
+  it('lists its shortcuts by name, and names the near-expiry stock Inventory reports', async () => {
+    fakeServer({
+      'GET /api/v1/inventory/reports/near-expiry': {
+        asOf: '2026-12-29',
+        withinDays: 90,
+        batchCount: 0,
+        valueAtCost: 0,
+        valueAtMrp: 0,
+        batches: [],
+      },
+      'GET /api/v1/inpatient/discharges/pending': [
+        {
+          admissionId: '0192a000-0000-7000-8000-00000000d001',
+          patientName: 'Asha Devi',
+          wardName: 'General ward',
+          bedLabel: 'GW-4',
+          consultantName: null,
+          waitingMinutes: 45,
+        },
+      ],
+    });
+    openScreen('/', userWith(PHARMACIST));
+
+    const shortcuts = await screen.findByRole('navigation', { name: 'Quick actions' }, SLOW);
+    const labels = within(shortcuts)
+      .getAllByRole('link')
+      .map((link) => link.querySelector('span:last-child > :first-child')?.textContent ?? '');
+    expect(labels.length).toBeGreaterThan(3);
+    expect(labels).toEqual([...labels].sort((a, b) => a.localeCompare(b, 'en')));
+    expect(await screen.findByText('Near-expiry stock: all stores, next 90 days', {}, SLOW)).toBeInTheDocument();
+    // The pharmacy sees who is leaving; the admission's own screens are not theirs, so the name is no link.
+    const leaving = await screen.findByText('Asha Devi', {}, SLOW);
+    expect(leaving.closest('a')).toBeNull();
+  });
+});

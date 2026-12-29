@@ -43,7 +43,7 @@ export default {
       title: 'Dispense an out-patient prescription',
       steps: [
         {
-          nav: 'Dispensing queue',
+          nav: 'Dispensing record',
           say: 'Open the dispensing queue.',
           after:
             'Doctors’ e-prescriptions arrive here by themselves, oldest first, with how long each patient has waited. Press F2 to open the next one.',
@@ -107,7 +107,7 @@ export default {
       title: 'Issue an in-patient prescription to the ward',
       steps: [
         {
-          nav: 'Dispensing queue',
+          nav: 'Dispensing record',
           say: 'In-patient prescriptions are on their own tab in the queue.',
           wait: { role: 'tab', name: /^In-patients/ },
         },

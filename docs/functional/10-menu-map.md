@@ -7,6 +7,7 @@ How the menu decides what a user sees:
 - A link appears only if the user holds its permission; otherwise it is **hidden, not greyed out**. A module with no visible links disappears from the menu.
 - **Super admin** sees every link. **Hospital admin** sees 228 of the 264; both are left out of the role column below to keep it readable.
 - Roles are defaults. An administrator can grant extra permissions to a user or change a role under **Administration › Roles and permissions**, so a user may see more or less than shown here.
+- **Today's visits**, **Patients in hospital** and **Transfer requests** are left out of a pharmacy login (the Pharmacist, and the hospital's own pharmacy roles), whatever it may read.
 - Two links also depend on a feature switch under **Hospital setup › Features**: **ABHA scan and share** (ABDM health records — off until the hospital turns it on) and **Video consultations** (on by default; its home-screen shortcut and tile follow the same switch).
 - Screens without a menu link (a record's own page, such as an admission or a surgery) open from their list screen; they are covered in the part shown in the **Guide** column.
 
@@ -43,8 +44,8 @@ How the menu decides what a user sees:
 | Menu link | Route | Roles that see it by default | Guide |
 |---|---|---|---|
 | Overview | `/front-office` | Front office | [01](01-op-front-desk.md) |
-| Today's visits | `/front-office/visits` | All staff roles except Store keeper, Purchase officer, Canteen manager, CSSD technician, Biomedical engineer, HR manager, MIS analyst | [01](01-op-front-desk.md) |
-| Patients in hospital | `/front-office/in-hospital` | All staff roles except Store keeper, Purchase officer, Canteen manager, CSSD technician, Biomedical engineer, HR manager, MIS analyst | [01](01-op-front-desk.md) |
+| Today's visits | `/front-office/visits` | All staff roles except Pharmacist, Store keeper, Purchase officer, Canteen manager, CSSD technician, Biomedical engineer, HR manager, MIS analyst | [01](01-op-front-desk.md) |
+| Patients in hospital | `/front-office/in-hospital` | All staff roles except Pharmacist, Store keeper, Purchase officer, Canteen manager, CSSD technician, Biomedical engineer, HR manager, MIS analyst | [01](01-op-front-desk.md) |
 | Queue | `/front-office/queue` | All staff roles except Store keeper, Purchase officer, Canteen manager, CSSD technician, Biomedical engineer, HR manager, MIS analyst | [01](01-op-front-desk.md) |
 | ABHA scan and share | `/front-office/abha-shares` | Nurse, Front office, Billing, Insurance desk · only when **ABDM health records** is on | [01](01-op-front-desk.md) |
 | Enquiries | `/front-office/enquiries` | Front office, CRM executive | [01](01-op-front-desk.md) |
@@ -195,11 +196,11 @@ How the menu decides what a user sees:
 
 | Menu link | Route | Roles that see it by default | Guide |
 |---|---|---|---|
-| Census | `/inpatient` | Doctor, Nurse, Front office, Billing, Cashier, Insurance desk, Pharmacist, MRD officer, Dietitian | [03](03-inpatient.md) |
-| Bed board | `/inpatient/beds` | Doctor, Nurse, Billing, Cashier, Insurance desk, Pharmacist, MRD officer, Dietitian | [03](03-inpatient.md) |
+| Census | `/inpatient` | Doctor, Nurse, Front office, Billing, Cashier, Insurance desk, MRD officer, Dietitian | [03](03-inpatient.md) |
+| Bed board | `/inpatient/beds` | Doctor, Nurse, Billing, Cashier, Insurance desk, MRD officer, Dietitian | [03](03-inpatient.md) |
 | Admit patient | `/inpatient/admit` | Doctor, Nurse, Front office | [03](03-inpatient.md) |
-| Admissions | `/inpatient/admissions` | Doctor, Nurse, Front office, Billing, Cashier, Insurance desk, Pharmacist, MRD officer, Dietitian | [03](03-inpatient.md) |
-| Transfer requests | `/inpatient/transfers` | Doctor, Nurse, Front office, Billing, Cashier, Insurance desk, Pharmacist, MRD officer, Dietitian | [03](03-inpatient.md) |
+| Admissions | `/inpatient/admissions` | Doctor, Nurse, Front office, Billing, Cashier, Insurance desk, MRD officer, Dietitian | [03](03-inpatient.md) |
+| Transfer requests | `/inpatient/transfers` | Doctor, Nurse, Front office, Billing, Cashier, Insurance desk, MRD officer, Dietitian | [03](03-inpatient.md) |
 | Nursing station | `/nursing` | Doctor, Nurse | [03](03-inpatient.md) |
 | Orders to countersign | `/nursing/countersignatures` | Doctor, Nurse | [03](03-inpatient.md) |
 | Housekeeping | `/inpatient/housekeeping` | Nurse, Front office | [03](03-inpatient.md) |
@@ -212,7 +213,7 @@ How the menu decides what a user sees:
 | Menu link | Route | Roles that see it by default | Guide |
 |---|---|---|---|
 | Overview | `/pharmacy` | Pharmacist | [07](07-pharmacy-stores-and-finance.md) |
-| Dispensing queue | `/pharmacy/queue` | Pharmacist | [02](02-op-doctors-desk.md) |
+| Dispensing record | `/pharmacy/queue` | Pharmacist | [02](02-op-doctors-desk.md) |
 | Counter sale | `/pharmacy/sale` | Pharmacist | [07](07-pharmacy-stores-and-finance.md) |
 | Invoices and returns | `/pharmacy/sales` | Pharmacist | [07](07-pharmacy-stores-and-finance.md) |
 | Ward indents | `/pharmacy/ward-indents` | Nurse, Pharmacist | [03](03-inpatient.md) |
@@ -537,7 +538,7 @@ The menu modules each default role opens, with the number of links it sees in ea
 | Billing | OP/IP billing and charge management | Tasks (1), Patients (3), Front office (4), In-patients (4), Billing (16), Insurance (4), Dietary (3), Quality and safety (3), Human resources (3), Approvals (1) |
 | Cashier | Payments, receipts and day-end closing | Tasks (1), Patients (2), Front office (3), In-patients (4), Billing (14), Insurance (2), Quality and safety (3), Human resources (3), Approvals (1) |
 | Insurance desk | Insurance verification, pre-authorisation and claims | Tasks (1), Patients (2), Front office (4), In-patients (4), Billing (11), Insurance (6), Quality and safety (3), Human resources (3), Approvals (1) |
-| Pharmacist | OP/IP pharmacy dispensing and pharmacy stock | Tasks (1), Patients (1), Front office (3), Doctor's desk (1), Antimicrobial stewardship (1), In-patients (4), Pharmacy (13), Stores and inventory (12), Billing (1), Quality and safety (3), Human resources (3), Analytics (4), Approvals (1) |
+| Pharmacist | OP/IP pharmacy dispensing and pharmacy stock | Tasks (1), Patients (1), Front office (1), Doctor's desk (1), Antimicrobial stewardship (1), Pharmacy (13), Stores and inventory (12), Billing (1), Quality and safety (3), Human resources (3), Analytics (4), Approvals (1) |
 | Lab technician | Sample collection, processing and result entry | Tasks (1), Patients (1), Front office (3), Laboratory (12), Bio-medical waste (1), Quality and safety (3), Human resources (3) |
 | Pathologist | Laboratory result verification and sign-off | Tasks (1), Patients (1), Front office (3), Antimicrobial stewardship (1), Laboratory (12), Quality and safety (3), Human resources (3), Approvals (1) |
 | Radiographer | Imaging acquisition and modality worklist | Tasks (1), Patients (1), Front office (3), Laboratory (1), Radiology (2), Quality and safety (3), Human resources (3) |
