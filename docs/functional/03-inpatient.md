@@ -1278,9 +1278,9 @@ The sections appear in this order:
 
 **What it shows.**
 - **Filters:** **Issue number** and **Patient**.
-- **Columns:** Issued, Issue, Patient, Against, Lines, Charged, By.
+- **Columns:** Issued, Issue no., Patient, UHID, Against, Lines, Charged, By.
 - **Issue drawer:**
-  - Patient, Issued, Issued by, Charged to the IP account.
+  - Patient, Patient UHID, Issued, Issued by, Charged to the IP account.
   - The lines: Medicine, Batch, Expiry, Qty, MRP, Amount.
   - **Ward returns**: Return, When, Items, Reason, Credit.
 - **When empty:** "Issues appear here when the IP pharmacy sends medicines to a ward."

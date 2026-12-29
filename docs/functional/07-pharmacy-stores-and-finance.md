@@ -217,7 +217,7 @@ Payout: **Awaiting approval** → **Approved, to pay** → **Paid**. Accrual: **
 **What it shows.** Camps, newest first, filtered by **State** (Open, Closed, Cancelled) and searched by name, place or number: camp day, camp, place, people seen, value given at cost and at MRP, state. Opening a camp shows its details, each medicine issued, what came back and what was given, and every issue with its batches.
 
 **What you can do.**
-- **New camp** — name, camp day, place, organiser or sponsor, doctor in charge, the pharmacy store the medicines come from, people seen (can wait until it is closed), notes.
+- **New camp** — name, camp day, place, organiser or sponsor, doctor in charge, the pharmacy the medicines come from (the OP pharmacy; the IP pharmacy is not offered), people seen (can wait until it is closed), notes.
 - **Issue medicines** — add medicines and quantities; the batch expiring first goes first, and nothing is billed. Schedule H1, X and narcotic medicines are not issued to camps. When the store has less than asked, the rest goes and the screen says what was short.
 - **Take back unused** — what came home unused goes back into the batch it left, with a reason. A damaged pack is taken back and then written off with a stock adjustment.
 - **Camp visitors** — opens the people recorded at the camp, for an administrator (below). Others see only how many.
