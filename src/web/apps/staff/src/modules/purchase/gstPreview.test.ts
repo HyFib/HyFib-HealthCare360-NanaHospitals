@@ -35,6 +35,14 @@ describe('purchase GST preview', () => {
     expect(totals.roundOff).toBe(-0.1);
   });
 
+  it('adds the transportation after the GST and before the round-off', () => {
+    const lines = [{ quantity: 10, rate: 45.5, discountPercent: 5, gstRate: 12 }];
+    const totals = previewTotals(lines, false, 120.35);
+    expect(totals).toMatchObject({ taxable: 432.25, cgst: 25.94, sgst: 25.93, transport: 120.35, net: 604 });
+    expect(totals.roundOff).toBe(-0.47);
+    expect(previewTotals(lines, false)).not.toHaveProperty('transport');
+  });
+
   it('treats blank figures as zero while typing', () => {
     expect(previewLine({ quantity: null, rate: 10, discountPercent: null, gstRate: null }, false).net).toBe(0);
   });

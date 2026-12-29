@@ -56,6 +56,24 @@ public sealed class PurchaseAccountsTests
     }
 
     [Fact]
+    public void Transportation_is_added_after_the_gst_and_before_the_round_off_with_no_gst_of_its_own()
+    {
+        var without = Receipt();
+        var receipt = Receipt();
+        receipt.TransportAmount = 120.35m;
+        receipt.Recalculate();
+
+        var before = receipt.TaxableAmount + receipt.CgstAmount + receipt.SgstAmount + 120.35m;
+        receipt.NetAmount.ShouldBe(Math.Round(before, 0, MidpointRounding.AwayFromZero));
+        receipt.RoundOff.ShouldBe(receipt.NetAmount - before);
+        (receipt.TaxableAmount, receipt.CgstAmount, receipt.SgstAmount).ShouldBe((without.TaxableAmount, without.CgstAmount, without.SgstAmount));
+
+        var entry = PurchaseAccountsDayBookSource.Entry(receipt, "Sri Balaji Pharma", "33AABCS1234K1Z5", null, pharmacyStore: true);
+        entry.Transport.ShouldBe(120.35m);
+        entry.Total.ShouldBe(receipt.NetAmount);
+    }
+
+    [Fact]
     public void A_supplier_in_another_state_charges_igst()
     {
         var receipt = Receipt(interState: true);

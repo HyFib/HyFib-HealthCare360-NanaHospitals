@@ -154,8 +154,8 @@ before and after.
 ### Goods receipt — `/api/v1/purchase/grns`
 | Method | Path | Permission | Request → response |
 |---|---|---|---|
-| GET | `/?page&status&vendorId&storeId&from&to&purchaseOrderId` · `/{id}` | Receipt makers, or any of `purchase.grn.approve`, `purchase.manage`, `purchase.approve` | → paged `GoodsReceiptListItem` (`purchaseOrderId`: the purchase entries converted from one order) · `GoodsReceiptDetail` (each line with the item's code and base unit, for pharmacy tags; `vendorInvoiceAmount`, the invoice's total as printed; `approvalWaitingSince` while a request to post it waits) |
-| POST | `/` | Receipt makers | `CreateGoodsReceiptRequest` (vendorId, storeId, purchaseOrderId?, vendorInvoiceNumber, vendorInvoiceDate, receivedOn, remarks, lines[itemId, purchaseOrderLineId?, batchNumber, manufactureDate, expiryDate, quantity, freeQuantity, rate, mrp, discountPercent, gstRate, acceptShortExpiry], sendForApproval, vendorInvoiceAmount?) → 201 `GoodsReceiptCreated` (id, number, status `Draft`, netAmount, approvalId when sent for approval) |
+| GET | `/?page&status&vendorId&storeId&from&to&purchaseOrderId` · `/{id}` | Receipt makers, or any of `purchase.grn.approve`, `purchase.manage`, `purchase.approve` | → paged `GoodsReceiptListItem` (`purchaseOrderId`: the purchase entries converted from one order) · `GoodsReceiptDetail` (each line with the item's code and base unit, for pharmacy tags; `vendorInvoiceAmount`, the invoice's total as printed; `transportAmount`, the transportation charged on it; `approvalWaitingSince` while a request to post it waits) |
+| POST | `/` | Receipt makers | `CreateGoodsReceiptRequest` (vendorId, storeId, purchaseOrderId?, vendorInvoiceNumber, vendorInvoiceDate, receivedOn, remarks, lines[itemId, purchaseOrderLineId?, batchNumber, manufactureDate, expiryDate, quantity, freeQuantity, rate, mrp, discountPercent, gstRate, acceptShortExpiry], sendForApproval, vendorInvoiceAmount?, transportAmount?) → 201 `GoodsReceiptCreated` (id, number, status `Draft`, netAmount, approvalId when sent for approval) |
 | GET | `/open-orders?vendorId&storeId&itemIds` | Receipt makers | → `OpenOrderLine[]` (orderId, orderNumber, itemId, itemName, pendingQuantity, netCost): the vendor's receivable orders into the store with lines still pending for any of the items |
 | POST | `/rate-variance-approval` | Receipt makers | `CreateGoodsReceiptRequest` (with `rateVarianceReason`, at least 10 characters) → `ApprovalRequestDto` (`purchase.grn_rate_variance`): asks a second person to accept the quantities and rates of a receipt against a purchase order that cost more than the order's (below) |
 | POST | `/{id}/approval` | Receipt makers | — → `ApprovalRequestDto`: asks for a second person to post a draft into stock (below) |
@@ -223,6 +223,11 @@ and date, the store and order, the number of lines, the total worked out from th
 printed (`vendorInvoiceAmount`, as the store entered it) and the difference, and the goods accepted though expiring
 within 90 days.
 
+**Transportation.** What the supplier charges for transport on the invoice is entered below the GST
+(`TransportAmount`) and added before the round-off: `NetAmount` = taxable value + GST + transportation, rounded to the
+rupee. It is owed to the supplier, so it is in the total the approver checks, the supplier's ledger and the purchase
+report. No GST is worked out on it, no input credit is taken on it, and it is not in the cost of the stock.
+
 Two people are kept apart:
 - whoever **asked** never approves (`approval.self`, as for every approval);
 - whoever **entered** the receipt never posts it either (`grn.post_own`, 403), even when someone else sent it for
@@ -264,7 +269,7 @@ movement other than a receipt, dispensing or a patient's return.
 through the Platform contract `IPurchaseAccountsSource` (`PurchaseAccountsDayBookSource`): those posted into stock and
 received on the day, the state GSTR-3B takes their input credit in (`GoodsReceiptGstSource`), each with the supplier's
 invoice number and date, GSTIN and state (the GSTIN's, else the address's), whether its store is a pharmacy
-(`StoreType.Pharmacy`), and its taxable value and input GST by rate with the round-off, which add up to the receipt's
+(`StoreType.Pharmacy`), and its taxable value and input GST by rate with the transportation and the round-off, which add up to the receipt's
 `NetAmount`. Billing posts each as a Purchase voucher from the supplier's ledger, against a new bill of the supplier's
 invoice, for the stores `billing.tally.ledgers` `purchasesFrom` names (the pharmacy stores by default); see
 [billing.md, The Tally day book](billing.md#the-tally-day-book). A receipt posted after the day it was received joins

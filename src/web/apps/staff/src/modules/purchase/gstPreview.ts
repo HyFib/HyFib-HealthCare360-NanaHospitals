@@ -28,8 +28,15 @@ export function previewLine(line: PurchaseLineDraft, interState: boolean): Price
   return priceExclusive(line.quantity ?? 0, line.rate ?? 0, line.discountPercent ?? 0, line.gstRate ?? 0, interState);
 }
 
-export function previewTotals(lines: readonly PurchaseLineDraft[], interState: boolean): DocumentTotals {
-  return exclusiveTotals(lines.map((line) => previewLine(line, interState)));
+export function previewTotals(
+  lines: readonly PurchaseLineDraft[],
+  interState: boolean,
+  transport?: number,
+): DocumentTotals {
+  return exclusiveTotals(
+    lines.map((line) => previewLine(line, interState)),
+    transport,
+  );
 }
 
 export interface GstSplit {

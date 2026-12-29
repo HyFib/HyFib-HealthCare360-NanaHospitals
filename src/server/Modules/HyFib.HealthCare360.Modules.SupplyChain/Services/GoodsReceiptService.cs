@@ -161,6 +161,7 @@ public sealed class GoodsReceiptService(
             VendorInvoiceNumber = invoice,
             VendorInvoiceDate = request.VendorInvoiceDate,
             VendorInvoiceAmount = request.VendorInvoiceAmount,
+            TransportAmount = request.TransportAmount,
             ReceivedOn = receivedOn,
             IsInterState = Vendor.IsInterState(vendor.Gstin, facilityGstin),
             Remarks = request.Remarks?.Trim(),
@@ -660,6 +661,11 @@ public sealed class GoodsReceiptService(
             new("Total worked out from the lines", DocumentFormat.Money(grn.NetAmount)),
             new("Invoice total as printed", grn.VendorInvoiceAmount is { } printed ? DocumentFormat.Money(printed) : "Not entered"),
         ];
+        if (grn.TransportAmount != 0)
+        {
+            details.Insert(details.Count - 2, new("Transportation, in the total", DocumentFormat.Money(grn.TransportAmount)));
+        }
+
         if (grn.VendorInvoiceAmount is { } invoiceTotal)
         {
             details.Add(new("Difference", invoiceTotal == grn.NetAmount ? "None" : DocumentFormat.Money(grn.NetAmount - invoiceTotal)));

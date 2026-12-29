@@ -60,6 +60,7 @@ function totalsTable(doc: {
   cgstAmount: number;
   sgstAmount: number;
   igstAmount: number;
+  transportAmount?: number;
   roundOff: number;
   netAmount: number;
   isInterState: boolean;
@@ -73,6 +74,7 @@ function totalsTable(doc: {
         ? `<tr><td>IGST</td><td class="right">${escapeHtml(formatInr(doc.igstAmount))}</td></tr>`
         : `<tr><td>CGST</td><td class="right">${escapeHtml(formatInr(doc.cgstAmount))}</td></tr><tr><td>SGST</td><td class="right">${escapeHtml(formatInr(doc.sgstAmount))}</td></tr>`
     }
+    ${doc.transportAmount ? `<tr><td>Transportation</td><td class="right">${escapeHtml(formatInr(doc.transportAmount))}</td></tr>` : ''}
     ${doc.roundOff ? `<tr><td>Round off</td><td class="right">${escapeHtml(formatInr(doc.roundOff))}</td></tr>` : ''}
     <tr class="net"><td>Total</td><td class="right">${escapeHtml(formatInr(doc.netAmount))}</td></tr>
   </table>`;

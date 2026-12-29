@@ -1,6 +1,7 @@
 import { Caption1, makeStyles, mergeClasses, Text, tokens } from '@fluentui/react-components';
 import { InfoRegular } from '@fluentui/react-icons';
 import { formatInr } from '@hc360/core';
+import type { ReactNode } from 'react';
 import type { DocumentTotals } from '@/modules/inventory/gst';
 import type { GstSplit } from './gstPreview';
 
@@ -39,10 +40,13 @@ export function PurchaseTotals({
   totals,
   interState,
   preview,
+  transportField,
 }: {
   totals: DocumentTotals;
   interState: boolean;
   preview?: boolean;
+  /** Where the transportation is entered, in its place among the totals; without it, one that was charged is shown. */
+  transportField?: ReactNode;
 }) {
   const styles = useStyles();
   const showIgst = interState || totals.igst !== 0;
@@ -72,6 +76,19 @@ export function PurchaseTotals({
           <Text>IGST</Text>
           <Text className={styles.right}>{formatInr(totals.igst)}</Text>
         </>
+      )}
+      {transportField ? (
+        <>
+          <Text>Transportation</Text>
+          {transportField}
+        </>
+      ) : (
+        (totals.transport ?? 0) !== 0 && (
+          <>
+            <Text>Transportation</Text>
+            <Text className={styles.right}>{formatInr(totals.transport ?? 0)}</Text>
+          </>
+        )
       )}
       {totals.roundOff !== 0 && (
         <>

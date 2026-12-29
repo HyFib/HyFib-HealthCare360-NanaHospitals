@@ -114,6 +114,8 @@ describe('a receipt priced above its purchase order', SCREEN_TESTS, () => {
     const rate = screen.getAllByRole('spinbutton', { name: `Rate of ${FIRST.itemName}` })[0]!;
     await user.clear(rate);
     await user.type(rate, '15');
+    // The transportation printed on the invoice, entered among its totals.
+    await user.type(screen.getByRole('spinbutton', { name: 'Transportation charged on the invoice' }), '120.5');
     await user.click(screen.getByRole('button', { name: 'Save as draft' }));
 
     // The server names the lines: the order's rate and discount, the receipt's, and what is above it.
@@ -147,6 +149,7 @@ describe('a receipt priced above its purchase order', SCREEN_TESTS, () => {
       purchaseOrderId: ORDER.id,
       vendorInvoiceNumber: 'INV-77',
       sendForApproval: false,
+      transportAmount: 120.5,
       rateVarianceReason: 'The supplier raised the price of this batch.',
     });
     expect((asked.lines as { purchaseOrderLineId: string; rate: number }[])[0]).toMatchObject({

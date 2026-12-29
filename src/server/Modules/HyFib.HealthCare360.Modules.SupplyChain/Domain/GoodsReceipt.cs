@@ -37,6 +37,12 @@ public sealed class GoodsReceiptNote : AuditableEntity, IFacilityScoped
     /// </summary>
     public Guid? RateVarianceApprovalId { get; set; }
 
+    /// <summary>
+    /// The transportation the supplier charged on this invoice, as it prints it after the GST: part of what the supplier is
+    /// owed, with no GST worked out on it here and no part in the cost of the stock.
+    /// </summary>
+    public decimal TransportAmount { get; set; }
+
     public DateOnly ReceivedOn { get; set; }
     public bool IsInterState { get; set; }
     public string? Remarks { get; set; }
@@ -68,7 +74,7 @@ public sealed class GoodsReceiptNote : AuditableEntity, IFacilityScoped
         CgstAmount = Lines.Sum(l => l.CgstAmount);
         SgstAmount = Lines.Sum(l => l.SgstAmount);
         IgstAmount = Lines.Sum(l => l.IgstAmount);
-        (NetAmount, RoundOff) = GstCalculator.RoundToRupee(TaxableAmount + CgstAmount + SgstAmount + IgstAmount);
+        (NetAmount, RoundOff) = GstCalculator.RoundToRupee(TaxableAmount + CgstAmount + SgstAmount + IgstAmount + TransportAmount);
     }
 
     public Result Validate()

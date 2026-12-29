@@ -146,6 +146,7 @@ public sealed class TallyLedgerMapValidator : AbstractValidator<TallyLedgerMap>
         RuleFor(x => x.VendorAdjustments).Must(BeALedgerName).WithMessage(LedgerMessage);
         RuleFor(x => x.SundryCreditors).Must(BeALedgerName).WithMessage(LedgerMessage);
         RuleFor(x => x.Purchases).Must(BeALedgerName).WithMessage(LedgerMessage);
+        RuleFor(x => x.Transportation).Must(BeALedgerName).WithMessage(LedgerMessage);
         RuleFor(x => x.PurchasesFrom).IsInEnum().WithMessage("Choose the pharmacy stores, every store or none.");
         RuleFor(x => x.PatientInNarration).IsInEnum().WithMessage("Choose the name and UHID, the UHID only, or no patient.");
 

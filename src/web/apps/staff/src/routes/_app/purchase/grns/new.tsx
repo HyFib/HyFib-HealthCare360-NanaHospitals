@@ -164,6 +164,8 @@ interface GrnLine {
 }
 
 interface GrnDraft {
+  /** Absent from an unfinished receipt kept before the field existed. */
+  transport?: string;
   invoiceNumber: string;
   invoiceDate: string;
   receivedOn: string;
@@ -237,6 +239,7 @@ function ReceiveForm({ order }: { order: PurchaseOrderDetail | null }) {
   const [invoiceDate, setInvoiceDate] = useState('');
   const [receivedOn, setReceivedOn] = useState(today);
   const [invoiceTotal, setInvoiceTotal] = useState('');
+  const [transport, setTransport] = useState('');
   const [remarks, setRemarks] = useState('');
   const [lines, setLines] = useState<GrnLine[]>(() => (order ? linesFromOrder(order) : []));
   const [confirmPost, setConfirmPost] = useState(false);
@@ -262,7 +265,7 @@ function ReceiveForm({ order }: { order: PurchaseOrderDetail | null }) {
   });
   const split = explainGstSplit(vendor?.gstin, facilityGstin ?? null);
 
-  const draftValue: GrnDraft = { invoiceNumber, invoiceDate, receivedOn, remarks, lines };
+  const draftValue: GrnDraft = { transport, invoiceNumber, invoiceDate, receivedOn, remarks, lines };
   const draft = useDraft<GrnDraft>(`grn-new:${order?.id ?? 'direct'}`, draftValue, {
     enabled: lines.some((l) => l.batchNumber || l.mrp) || invoiceNumber !== '',
   });
@@ -318,9 +321,11 @@ function ReceiveForm({ order }: { order: PurchaseOrderDetail | null }) {
       shortExpiry: isShortExpiry(line.expiryDate || null, receivedOn || today),
     };
   });
+  const transportAmount = parseNumber(transport) ?? 0;
   const totals = previewTotals(
     planned.map((p) => ({ quantity: p.quantity, rate: p.rate, discountPercent: p.discount, gstRate: gstOf(p.line) })),
     split.interState,
+    transportAmount,
   );
   const printedTotal = parseNumber(invoiceTotal);
   const difference = printedTotal === null ? null : toNumber(dec(totals.net) - dec(printedTotal));
@@ -331,6 +336,7 @@ function ReceiveForm({ order }: { order: PurchaseOrderDetail | null }) {
     ...(effectiveStore ? [] : ['Choose the store.']),
     ...(invoiceNumber.trim() ? [] : ["Enter the vendor's invoice number."]),
     ...(receivedOn && receivedOn <= today ? [] : ['The receipt date cannot be in the future.']),
+    ...(transportAmount >= 0 ? [] : ['The transportation cannot be below zero.']),
     ...(lines.length === 0 ? ['Add the items received.'] : []),
     ...planned.filter((p) => p.problem).map((p) => `${p.line.itemName}: ${p.problem}`),
   ];
@@ -407,6 +413,7 @@ function ReceiveForm({ order }: { order: PurchaseOrderDetail | null }) {
     remarks: remarks.trim() || null,
     sendForApproval,
     vendorInvoiceAmount: printedTotal,
+    transportAmount,
     lines: planned.map((p) => ({
       itemId: p.line.itemId,
       purchaseOrderLineId: p.line.poLineId,
@@ -455,7 +462,17 @@ function ReceiveForm({ order }: { order: PurchaseOrderDetail | null }) {
 
   // Leaving the screen or closing the window with unsaved changes asks first (SRS UX-08).
   useLeaveGuard({
-    dirty: useValuesChanged({ vendor, storeId, invoiceNumber, invoiceDate, receivedOn, invoiceTotal, remarks, lines }),
+    dirty: useValuesChanged({
+      vendor,
+      storeId,
+      invoiceNumber,
+      invoiceDate,
+      receivedOn,
+      invoiceTotal,
+      transport,
+      remarks,
+      lines,
+    }),
     busy: create.isPending,
     leaveQuestion: LEAVE_KEEPING_DRAFT,
   });
@@ -497,6 +514,7 @@ function ReceiveForm({ order }: { order: PurchaseOrderDetail | null }) {
                 setInvoiceNumber(savedDraft.value.invoiceNumber);
                 setInvoiceDate(savedDraft.value.invoiceDate);
                 setReceivedOn(savedDraft.value.receivedOn);
+                setTransport(savedDraft.value.transport ?? '');
                 setRemarks(savedDraft.value.remarks);
                 setLines(savedDraft.value.lines);
                 setSavedDraft(null);
@@ -892,7 +910,24 @@ function ReceiveForm({ order }: { order: PurchaseOrderDetail | null }) {
         <aside className={styles.aside}>
           {vendor && <GstSplitNote split={split} />}
           <Section title="Invoice value">
-            <PurchaseTotals totals={totals} interState={split.interState} preview />
+            <PurchaseTotals
+              totals={totals}
+              interState={split.interState}
+              preview
+              transportField={
+                <Input
+                  type="number"
+                  size="small"
+                  min={0}
+                  contentBefore="₹"
+                  className={styles.medium}
+                  aria-label="Transportation charged on the invoice"
+                  placeholder="0.00"
+                  value={transport}
+                  onChange={(_, d) => setTransport(d.value)}
+                />
+              }
+            />
             {difference !== null && Math.abs(difference) >= 1 && (
               <MessageBar intent="warning" style={{ marginTop: 8 }}>
                 <MessageBarBody>

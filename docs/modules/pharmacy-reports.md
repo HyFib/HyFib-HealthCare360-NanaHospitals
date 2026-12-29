@@ -49,7 +49,7 @@ Receipt report lists receipts of every status.
 
 | Hospital's name | Report id | Inputs | Columns | Data |
 |---|---|---|---|---|
-| Purchase report | `purchase-register` | Period, Facility, Store, Supplier | GRN no., received on, supplier invoice no. and date, supplier and GSTIN, store, gross, discount, taxable, CGST, SGST, IGST, round off, invoice total | Posted goods receipts by the day received |
+| Purchase report | `purchase-register` | Period, Facility, Store, Supplier | GRN no., received on, supplier invoice no. and date, supplier and GSTIN, store, gross, discount, taxable, CGST, SGST, IGST, transportation, round off, invoice total | Posted goods receipts by the day received |
 | Purchase return report | `purchase-return-register` | Period, Facility, Store, Supplier | Debit note no., date, supplier and GSTIN, store, against supplier invoice, reason, taxable, CGST, SGST, IGST, note total | Posted debit notes |
 | Consolidated Purchase List | `consolidated-purchase-list` | Period, Facility, Store, Supplier, Item, Manufacturer | Item, manufacturer, HSN, quantity, free quantity, average rate, taxable, GST, value, invoices | Goods receipt lines grouped by item |
 | Supplier Payment Report | `supplier-payments` | Period, Facility, Supplier | Payment no., paid on, supplier, mode, cheque or reference, invoices settled, amount, set against invoices, advance, status | Supplier payments and their allocations (RPT-24) |

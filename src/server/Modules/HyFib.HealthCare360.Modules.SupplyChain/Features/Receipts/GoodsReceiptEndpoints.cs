@@ -115,6 +115,7 @@ internal static class GoodsReceiptEndpoints
                 l.UnitMrp, l.StockBatchId, items.GetValueOrDefault(l.ItemId)?.Code, items.GetValueOrDefault(l.ItemId)?.BaseUnit)).ToList(),
             g.Version,
             g.VendorInvoiceAmount,
-            waiting.TryGetValue(g.Id, out var since) ? since : null));
+            waiting.TryGetValue(g.Id, out var since) ? since : null,
+            g.TransportAmount));
     }
 }

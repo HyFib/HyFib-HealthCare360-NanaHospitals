@@ -61,6 +61,17 @@ public sealed class TallyPurchaseTests
     }
 
     [Fact]
+    public void Transportation_on_the_invoice_goes_to_its_own_ledger_and_is_owed_to_the_supplier()
+    {
+        var voucher = TallyVoucherBuilder.Build(Book(Medicines with { Transport = 150m }), Ledgers).ShouldHaveSingleItem();
+
+        ShouldBalance(voucher);
+        Entry(voucher, "Transportation Inward").ShouldSatisfyAllConditions(e => e.Amount.ShouldBe(150m), e => e.IsDebit.ShouldBeTrue());
+        Entry(voucher, "Sri Balaji Pharma").Amount.ShouldBe(1_901m);
+        TallyVoucherBuilder.Build(Book(Medicines), Ledgers).Single().Entries.ShouldNotContain(e => e.LedgerName == "Transportation Inward");
+    }
+
+    [Fact]
     public void Only_the_pharmacy_stores_purchases_are_posted_unless_the_facility_chooses_every_store_or_none()
     {
         TallyVoucherBuilder.Build(Book(Medicines, Gloves), Ledgers).Select(v => v.Number).ShouldBe(["NHGRN260000001"]);
