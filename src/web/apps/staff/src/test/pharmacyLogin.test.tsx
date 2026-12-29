@@ -5,6 +5,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { moduleManifests } from '@/lib/moduleRegistry';
 import { isPharmacyLogin, visibleModules } from '@/lib/modules';
 import { fakeServer, openScreen, SCREEN_TESTS, SLOW, STAFF_USER, stubBrowserApis } from '@/test/appScreen';
+import { ANSWERS as PATIENT_ANSWERS } from './roleAccess/patients';
+import { ANSWERS as PHARMACY_ANSWERS } from './roleAccess/pharmacy';
+import { RECORD_ID } from './roleAccessIds';
 import access from './serverAccess.json';
 
 // The pharmacy's login at Nana Hospitals (Dec 2026): its home in alphabetical order and without the ward occupancy, only
@@ -139,5 +142,16 @@ describe('the pharmacy home on the screen', SCREEN_TESTS, () => {
     // The pharmacy sees who is leaving; the admission's own screens are not theirs, so the name is no link.
     const leaving = await screen.findByText('Asha Devi', {}, SLOW);
     expect(leaving.closest('a')).toBeNull();
+  });
+
+  it("shows the pharmacy's bills on a patient's record, not the reception's journey", async () => {
+    const server = fakeServer({ ...PHARMACY_ANSWERS, ...PATIENT_ANSWERS });
+    openScreen(`/patients/${RECORD_ID}`, userWith(PHARMACIST));
+
+    expect(await screen.findByRole('table', { name: 'Pharmacy invoices of the patient' }, SLOW)).toBeInTheDocument();
+    const list = server.requests.find((r) => r.path === '/api/v1/pharmacy/sales');
+    expect(list?.url.searchParams.get('patientId')).toBe(RECORD_ID);
+    expect(list?.url.searchParams.get('from')).toBeNull();
+    expect(server.requests.some((r) => r.path.endsWith('/journey'))).toBe(false);
   });
 });

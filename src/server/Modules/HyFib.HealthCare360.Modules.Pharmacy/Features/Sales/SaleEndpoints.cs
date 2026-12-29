@@ -126,7 +126,7 @@ internal static class SaleEndpoints
     /// <summary>
     /// Invoices for a date range (local dates, default today); search by invoice number, customer or UHID. An invoice whose
     /// whole number is searched for is found whatever its date, so a return or a reprint never hunts for the day it was
-    /// sold. A restricted (VIP) patient the reader may not open is named by the initials (<see cref="PharmacyPrivacy"/>).
+    /// sold; one patient's invoices (<paramref name="patientId"/>) are of every date unless dates are given. A restricted (VIP) patient the reader may not open is named by the initials (<see cref="PharmacyPrivacy"/>).
     /// </summary>
     private static async Task<IResult> List(
         [AsParameters] PageQuery query,
@@ -135,6 +135,7 @@ internal static class SaleEndpoints
         SaleStatus? status,
         SaleType? type,
         Guid? storeId,
+        Guid? patientId,
         bool? withDues,
         HospitalDbContext db,
         IFieldProtector protector,
@@ -146,7 +147,17 @@ internal static class SaleEndpoints
         var today = time.Today();
         var (start, end) = HospitalClock.Range(from ?? today, to ?? from ?? today);
         var number = page.SearchTerm?.ToUpperInvariant();
-        var sales = db.Set<PharmacySale>().AsNoTracking().Where(s => (s.SoldAt >= start && s.SoldAt < end) || (number != null && s.InvoiceNumber == number));
+        var sales = db.Set<PharmacySale>().AsNoTracking();
+        if (patientId is not null)
+        {
+            sales = sales.Where(s => s.PatientId == patientId);
+        }
+
+        if (patientId is null || from is not null || to is not null)
+        {
+            sales = sales.Where(s => (s.SoldAt >= start && s.SoldAt < end) || (number != null && s.InvoiceNumber == number));
+        }
+
         if (status is not null)
         {
             sales = sales.Where(s => s.Status == status);
