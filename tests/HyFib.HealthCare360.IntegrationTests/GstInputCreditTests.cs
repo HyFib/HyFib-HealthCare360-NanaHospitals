@@ -60,6 +60,31 @@ public sealed class GstInputCreditTests(HospitalServer server)
         gstr3b.Notes.ShouldContain(n => n.Contains("return(s) to suppliers", StringComparison.Ordinal));
     }
 
+    [Fact]
+    public async Task Transportation_the_supplier_charged_gst_on_is_in_the_months_input_tax_credit()
+    {
+        await using var einvoicing = await server.EInvoicingAsync(EInvoicing.Today().AddDays(-1), Ct);
+        var store = await server.SignInAsync(HospitalServer.Users.HospitalAdmin);
+        var accountant = await server.SignInAsync(HospitalServer.Users.Accountant);
+        var month = $"{EInvoicing.Today():yyyy-MM}";
+        var central = (await store.GetAsync<List<StoreDto>>("/api/v1/inventory/stores")).Single(s => s.Code == "CS").Id;
+        var vendor = (await store.GetAsync<PagedResult<VendorListItem>>("/api/v1/purchase/vendors?pageSize=100")).Items.Single(v => v.Code == "VEN-SBPD").Id;
+        var item = await MedicineAsync(store);
+        var today = DateOnly.FromDateTime(DateTime.UtcNow);
+        CreateGoodsReceiptRequest Bill(decimal gst) => new(
+            vendor, central, null, $"INV-{AbdmExportTests.Letters(10)}", today, today, null,
+            [new GoodsReceiptLineInput(item, null, $"B{AbdmExportTests.Letters(8)}", null, today.AddYears(2), 10m, 0m, 20m, 40m, 0m, null, AcceptShortExpiry: false)],
+            SendForApproval: true, TransportAmount: 100m, TransportGstRate: gst);
+
+        // 200 of tablets at 5% and 100 of transportation at 18%, then the same with no GST on the transportation.
+        var before = await ItcAsync(accountant, month);
+        await GoodsReceipts.IntoStockAsync(server, store, Bill(18m));
+        var charged = await ItcAsync(accountant, month);
+        Delta(charged, before).ShouldBe(new GstReturnAmounts(300m, 0m, 14m, 14m, 0m));
+        await GoodsReceipts.IntoStockAsync(server, store, Bill(0m));
+        Delta(await ItcAsync(accountant, month), charged).ShouldBe(new GstReturnAmounts(200m, 0m, 5m, 5m, 0m));
+    }
+
     private static async Task<GstReturnAmounts> ItcAsync(ApiClient accountant, string month) =>
         (await accountant.GetAsync<Gstr3bReturn>($"/api/v1/billing/gst-returns/gstr3b?month={month}")).ItcAllOther;
 

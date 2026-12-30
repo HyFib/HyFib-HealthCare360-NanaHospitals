@@ -2236,7 +2236,7 @@ bank references, one voucher per pharmacy invoice, GST by rate, purchases) are r
   invoice number and date as `REFERENCE` and `REFERENCEDATE`: the supplier's ledger (`VendorLedger`: the supplier's
   name, or `sundryCreditors`) is credited with the invoice's total as a new bill of the supplier's invoice, and
   purchases (`purchases`, "Purchase Accounts", per GST rate with `salesLedgerPerGstRate`: "Purchase Accounts @ 12%")
-  and input GST by rate are debited, with the transportation the supplier charged (`transportation`, "Transportation
+  and input GST by rate (with the GST charged on the transportation) are debited, with the transportation the supplier charged (`transportation`, "Transportation
   Inward", which must be a ledger in Tally before the first such receipt is posted) and the round-off. It carries the supplier's GSTIN and state and the facility's
   state as the place of supply. `purchasesFrom` chooses the stores: `Pharmacy` (stores of type Pharmacy, the default),
   `All` or `None`. A goods receipt posted after the day it was received joins that day's day book. When that day went

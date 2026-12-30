@@ -35,7 +35,8 @@ public sealed record GoodsReceiptLineInput(
 /// Asking for a second person to accept rates above the purchase order's (<c>POST rate-variance-approval</c>): why the
 /// supplier invoiced them, at least 10 characters.
 /// </param>
-/// <param name="TransportAmount">The transportation the supplier charged on the invoice, added after the GST; none when left out.</param>
+/// <param name="TransportAmount">The transportation the supplier charged on the invoice, before any GST on it; none when left out.</param>
+/// <param name="TransportGstRate">The rate of GST the supplier charged on the transportation; 0 when it charged none.</param>
 public sealed record CreateGoodsReceiptRequest(
     Guid VendorId,
     Guid StoreId,
@@ -48,7 +49,8 @@ public sealed record CreateGoodsReceiptRequest(
     bool SendForApproval,
     decimal? VendorInvoiceAmount = null,
     string? RateVarianceReason = null,
-    decimal TransportAmount = 0m);
+    decimal TransportAmount = 0m,
+    decimal TransportGstRate = 0m);
 
 /// <param name="ApprovalId">The request for a second person to post it, when one was asked for.</param>
 public sealed record GoodsReceiptCreated(Guid Id, string Number, GoodsReceiptStatus Status, decimal NetAmount, Guid? ApprovalId = null);
@@ -95,6 +97,7 @@ public sealed record GoodsReceiptLineDto(
     decimal UnitsPerPack = 1,
     string? PurchaseUnit = null);
 
+/// <param name="TransportGstAmount">The GST on the transportation, which is in the CGST and SGST (or IGST) of the receipt.</param>
 public sealed record GoodsReceiptDetail(
     Guid Id,
     string Number,
@@ -123,7 +126,9 @@ public sealed record GoodsReceiptDetail(
     uint Version,
     decimal? VendorInvoiceAmount = null,
     DateTimeOffset? ApprovalWaitingSince = null,
-    decimal TransportAmount = 0m);
+    decimal TransportAmount = 0m,
+    decimal TransportGstRate = 0m,
+    decimal TransportGstAmount = 0m);
 
 public sealed class CreateGoodsReceiptRequestValidator : AbstractValidator<CreateGoodsReceiptRequest>
 {
@@ -138,6 +143,7 @@ public sealed class CreateGoodsReceiptRequestValidator : AbstractValidator<Creat
             .PrecisionScale(18, 2, true).WithMessage("Use at most 2 decimal places.");
         RuleFor(x => x.TransportAmount).GreaterThanOrEqualTo(0).WithMessage("Enter the transportation as printed, or leave it empty.")
             .PrecisionScale(18, 2, true).WithMessage("Use at most 2 decimal places.");
+        RuleFor(x => x.TransportGstRate).Must(GstCalculator.IsStandardRate).WithMessage("Use a notified GST rate.");
         RuleFor(x => x.Lines).NotEmpty().WithMessage("Add at least one received item.")
             .Must(l => l.Count <= 300).WithMessage("A GRN can have at most 300 lines.");
         RuleForEach(x => x.Lines).ChildRules(line =>

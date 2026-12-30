@@ -110,6 +110,7 @@ const useStyles = makeStyles({
   warn: { color: tokens.colorPaletteMarigoldForeground1 },
   small: { width: '84px' },
   medium: { width: '130px' },
+  transport: { display: 'flex', flexDirection: 'column', gap: '4px', alignItems: 'flex-end' },
   money: { fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap' },
 });
 
@@ -168,6 +169,8 @@ interface GrnLine {
 interface GrnDraft {
   /** Absent from an unfinished receipt kept before the field existed. */
   transport?: string;
+  /** The rate of GST on it; '' = without GST. */
+  transportGst?: string;
   invoiceNumber: string;
   invoiceDate: string;
   receivedOn: string;
@@ -242,6 +245,7 @@ function ReceiveForm({ order }: { order: PurchaseOrderDetail | null }) {
   const [receivedOn, setReceivedOn] = useState(today);
   const [invoiceTotal, setInvoiceTotal] = useState('');
   const [transport, setTransport] = useState('');
+  const [transportGst, setTransportGst] = useState('');
   const [remarks, setRemarks] = useState('');
   const [lines, setLines] = useState<GrnLine[]>(() => (order ? linesFromOrder(order) : []));
   const [confirmPost, setConfirmPost] = useState(false);
@@ -267,7 +271,7 @@ function ReceiveForm({ order }: { order: PurchaseOrderDetail | null }) {
   });
   const split = explainGstSplit(vendor?.gstin, facilityGstin ?? null);
 
-  const draftValue: GrnDraft = { transport, invoiceNumber, invoiceDate, receivedOn, remarks, lines };
+  const draftValue: GrnDraft = { transport, transportGst, invoiceNumber, invoiceDate, receivedOn, remarks, lines };
   const draft = useDraft<GrnDraft>(`grn-new:${order?.id ?? 'direct'}`, draftValue, {
     enabled: lines.some((l) => l.batchNumber || l.mrp) || invoiceNumber !== '',
   });
@@ -327,10 +331,12 @@ function ReceiveForm({ order }: { order: PurchaseOrderDetail | null }) {
     };
   });
   const transportAmount = parseNumber(transport) ?? 0;
+  const transportGstRate = transportAmount > 0 ? (parseNumber(transportGst) ?? 0) : 0;
   const totals = previewTotals(
     planned.map((p) => ({ quantity: p.quantity, rate: p.rate, discountPercent: p.discount, gstRate: gstOf(p.line) })),
     split.interState,
     transportAmount,
+    transportGstRate,
   );
   const printedTotal = parseNumber(invoiceTotal);
   const difference = printedTotal === null ? null : toNumber(dec(totals.net) - dec(printedTotal));
@@ -419,6 +425,7 @@ function ReceiveForm({ order }: { order: PurchaseOrderDetail | null }) {
     sendForApproval,
     vendorInvoiceAmount: printedTotal,
     transportAmount,
+    transportGstRate,
     lines: planned.map((p) => ({
       itemId: p.line.itemId,
       purchaseOrderLineId: p.line.poLineId,
@@ -476,6 +483,7 @@ function ReceiveForm({ order }: { order: PurchaseOrderDetail | null }) {
       receivedOn,
       invoiceTotal,
       transport,
+      transportGst,
       remarks,
       lines,
     }),
@@ -521,6 +529,7 @@ function ReceiveForm({ order }: { order: PurchaseOrderDetail | null }) {
                 setInvoiceDate(savedDraft.value.invoiceDate);
                 setReceivedOn(savedDraft.value.receivedOn);
                 setTransport(savedDraft.value.transport ?? '');
+                setTransportGst(savedDraft.value.transportGst ?? '');
                 setRemarks(savedDraft.value.remarks);
                 setLines(savedDraft.value.lines);
                 setSavedDraft(null);
@@ -956,17 +965,32 @@ function ReceiveForm({ order }: { order: PurchaseOrderDetail | null }) {
               interState={split.interState}
               preview
               transportField={
-                <Input
-                  type="number"
-                  size="small"
-                  min={0}
-                  contentBefore="₹"
-                  className={styles.medium}
-                  aria-label="Transportation charged on the invoice"
-                  placeholder="0.00"
-                  value={transport}
-                  onChange={(_, d) => setTransport(d.value)}
-                />
+                <div className={styles.transport}>
+                  <Input
+                    type="number"
+                    size="small"
+                    min={0}
+                    contentBefore="₹"
+                    className={styles.medium}
+                    aria-label="Transportation charged on the invoice"
+                    placeholder="0.00"
+                    value={transport}
+                    onChange={(_, d) => setTransport(d.value)}
+                  />
+                  <Select
+                    size="small"
+                    aria-label="GST charged on the transportation"
+                    value={transportGst}
+                    onChange={(_, d) => setTransportGst(d.value)}
+                  >
+                    <option value="">Without GST</option>
+                    {GST_RATES.filter((r) => r > 0).map((r) => (
+                      <option key={r} value={String(r)}>
+                        With GST {formatPercent(r)}
+                      </option>
+                    ))}
+                  </Select>
+                </div>
               }
             />
             {difference !== null && Math.abs(difference) >= 1 && (

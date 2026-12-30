@@ -70,5 +70,8 @@ internal sealed class PurchaseAccountsDayBookSource(HospitalDbContext db, ISetti
             receipt.RoundOff)
         {
             Transport = receipt.TransportAmount,
+            TransportTax = receipt.TransportTax() is { Gst: > 0 } tax
+                ? new SupplierTaxLine(receipt.TransportGstRate, tax.Taxable, tax.Cgst, tax.Sgst, tax.Igst)
+                : null,
         };
 }

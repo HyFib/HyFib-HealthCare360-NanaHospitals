@@ -100,7 +100,7 @@ internal sealed class PurchaseRegisterReport : ReportDefinition
         "Purchase report",
         ReportCategory.Purchase,
         "Every supplier invoice received into stock in the period, with its taxable value, CGST, SGST or IGST and total, by supplier and store.",
-        "Goods receipts posted and received in the period (draft and cancelled receipts are left out). Taxable value is after trade discount; the invoice total is taxable value plus GST, the transportation the supplier charged and the rupee round-off. " +
+        "Goods receipts posted and received in the period (draft and cancelled receipts are left out). Taxable value is after trade discount; the invoice total is taxable value plus GST, the transportation the supplier charged and the rupee round-off. GST the supplier charged on the transportation is in the CGST and SGST (or IGST), as on its invoice. " +
         "Purchase returns are in the Purchase return report, and the supplier's running account in the Supplier ledger report.",
         Audience.Pharmacy,
         [P.Period(), P.Facility(), P.Store(), P.Vendor()],

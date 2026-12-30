@@ -116,6 +116,11 @@ describe('a receipt priced above its purchase order', SCREEN_TESTS, () => {
     await user.type(rate, '15');
     // The transportation printed on the invoice, entered among its totals.
     await user.type(screen.getByRole('spinbutton', { name: 'Transportation charged on the invoice' }), '120.5');
+    const transportGst = screen.getByRole('combobox', { name: 'GST charged on the transportation' });
+    expect(transportGst).toHaveDisplayValue('Without GST');
+    await user.selectOptions(transportGst, 'With GST 18%');
+    expect(screen.getByText(/18% GST on it/)).toBeInTheDocument();
+    expect(screen.getByText('₹21.69')).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'Save as draft' }));
 
     // The server names the lines: the order's rate and discount, the receipt's, and what is above it.
@@ -150,6 +155,7 @@ describe('a receipt priced above its purchase order', SCREEN_TESTS, () => {
       vendorInvoiceNumber: 'INV-77',
       sendForApproval: false,
       transportAmount: 120.5,
+      transportGstRate: 18,
       rateVarianceReason: 'The supplier raised the price of this batch.',
     });
     expect((asked.lines as { purchaseOrderLineId: string; rate: number }[])[0]).toMatchObject({

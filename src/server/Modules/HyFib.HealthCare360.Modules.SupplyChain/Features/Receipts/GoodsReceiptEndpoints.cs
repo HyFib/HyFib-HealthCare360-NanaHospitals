@@ -117,6 +117,8 @@ internal static class GoodsReceiptEndpoints
             g.Version,
             g.VendorInvoiceAmount,
             waiting.TryGetValue(g.Id, out var since) ? since : null,
-            g.TransportAmount));
+            g.TransportAmount,
+            g.TransportGstRate,
+            g.TransportTax().Gst));
     }
 }

@@ -106,6 +106,8 @@ const receipt: GoodsReceiptDetail = {
   vendorInvoiceAmount: 672,
   approvalWaitingSince: null,
   transportAmount: 0,
+  transportGstRate: 0,
+  transportGstAmount: 0,
 };
 
 const note = (closingNote: string): PrintTemplate => ({ ...DEFAULT_PRINT_TEMPLATE, closingNote });
@@ -145,5 +147,11 @@ describe('purchase prints', () => {
     expect(buildGoodsReceiptHtml(receipt, letterhead)).not.toContain('Transportation');
     const charged = buildGoodsReceiptHtml({ ...receipt, transportAmount: 150, netAmount: 822 }, letterhead);
     expect(charged).toMatch(/SGST<\/td>.*Transportation<\/td>.*Total<\/td>/s);
+    expect(charged).not.toContain('GST on it');
+    const taxed = buildGoodsReceiptHtml(
+      { ...receipt, transportAmount: 150, transportGstRate: 18, transportGstAmount: 27, netAmount: 849 },
+      letterhead,
+    );
+    expect(taxed).toContain('18% GST on it, in the CGST and SGST above');
   });
 });

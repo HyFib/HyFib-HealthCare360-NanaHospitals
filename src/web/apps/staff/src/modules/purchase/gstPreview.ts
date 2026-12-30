@@ -1,7 +1,8 @@
 import { dec, divRound, mul, toNumber, type Dec } from '@/modules/inventory/decimal';
-import { addDays, formatQty } from '@/modules/inventory/format';
+import { addDays, formatPercent, formatQty } from '@/modules/inventory/format';
 import {
   exclusiveTotals,
+  gstOnExclusive,
   gstStateName,
   isInterState,
   priceExclusive,
@@ -32,11 +33,20 @@ export function previewTotals(
   lines: readonly PurchaseLineDraft[],
   interState: boolean,
   transport?: number,
+  transportGstRate = 0,
 ): DocumentTotals {
-  return exclusiveTotals(
-    lines.map((line) => previewLine(line, interState)),
-    transport,
-  );
+  const priced = lines.map((line) => previewLine(line, interState));
+  return transport !== undefined && transportGstRate > 0
+    ? {
+        ...exclusiveTotals(priced, transport, gstOnExclusive(transport, transportGstRate, interState)),
+        transportGstRate,
+      }
+    : exclusiveTotals(priced, transport);
+}
+
+/** Under the transportation when the supplier charged GST on it: "18% GST on it, in the CGST and SGST above". */
+export function transportGstText(rate: number, interState: boolean): string {
+  return `${formatPercent(rate)} GST on it, in the ${interState ? 'IGST' : 'CGST and SGST'} above`;
 }
 
 export interface GstSplit {

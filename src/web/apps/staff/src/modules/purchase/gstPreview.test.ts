@@ -44,6 +44,22 @@ describe('purchase GST preview', () => {
     expect(previewTotals(lines, false)).not.toHaveProperty('transport');
   });
 
+  it('adds the GST charged on the transportation to the CGST and SGST, or the IGST', () => {
+    const lines = [{ quantity: 10, rate: 45.5, discountPercent: 5, gstRate: 12 }];
+    expect(previewTotals(lines, false, 1000, 18)).toMatchObject({
+      taxable: 432.25,
+      cgst: 115.94,
+      sgst: 115.93,
+      igst: 0,
+      transport: 1000,
+      transportGst: 180,
+      net: 1664,
+      roundOff: -0.12,
+    });
+    expect(previewTotals(lines, true, 1000, 18)).toMatchObject({ cgst: 0, sgst: 0, igst: 231.87, net: 1664 });
+    expect(previewTotals(lines, false, 1000, 0)).toEqual(previewTotals(lines, false, 1000));
+  });
+
   it('treats blank figures as zero while typing', () => {
     expect(previewLine({ quantity: null, rate: 10, discountPercent: null, gstRate: null }, false).net).toBe(0);
   });

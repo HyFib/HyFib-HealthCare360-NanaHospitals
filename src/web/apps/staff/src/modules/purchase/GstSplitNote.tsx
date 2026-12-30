@@ -3,7 +3,7 @@ import { InfoRegular } from '@fluentui/react-icons';
 import { formatInr } from '@hc360/core';
 import type { ReactNode } from 'react';
 import type { DocumentTotals } from '@/modules/inventory/gst';
-import type { GstSplit } from './gstPreview';
+import { transportGstText, type GstSplit } from './gstPreview';
 
 const useStyles = makeStyles({
   note: {
@@ -89,6 +89,14 @@ export function PurchaseTotals({
             <Text className={styles.right}>{formatInr(totals.transport ?? 0)}</Text>
           </>
         )
+      )}
+      {(totals.transportGst ?? 0) !== 0 && (
+        <>
+          <Caption1 className={styles.muted}>{transportGstText(totals.transportGstRate ?? 0, interState)}</Caption1>
+          <Caption1 className={mergeClasses(styles.muted, styles.right)}>
+            {formatInr(totals.transportGst ?? 0)}
+          </Caption1>
+        </>
       )}
       {totals.roundOff !== 0 && (
         <>

@@ -162,6 +162,7 @@ public sealed class GoodsReceiptService(
             VendorInvoiceDate = request.VendorInvoiceDate,
             VendorInvoiceAmount = request.VendorInvoiceAmount,
             TransportAmount = request.TransportAmount,
+            TransportGstRate = request.TransportAmount > 0 ? request.TransportGstRate : 0m,
             ReceivedOn = receivedOn,
             IsInterState = Vendor.IsInterState(vendor.Gstin, facilityGstin),
             Remarks = request.Remarks?.Trim(),
@@ -672,7 +673,10 @@ public sealed class GoodsReceiptService(
         ];
         if (grn.TransportAmount != 0)
         {
-            details.Insert(details.Count - 2, new("Transportation, in the total", DocumentFormat.Money(grn.TransportAmount)));
+            var gst = grn.TransportTax().Gst;
+            details.Insert(details.Count - 2, new("Transportation, in the total", gst == 0
+                ? $"{DocumentFormat.Money(grn.TransportAmount)}, without GST"
+                : $"{DocumentFormat.Money(grn.TransportAmount)}, and {DocumentFormat.Money(gst)} GST at {Percent(grn.TransportGstRate)}"));
         }
 
         if (grn.VendorInvoiceAmount is { } invoiceTotal)

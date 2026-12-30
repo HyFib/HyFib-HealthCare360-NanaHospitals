@@ -72,6 +72,21 @@ public sealed class TallyPurchaseTests
     }
 
     [Fact]
+    public void The_gst_charged_on_the_transportation_is_input_gst_at_its_rate_and_not_in_its_ledger()
+    {
+        var charged = Medicines with { Transport = 150m, TransportTax = new SupplierTaxLine(12m, 150m, 9m, 9m) };
+
+        var voucher = TallyVoucherBuilder.Build(Book(charged), Ledgers).ShouldHaveSingleItem();
+
+        ShouldBalance(voucher);
+        Entry(voucher, "Transportation Inward").Amount.ShouldBe(150m);
+        Entry(voucher, "Input CGST @ 6%").Amount.ShouldBe(84.03m);
+        Entry(voucher, "Input SGST @ 6%").Amount.ShouldBe(84.03m);
+        Entry(voucher, "Purchase Accounts @ 12%").Amount.ShouldBe(1_250.50m);
+        Entry(voucher, "Sri Balaji Pharma").Amount.ShouldBe(1_919m);
+    }
+
+    [Fact]
     public void Only_the_pharmacy_stores_purchases_are_posted_unless_the_facility_chooses_every_store_or_none()
     {
         TallyVoucherBuilder.Build(Book(Medicines, Gloves), Ledgers).Select(v => v.Number).ShouldBe(["NHGRN260000001"]);

@@ -327,6 +327,8 @@ function GrnPage() {
                 sgst: g.sgstAmount,
                 igst: g.igstAmount,
                 transport: g.transportAmount,
+                transportGstRate: g.transportGstRate,
+                transportGst: g.transportGstAmount,
                 roundOff: g.roundOff,
                 net: g.netAmount,
               }}

@@ -287,8 +287,11 @@ export interface GoodsReceiptDetail {
   vendorInvoiceAmount: number | null;
   /** Since when a request for a second person to post it into stock has been waiting, if one is. */
   approvalWaitingSince: string | null;
-  /** The transportation the supplier charged on the invoice, in `netAmount`. */
+  /** The transportation the supplier charged on the invoice, before any GST on it, in `netAmount`. */
   transportAmount: number;
+  /** The rate of GST charged on the transportation (0: none), and that GST, in the receipt's CGST and SGST or IGST. */
+  transportGstRate: number;
+  transportGstAmount: number;
 }
 
 export interface GoodsReceiptLineInput {
@@ -320,8 +323,10 @@ export interface CreateGoodsReceiptRequest {
   /** Ask, as it is saved, for someone else to check it against the invoice and post it into stock. */
   sendForApproval: boolean;
   vendorInvoiceAmount: number | null;
-  /** The transportation the supplier charged on the invoice, added after the GST. */
+  /** The transportation the supplier charged on the invoice, before any GST on it. */
   transportAmount: number;
+  /** The rate of GST the supplier charged on the transportation; 0 when it charged none. */
+  transportGstRate: number;
   /**
    * Asking for a second person to accept rates above the purchase order's (`POST /grns/rate-variance-approval`): why the
    * supplier invoiced them, at least 10 characters.
