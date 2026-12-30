@@ -1620,6 +1620,8 @@
     "/api/v1/inventory/stock inventory.stock.read",
     "/api/v1/inventory/stock/batches inventory.stock.read|inventory.indents.issue|inventory.transfers|inventory.counts|purchase.grn.receive|inventory.adjustments.approve",
     "/api/v1/inventory/stock/ledger inventory.stock.read",
+    "/api/v1/inventory/stock/ledger/export inventory.stock.read",
+    "/api/v1/inventory/stock/ledger/totals inventory.stock.read",
     "/api/v1/inventory/stock/reservations inventory.stock.read|inventory.indents.issue|inventory.transfers|inventory.counts|purchase.grn.receive|inventory.adjustments.approve",
     "/api/v1/inventory/stores inventory.items.manage|inventory.stock.read|inventory.indents.raise|inventory.indents.approve|inventory.indents.issue|inventory.transfers|inventory.counts|purchase.manage|purchase.grn.receive|purchase.entry|inventory.adjustments.approve",
     "/api/v1/inventory/stores/{id:guid} inventory.items.manage|inventory.stock.read|inventory.indents.raise|inventory.indents.approve|inventory.indents.issue|inventory.transfers|inventory.counts|purchase.manage|purchase.grn.receive|purchase.entry",

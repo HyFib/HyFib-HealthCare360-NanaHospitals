@@ -12,6 +12,7 @@ import type {
   ItemCategoryDto,
   ItemListItem,
   LedgerRow,
+  LedgerTotals,
   ReorderRow,
   ReservationRow,
   StockSummaryRow,
@@ -228,6 +229,15 @@ const LEDGER: LedgerRow[] = [
     counterpartStoreId: IP_PHARMACY.id,
   },
 ];
+
+const LEDGER_TOTALS: LedgerTotals = {
+  movements: 3,
+  items: 2,
+  quantityIn: 200,
+  quantityOut: 20,
+  valueIn: 240,
+  valueOut: 73,
+};
 
 const SUMMARY: InventorySummary = {
   stockValueAtCost: 4_86_220,
@@ -727,6 +737,7 @@ export const ANSWERS: FakeAnswers = {
     return itemId ? RESERVATIONS.filter((r) => r.itemId === itemId) : RESERVATIONS;
   },
   'GET /api/v1/inventory/stock/ledger': paged(LEDGER),
+  'GET /api/v1/inventory/stock/ledger/totals': LEDGER_TOTALS,
   'GET /api/v1/inventory/reports/summary': SUMMARY,
   'GET /api/v1/inventory/reports/near-expiry': NEAR_EXPIRY,
   'GET /api/v1/inventory/reports/expired': EXPIRED,

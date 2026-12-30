@@ -312,7 +312,9 @@ At a pharmacy login this menu is for the pharmacy's masters: those who keep the 
 
 **Purpose.** The stock card: every movement with the running balance, who made it and the document behind it.
 
-**What it shows.** Date and time, item and batch, movement (**Goods receipt**, **Issued**, **Transfer in/out**, **Returned**, **Adjustment**, **Counter sale**, **Dispensed**, **Consumed**, **Expiry write-off**, **Opening balance**), in, out, balance, unit cost, document and the user. Filters: store, item, **From**/**To** (defaults to the last 30 days), **Movement**, **Document or batch**, **Newest first**.
+**What it shows.** Date and time, item and batch, movement (**Goods receipt**, **Issued**, **Transfer in/out**, **Returned**, **Adjustment**, **Counter sale**, **Dispensed**, **Consumed**, **Expiry write-off**, **Opening balance**), in, out, balance, unit cost, document and the user. Filters: store, item, **From**/**To** (defaults to the last 30 days), **Movement**, **Document or batch**, **Newest first**. Above the list, the **total** of every movement the filters match (not only the page): value in and out at cost and, once one item is picked, its quantity in and out. Different items are counted in different units, so their quantities are not added up.
+
+**What you can do.** **Download for Excel** — every movement the filters match, with its store, unit, values and a total line, as a CSV file. A year at most in one file; the download is recorded in the audit trail.
 
 ### 13. Indents
 **Where:** Pharmacy & stores › Stores and inventory › Indents · **Route:** `/inventory/indents` (detail `/inventory/indents/$indentId`) · **Used by:** Nurse, Pharmacist, Store keeper raise (`inventory.indents.raise`); Store keeper approve (`inventory.indents.approve`) and issue (`inventory.indents.issue`)
