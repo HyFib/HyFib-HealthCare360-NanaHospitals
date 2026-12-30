@@ -3,7 +3,7 @@ import { screen, within } from '@testing-library/react';
 import type { ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { moduleManifests } from '@/lib/moduleRegistry';
-import { isPharmacyLogin, visibleModules } from '@/lib/modules';
+import { isPharmacyLogin, isPharmacyMaster, visibleModules } from '@/lib/modules';
 import { fakeServer, openScreen, SCREEN_TESTS, SLOW, STAFF_USER, stubBrowserApis } from '@/test/appScreen';
 import { ANSWERS as PATIENT_ANSWERS } from './roleAccess/patients';
 import { ANSWERS as PHARMACY_ANSWERS } from './roleAccess/pharmacy';
@@ -71,6 +71,41 @@ describe('the menu of a pharmacy login', () => {
   });
 });
 
+describe('the stores and the internal audits at a pharmacy login', () => {
+  const STORES = [
+    'Store overview',
+    'Stock and batches',
+    'Cold chain',
+    'Stock ledger',
+    'Indents',
+    'Transfers',
+    'Stock counts',
+    'Adjustments',
+    'Inventory reports',
+    'Item master',
+    'Item categories',
+    'Stores',
+  ];
+
+  it("are the masters', and leave the counter's menu", () => {
+    expect(isPharmacyMaster(userWith(MASTER))).toBe(true);
+    expect(isPharmacyMaster(userWith(COUNTER))).toBe(false);
+    expect(menu(MASTER, 'inventory')).toEqual(STORES);
+    expect(menu(COUNTER, 'inventory')).toEqual([]);
+    expect(menu(MASTER, 'quality')).toEqual(['Report an incident', 'My reports and actions', 'Internal audits']);
+    expect(menu(COUNTER, 'quality')).toEqual(['Report an incident', 'My reports and actions']);
+  });
+
+  it('stay with a pharmacist who also keeps a store or the item master', () => {
+    expect(menu([...COUNTER, 'inventory.indents.issue'], 'inventory')).toEqual(STORES);
+    expect(menu([...COUNTER, 'inventory.items.manage'], 'inventory')).toEqual(STORES);
+  });
+
+  it('leave the counter its indents and its transfers on the home', () => {
+    expect(home(COUNTER).actions).toEqual(expect.arrayContaining(['Raise store indent', 'Stock transfers']));
+  });
+});
+
 describe('the home of a pharmacy login', () => {
   it('leaves out the ward occupancy and keeps the pending discharges, once', () => {
     for (const permissions of [PHARMACIST, MASTER]) {
@@ -92,6 +127,14 @@ describe('every other role', () => {
     const admin = held('HospitalAdmin');
     expect(menu(admin, 'front-office')).toEqual(expect.arrayContaining(["Today's visits", 'Patients in hospital']));
     expect(menu(admin, 'inpatient')).toEqual(expect.arrayContaining(['Census', 'Bed board', 'Transfer requests']));
+    for (const role of ['HospitalAdmin', 'StoreKeeper', 'PurchaseOfficer']) {
+      expect(menu(held(role), 'inventory')).toEqual(
+        expect.arrayContaining(['Store overview', 'Stock ledger', 'Stores']),
+      );
+    }
+    expect(menu(held('Nurse'), 'inventory')).toEqual(expect.arrayContaining(['Cold chain', 'Indents']));
+    expect(menu(held('Nurse'), 'quality')).toContain('Internal audits');
+    expect(home(held('StoreKeeper')).actions).not.toContain('Stock transfers');
     expect(menu(held('Billing'), 'inpatient')).toEqual(['Census', 'Bed board', 'Admissions', 'Transfer requests']);
     for (const permissions of [admin, held('Nurse'), held('Billing'), ['*']]) {
       const { widgets, actions } = home(permissions);

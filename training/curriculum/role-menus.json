@@ -1378,14 +1378,16 @@
      "to": "/inventory",
      "permission": [
       "inventory.stock.read"
-     ]
+     ],
+     "audience": "not-counter"
     },
     {
      "label": "Stock and batches",
      "to": "/inventory/stock",
      "permission": [
       "inventory.stock.read"
-     ]
+     ],
+     "audience": "not-counter"
     },
     {
      "label": "Cold chain",
@@ -1394,14 +1396,16 @@
       "inventory.cold_chain.record",
       "inventory.cold_chain.manage",
       "inventory.stock.read"
-     ]
+     ],
+     "audience": "not-counter"
     },
     {
      "label": "Stock ledger",
      "to": "/inventory/ledger",
      "permission": [
       "inventory.stock.read"
-     ]
+     ],
+     "audience": "not-counter"
     },
     {
      "label": "Indents",
@@ -1411,7 +1415,8 @@
       "inventory.indents.approve",
       "inventory.indents.issue",
       "inventory.stock.read"
-     ]
+     ],
+     "audience": "not-counter"
     },
     {
      "label": "Transfers",
@@ -1419,7 +1424,8 @@
      "permission": [
       "inventory.transfers",
       "inventory.stock.read"
-     ]
+     ],
+     "audience": "not-counter"
     },
     {
      "label": "Stock counts",
@@ -1428,7 +1434,8 @@
       "inventory.counts",
       "inventory.adjustments.approve",
       "inventory.stock.read"
-     ]
+     ],
+     "audience": "not-counter"
     },
     {
      "label": "Adjustments",
@@ -1437,7 +1444,8 @@
       "inventory.counts",
       "inventory.adjustments.approve",
       "inventory.stock.read"
-     ]
+     ],
+     "audience": "not-counter"
     },
     {
      "label": "Inventory reports",
@@ -1445,7 +1453,8 @@
      "permission": [
       "inventory.stock.read",
       "purchase.manage"
-     ]
+     ],
+     "audience": "not-counter"
     },
     {
      "label": "Item master",
@@ -1461,7 +1470,8 @@
       "purchase.manage",
       "purchase.grn.receive",
       "purchase.entry"
-     ]
+     ],
+     "audience": "not-counter"
     },
     {
      "label": "Item categories",
@@ -1477,7 +1487,8 @@
       "purchase.manage",
       "purchase.grn.receive",
       "purchase.entry"
-     ]
+     ],
+     "audience": "not-counter"
     },
     {
      "label": "Stores",
@@ -1494,7 +1505,8 @@
       "purchase.grn.receive",
       "purchase.entry",
       "inventory.adjustments.approve"
-     ]
+     ],
+     "audience": "not-counter"
     }
    ]
   },
@@ -1853,7 +1865,8 @@
      "to": "/quality/audits",
      "permission": [
       "quality.incidents.report"
-     ]
+     ],
+     "audience": "not-counter"
     },
     {
      "label": "Downtime",
@@ -3824,14 +3837,16 @@
        "to": "/inventory",
        "permission": [
         "inventory.stock.read"
-       ]
+       ],
+       "audience": "not-counter"
       },
       {
        "label": "Stock and batches",
        "to": "/inventory/stock",
        "permission": [
         "inventory.stock.read"
-       ]
+       ],
+       "audience": "not-counter"
       },
       {
        "label": "Cold chain",
@@ -3840,14 +3855,16 @@
         "inventory.cold_chain.record",
         "inventory.cold_chain.manage",
         "inventory.stock.read"
-       ]
+       ],
+       "audience": "not-counter"
       },
       {
        "label": "Stock ledger",
        "to": "/inventory/ledger",
        "permission": [
         "inventory.stock.read"
-       ]
+       ],
+       "audience": "not-counter"
       },
       {
        "label": "Indents",
@@ -3857,7 +3874,8 @@
         "inventory.indents.approve",
         "inventory.indents.issue",
         "inventory.stock.read"
-       ]
+       ],
+       "audience": "not-counter"
       },
       {
        "label": "Transfers",
@@ -3865,7 +3883,8 @@
        "permission": [
         "inventory.transfers",
         "inventory.stock.read"
-       ]
+       ],
+       "audience": "not-counter"
       },
       {
        "label": "Stock counts",
@@ -3874,7 +3893,8 @@
         "inventory.counts",
         "inventory.adjustments.approve",
         "inventory.stock.read"
-       ]
+       ],
+       "audience": "not-counter"
       },
       {
        "label": "Adjustments",
@@ -3883,7 +3903,8 @@
         "inventory.counts",
         "inventory.adjustments.approve",
         "inventory.stock.read"
-       ]
+       ],
+       "audience": "not-counter"
       },
       {
        "label": "Inventory reports",
@@ -3891,7 +3912,8 @@
        "permission": [
         "inventory.stock.read",
         "purchase.manage"
-       ]
+       ],
+       "audience": "not-counter"
       },
       {
        "label": "Item master",
@@ -3907,7 +3929,8 @@
         "purchase.manage",
         "purchase.grn.receive",
         "purchase.entry"
-       ]
+       ],
+       "audience": "not-counter"
       },
       {
        "label": "Item categories",
@@ -3923,7 +3946,8 @@
         "purchase.manage",
         "purchase.grn.receive",
         "purchase.entry"
-       ]
+       ],
+       "audience": "not-counter"
       },
       {
        "label": "Stores",
@@ -3940,7 +3964,8 @@
         "purchase.grn.receive",
         "purchase.entry",
         "inventory.adjustments.approve"
-       ]
+       ],
+       "audience": "not-counter"
       }
      ]
     },
@@ -4299,7 +4324,8 @@
        "to": "/quality/audits",
        "permission": [
         "quality.incidents.report"
-       ]
+       ],
+       "audience": "not-counter"
       },
       {
        "label": "Downtime",
@@ -7017,14 +7043,16 @@
        "to": "/inventory",
        "permission": [
         "inventory.stock.read"
-       ]
+       ],
+       "audience": "not-counter"
       },
       {
        "label": "Stock and batches",
        "to": "/inventory/stock",
        "permission": [
         "inventory.stock.read"
-       ]
+       ],
+       "audience": "not-counter"
       },
       {
        "label": "Cold chain",
@@ -7033,14 +7061,16 @@
         "inventory.cold_chain.record",
         "inventory.cold_chain.manage",
         "inventory.stock.read"
-       ]
+       ],
+       "audience": "not-counter"
       },
       {
        "label": "Stock ledger",
        "to": "/inventory/ledger",
        "permission": [
         "inventory.stock.read"
-       ]
+       ],
+       "audience": "not-counter"
       },
       {
        "label": "Indents",
@@ -7050,7 +7080,8 @@
         "inventory.indents.approve",
         "inventory.indents.issue",
         "inventory.stock.read"
-       ]
+       ],
+       "audience": "not-counter"
       },
       {
        "label": "Transfers",
@@ -7058,7 +7089,8 @@
        "permission": [
         "inventory.transfers",
         "inventory.stock.read"
-       ]
+       ],
+       "audience": "not-counter"
       },
       {
        "label": "Stock counts",
@@ -7067,7 +7099,8 @@
         "inventory.counts",
         "inventory.adjustments.approve",
         "inventory.stock.read"
-       ]
+       ],
+       "audience": "not-counter"
       },
       {
        "label": "Adjustments",
@@ -7076,7 +7109,8 @@
         "inventory.counts",
         "inventory.adjustments.approve",
         "inventory.stock.read"
-       ]
+       ],
+       "audience": "not-counter"
       },
       {
        "label": "Inventory reports",
@@ -7084,7 +7118,8 @@
        "permission": [
         "inventory.stock.read",
         "purchase.manage"
-       ]
+       ],
+       "audience": "not-counter"
       },
       {
        "label": "Item master",
@@ -7100,7 +7135,8 @@
         "purchase.manage",
         "purchase.grn.receive",
         "purchase.entry"
-       ]
+       ],
+       "audience": "not-counter"
       },
       {
        "label": "Item categories",
@@ -7116,7 +7152,8 @@
         "purchase.manage",
         "purchase.grn.receive",
         "purchase.entry"
-       ]
+       ],
+       "audience": "not-counter"
       },
       {
        "label": "Stores",
@@ -7133,7 +7170,8 @@
         "purchase.grn.receive",
         "purchase.entry",
         "inventory.adjustments.approve"
-       ]
+       ],
+       "audience": "not-counter"
       }
      ]
     },
@@ -7448,7 +7486,8 @@
        "to": "/quality/audits",
        "permission": [
         "quality.incidents.report"
-       ]
+       ],
+       "audience": "not-counter"
       },
       {
        "label": "Downtime",
@@ -8930,7 +8969,8 @@
        "to": "/quality/audits",
        "permission": [
         "quality.incidents.report"
-       ]
+       ],
+       "audience": "not-counter"
       }
      ]
     },
@@ -10119,7 +10159,8 @@
         "inventory.cold_chain.record",
         "inventory.cold_chain.manage",
         "inventory.stock.read"
-       ]
+       ],
+       "audience": "not-counter"
       },
       {
        "label": "Indents",
@@ -10129,7 +10170,8 @@
         "inventory.indents.approve",
         "inventory.indents.issue",
         "inventory.stock.read"
-       ]
+       ],
+       "audience": "not-counter"
       },
       {
        "label": "Item master",
@@ -10145,7 +10187,8 @@
         "purchase.manage",
         "purchase.grn.receive",
         "purchase.entry"
-       ]
+       ],
+       "audience": "not-counter"
       },
       {
        "label": "Item categories",
@@ -10161,7 +10204,8 @@
         "purchase.manage",
         "purchase.grn.receive",
         "purchase.entry"
-       ]
+       ],
+       "audience": "not-counter"
       },
       {
        "label": "Stores",
@@ -10178,7 +10222,8 @@
         "purchase.grn.receive",
         "purchase.entry",
         "inventory.adjustments.approve"
-       ]
+       ],
+       "audience": "not-counter"
       }
      ]
     },
@@ -10263,7 +10308,8 @@
        "to": "/quality/audits",
        "permission": [
         "quality.incidents.report"
-       ]
+       ],
+       "audience": "not-counter"
       }
      ]
     },
@@ -11309,7 +11355,8 @@
        "to": "/quality/audits",
        "permission": [
         "quality.incidents.report"
-       ]
+       ],
+       "audience": "not-counter"
       }
      ]
     },
@@ -11986,7 +12033,8 @@
        "to": "/quality/audits",
        "permission": [
         "quality.incidents.report"
-       ]
+       ],
+       "audience": "not-counter"
       }
      ]
     }
@@ -12485,7 +12533,8 @@
        "to": "/quality/audits",
        "permission": [
         "quality.incidents.report"
-       ]
+       ],
+       "audience": "not-counter"
       }
      ]
     }
@@ -13008,7 +13057,8 @@
        "to": "/quality/audits",
        "permission": [
         "quality.incidents.report"
-       ]
+       ],
+       "audience": "not-counter"
       }
      ]
     }
@@ -13526,14 +13576,16 @@
        "to": "/inventory",
        "permission": [
         "inventory.stock.read"
-       ]
+       ],
+       "audience": "not-counter"
       },
       {
        "label": "Stock and batches",
        "to": "/inventory/stock",
        "permission": [
         "inventory.stock.read"
-       ]
+       ],
+       "audience": "not-counter"
       },
       {
        "label": "Cold chain",
@@ -13542,14 +13594,16 @@
         "inventory.cold_chain.record",
         "inventory.cold_chain.manage",
         "inventory.stock.read"
-       ]
+       ],
+       "audience": "not-counter"
       },
       {
        "label": "Stock ledger",
        "to": "/inventory/ledger",
        "permission": [
         "inventory.stock.read"
-       ]
+       ],
+       "audience": "not-counter"
       },
       {
        "label": "Indents",
@@ -13559,7 +13613,8 @@
         "inventory.indents.approve",
         "inventory.indents.issue",
         "inventory.stock.read"
-       ]
+       ],
+       "audience": "not-counter"
       },
       {
        "label": "Transfers",
@@ -13567,7 +13622,8 @@
        "permission": [
         "inventory.transfers",
         "inventory.stock.read"
-       ]
+       ],
+       "audience": "not-counter"
       },
       {
        "label": "Stock counts",
@@ -13576,7 +13632,8 @@
         "inventory.counts",
         "inventory.adjustments.approve",
         "inventory.stock.read"
-       ]
+       ],
+       "audience": "not-counter"
       },
       {
        "label": "Adjustments",
@@ -13585,7 +13642,8 @@
         "inventory.counts",
         "inventory.adjustments.approve",
         "inventory.stock.read"
-       ]
+       ],
+       "audience": "not-counter"
       },
       {
        "label": "Inventory reports",
@@ -13593,7 +13651,8 @@
        "permission": [
         "inventory.stock.read",
         "purchase.manage"
-       ]
+       ],
+       "audience": "not-counter"
       },
       {
        "label": "Item master",
@@ -13609,7 +13668,8 @@
         "purchase.manage",
         "purchase.grn.receive",
         "purchase.entry"
-       ]
+       ],
+       "audience": "not-counter"
       },
       {
        "label": "Item categories",
@@ -13625,7 +13685,8 @@
         "purchase.manage",
         "purchase.grn.receive",
         "purchase.entry"
-       ]
+       ],
+       "audience": "not-counter"
       },
       {
        "label": "Stores",
@@ -13642,7 +13703,8 @@
         "purchase.grn.receive",
         "purchase.entry",
         "inventory.adjustments.approve"
-       ]
+       ],
+       "audience": "not-counter"
       }
      ]
     },
@@ -13670,7 +13732,8 @@
        "to": "/quality/audits",
        "permission": [
         "quality.incidents.report"
-       ]
+       ],
+       "audience": "not-counter"
       }
      ]
     },
@@ -14000,7 +14063,8 @@
        "to": "/quality/audits",
        "permission": [
         "quality.incidents.report"
-       ]
+       ],
+       "audience": "not-counter"
       }
      ]
     },
@@ -14410,7 +14474,8 @@
        "to": "/quality/audits",
        "permission": [
         "quality.incidents.report"
-       ]
+       ],
+       "audience": "not-counter"
       }
      ]
     },
@@ -14657,7 +14722,8 @@
        "to": "/quality/audits",
        "permission": [
         "quality.incidents.report"
-       ]
+       ],
+       "audience": "not-counter"
       }
      ]
     }
@@ -14928,7 +14994,8 @@
        "to": "/quality/audits",
        "permission": [
         "quality.incidents.report"
-       ]
+       ],
+       "audience": "not-counter"
       }
      ]
     }
@@ -15144,7 +15211,8 @@
        "to": "/quality/audits",
        "permission": [
         "quality.incidents.report"
-       ]
+       ],
+       "audience": "not-counter"
       }
      ]
     }
@@ -15367,7 +15435,8 @@
        "to": "/quality/audits",
        "permission": [
         "quality.incidents.report"
-       ]
+       ],
+       "audience": "not-counter"
       }
      ]
     }
@@ -15604,14 +15673,16 @@
        "to": "/inventory",
        "permission": [
         "inventory.stock.read"
-       ]
+       ],
+       "audience": "not-counter"
       },
       {
        "label": "Stock and batches",
        "to": "/inventory/stock",
        "permission": [
         "inventory.stock.read"
-       ]
+       ],
+       "audience": "not-counter"
       },
       {
        "label": "Cold chain",
@@ -15620,14 +15691,16 @@
         "inventory.cold_chain.record",
         "inventory.cold_chain.manage",
         "inventory.stock.read"
-       ]
+       ],
+       "audience": "not-counter"
       },
       {
        "label": "Stock ledger",
        "to": "/inventory/ledger",
        "permission": [
         "inventory.stock.read"
-       ]
+       ],
+       "audience": "not-counter"
       },
       {
        "label": "Indents",
@@ -15637,7 +15710,8 @@
         "inventory.indents.approve",
         "inventory.indents.issue",
         "inventory.stock.read"
-       ]
+       ],
+       "audience": "not-counter"
       },
       {
        "label": "Transfers",
@@ -15645,7 +15719,8 @@
        "permission": [
         "inventory.transfers",
         "inventory.stock.read"
-       ]
+       ],
+       "audience": "not-counter"
       },
       {
        "label": "Stock counts",
@@ -15654,7 +15729,8 @@
         "inventory.counts",
         "inventory.adjustments.approve",
         "inventory.stock.read"
-       ]
+       ],
+       "audience": "not-counter"
       },
       {
        "label": "Adjustments",
@@ -15663,7 +15739,8 @@
         "inventory.counts",
         "inventory.adjustments.approve",
         "inventory.stock.read"
-       ]
+       ],
+       "audience": "not-counter"
       },
       {
        "label": "Inventory reports",
@@ -15671,7 +15748,8 @@
        "permission": [
         "inventory.stock.read",
         "purchase.manage"
-       ]
+       ],
+       "audience": "not-counter"
       },
       {
        "label": "Item master",
@@ -15687,7 +15765,8 @@
         "purchase.manage",
         "purchase.grn.receive",
         "purchase.entry"
-       ]
+       ],
+       "audience": "not-counter"
       },
       {
        "label": "Item categories",
@@ -15703,7 +15782,8 @@
         "purchase.manage",
         "purchase.grn.receive",
         "purchase.entry"
-       ]
+       ],
+       "audience": "not-counter"
       },
       {
        "label": "Stores",
@@ -15720,7 +15800,8 @@
         "purchase.grn.receive",
         "purchase.entry",
         "inventory.adjustments.approve"
-       ]
+       ],
+       "audience": "not-counter"
       }
      ]
     },
@@ -15817,7 +15898,8 @@
        "to": "/quality/audits",
        "permission": [
         "quality.incidents.report"
-       ]
+       ],
+       "audience": "not-counter"
       }
      ]
     },
@@ -16093,14 +16175,16 @@
        "to": "/inventory",
        "permission": [
         "inventory.stock.read"
-       ]
+       ],
+       "audience": "not-counter"
       },
       {
        "label": "Stock and batches",
        "to": "/inventory/stock",
        "permission": [
         "inventory.stock.read"
-       ]
+       ],
+       "audience": "not-counter"
       },
       {
        "label": "Cold chain",
@@ -16109,14 +16193,16 @@
         "inventory.cold_chain.record",
         "inventory.cold_chain.manage",
         "inventory.stock.read"
-       ]
+       ],
+       "audience": "not-counter"
       },
       {
        "label": "Stock ledger",
        "to": "/inventory/ledger",
        "permission": [
         "inventory.stock.read"
-       ]
+       ],
+       "audience": "not-counter"
       },
       {
        "label": "Indents",
@@ -16126,7 +16212,8 @@
         "inventory.indents.approve",
         "inventory.indents.issue",
         "inventory.stock.read"
-       ]
+       ],
+       "audience": "not-counter"
       },
       {
        "label": "Transfers",
@@ -16134,7 +16221,8 @@
        "permission": [
         "inventory.transfers",
         "inventory.stock.read"
-       ]
+       ],
+       "audience": "not-counter"
       },
       {
        "label": "Stock counts",
@@ -16143,7 +16231,8 @@
         "inventory.counts",
         "inventory.adjustments.approve",
         "inventory.stock.read"
-       ]
+       ],
+       "audience": "not-counter"
       },
       {
        "label": "Adjustments",
@@ -16152,7 +16241,8 @@
         "inventory.counts",
         "inventory.adjustments.approve",
         "inventory.stock.read"
-       ]
+       ],
+       "audience": "not-counter"
       },
       {
        "label": "Inventory reports",
@@ -16160,7 +16250,8 @@
        "permission": [
         "inventory.stock.read",
         "purchase.manage"
-       ]
+       ],
+       "audience": "not-counter"
       },
       {
        "label": "Item master",
@@ -16176,7 +16267,8 @@
         "purchase.manage",
         "purchase.grn.receive",
         "purchase.entry"
-       ]
+       ],
+       "audience": "not-counter"
       },
       {
        "label": "Item categories",
@@ -16192,7 +16284,8 @@
         "purchase.manage",
         "purchase.grn.receive",
         "purchase.entry"
-       ]
+       ],
+       "audience": "not-counter"
       },
       {
        "label": "Stores",
@@ -16209,7 +16302,8 @@
         "purchase.grn.receive",
         "purchase.entry",
         "inventory.adjustments.approve"
-       ]
+       ],
+       "audience": "not-counter"
       }
      ]
     },
@@ -16306,7 +16400,8 @@
        "to": "/quality/audits",
        "permission": [
         "quality.incidents.report"
-       ]
+       ],
+       "audience": "not-counter"
       }
      ]
     },
@@ -16955,7 +17050,8 @@
        "to": "/quality/audits",
        "permission": [
         "quality.incidents.report"
-       ]
+       ],
+       "audience": "not-counter"
       }
      ]
     },
@@ -17390,7 +17486,8 @@
        "to": "/quality/audits",
        "permission": [
         "quality.incidents.report"
-       ]
+       ],
+       "audience": "not-counter"
       }
      ]
     },
@@ -17639,7 +17736,8 @@
        "to": "/quality/audits",
        "permission": [
         "quality.incidents.report"
-       ]
+       ],
+       "audience": "not-counter"
       }
      ]
     },
@@ -17862,7 +17960,8 @@
        "to": "/quality/audits",
        "permission": [
         "quality.incidents.report"
-       ]
+       ],
+       "audience": "not-counter"
       }
      ]
     },
@@ -18091,7 +18190,8 @@
        "to": "/quality/audits",
        "permission": [
         "quality.incidents.report"
-       ]
+       ],
+       "audience": "not-counter"
       }
      ]
     },
@@ -18421,7 +18521,8 @@
        "to": "/quality/audits",
        "permission": [
         "quality.incidents.report"
-       ]
+       ],
+       "audience": "not-counter"
       }
      ]
     }
@@ -18744,7 +18845,8 @@
        "to": "/quality/audits",
        "permission": [
         "quality.incidents.report"
-       ]
+       ],
+       "audience": "not-counter"
       }
      ]
     }
@@ -18975,7 +19077,8 @@
        "to": "/quality/audits",
        "permission": [
         "quality.incidents.report"
-       ]
+       ],
+       "audience": "not-counter"
       }
      ]
     },
@@ -19141,7 +19244,8 @@
        "to": "/quality/audits",
        "permission": [
         "quality.incidents.report"
-       ]
+       ],
+       "audience": "not-counter"
       }
      ]
     },
@@ -19554,7 +19658,8 @@
        "to": "/quality/audits",
        "permission": [
         "quality.incidents.report"
-       ]
+       ],
+       "audience": "not-counter"
       }
      ]
     }
@@ -20007,7 +20112,8 @@
        "to": "/quality/audits",
        "permission": [
         "quality.incidents.report"
-       ]
+       ],
+       "audience": "not-counter"
       }
      ]
     },
@@ -20646,7 +20752,8 @@
        "to": "/quality/audits",
        "permission": [
         "quality.incidents.report"
-       ]
+       ],
+       "audience": "not-counter"
       },
       {
        "label": "Downtime",
@@ -21462,7 +21569,8 @@
        "to": "/quality/audits",
        "permission": [
         "quality.incidents.report"
-       ]
+       ],
+       "audience": "not-counter"
       }
      ]
     }
@@ -21666,7 +21774,8 @@
        "to": "/quality/audits",
        "permission": [
         "quality.incidents.report"
-       ]
+       ],
+       "audience": "not-counter"
       }
      ]
     }

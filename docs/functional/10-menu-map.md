@@ -8,6 +8,7 @@ How the menu decides what a user sees:
 - **Super admin** sees every link. **Hospital admin** sees 228 of the 264; both are left out of the role column below to keep it readable.
 - Roles are defaults. An administrator can grant extra permissions to a user or change a role under **Administration › Roles and permissions**, so a user may see more or less than shown here.
 - **Today's visits**, **Patients in hospital** and **Transfer requests** are left out of a pharmacy login (the Pharmacist, and the hospital's own pharmacy roles), whatever it may read.
+- **Stores and inventory** and **Internal audits** are left out of a pharmacy login that keeps neither the drug registers, the item master nor a store: they are for the pharmacy's masters.
 - Two links also depend on a feature switch under **Hospital setup › Features**: **ABHA scan and share** (ABDM health records — off until the hospital turns it on) and **Video consultations** (on by default; its home-screen shortcut and tile follow the same switch).
 - Screens without a menu link (a record's own page, such as an admission or a surgery) open from their list screen; they are covered in the part shown in the **Guide** column.
 

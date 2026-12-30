@@ -266,6 +266,8 @@ Ask for the Aadhaar number only if the person agrees, and never turn anyone away
 
 ## Stores and inventory
 
+At a pharmacy login this menu is for the pharmacy's masters: those who keep the drug registers (`pharmacy.registers`), the item master (`inventory.items.manage`) or a store (`inventory.indents.issue`). The Pharmacist keeps the registers as delivered; once a hospital unticks them, the counter raises indents and sends stock from the shortcuts on its home. The links are hidden, not blocked. Other roles see the menu as before.
+
 ### 9. Store overview
 **Where:** Pharmacy & stores › Stores and inventory › Store overview · **Route:** `/inventory` · **Used by:** Pharmacist, Store keeper, Purchase officer (`inventory.stock.read`)
 
@@ -806,7 +808,7 @@ Ask for the Aadhaar number only if the person agrees, and never turn anyone away
 
 **Quick actions** (home screen shortcuts):
 - Pharmacy: **Dispense prescriptions** (`/pharmacy/queue`, `pharmacy.dispense`), **Counter sale** (`/pharmacy/sale`, `pharmacy.sales`), **Raise ward indent** (`/pharmacy/ward-indents`, `pharmacy.ip.indent`), and **Indent report** (`/analytics/reports/indent-report`) at a pharmacy login that keeps the registers (`pharmacy.registers` and `analytics.pharmacy.read`). A pharmacy login sees all its shortcuts in alphabetical order.
-- Stores and inventory: **Raise store indent** (`/inventory/indents`, `inventory.indents.raise`).
+- Stores and inventory: **Raise store indent** (`/inventory/indents`, `inventory.indents.raise`), and at a pharmacy login **Stock transfers** (`/inventory/transfers`, `inventory.transfers`).
 - Purchase: **Receive goods** (`/purchase/grns/new`, `purchase.grn.receive`).
 - Billing: **OP billing** (`/billing/op`, `billing.op.create`), **Collect deposit** (`/billing/deposits`, `billing.deposits`).
 - Insurance and Doctor fees have none.

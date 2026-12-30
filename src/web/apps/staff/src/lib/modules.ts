@@ -26,9 +26,11 @@ export type NavSection = (typeof NAV_SECTIONS)[number]['id'];
  * Hospitals, December 2026):
  * - `pharmacy`: only at a pharmacy login (see isPharmacyLogin).
  * - `pharmacy-masters`: only at a pharmacy login that also keeps the drug registers.
+ * - `not-counter`: left out of a pharmacy login that is not one of its masters (see isPharmacyMaster); everyone else
+ *   keeps it.
  * - `others`: left out of a pharmacy login, which may read it for its work but has no use for the screen.
  */
-export type NavAudience = 'pharmacy' | 'pharmacy-masters' | 'others';
+export type NavAudience = 'pharmacy' | 'pharmacy-masters' | 'not-counter' | 'others';
 
 /** Who works a pharmacy counter or keeps its registers. */
 const PHARMACY_WORK = ['pharmacy.dispense', 'pharmacy.sales', 'pharmacy.ip.issue', 'pharmacy.registers'] as const;
@@ -50,6 +52,14 @@ export function isPharmacyLogin(user: AuthUser | null): boolean {
   return hasPermission(user, PHARMACY_WORK) && !hasPermission(user, BEYOND_THE_PHARMACY);
 }
 
+/** What a pharmacy login holds when it runs the pharmacy or its stores, and not only the counter. */
+const PHARMACY_MASTER = ['pharmacy.registers', 'inventory.items.manage', 'inventory.indents.issue'] as const;
+
+/** True for a pharmacy login that keeps the registers, or looks after the item master or a store as well. */
+export function isPharmacyMaster(user: AuthUser | null): boolean {
+  return isPharmacyLogin(user) && hasPermission(user, PHARMACY_MASTER);
+}
+
 function isForUser(audience: NavAudience | undefined, user: AuthUser | null): boolean {
   switch (audience) {
     case undefined:
@@ -58,6 +68,8 @@ function isForUser(audience: NavAudience | undefined, user: AuthUser | null): bo
       return isPharmacyLogin(user);
     case 'pharmacy-masters':
       return isPharmacyLogin(user) && hasPermission(user, 'pharmacy.registers');
+    case 'not-counter':
+      return !isPharmacyLogin(user) || isPharmacyMaster(user);
     case 'others':
       return !isPharmacyLogin(user);
   }
