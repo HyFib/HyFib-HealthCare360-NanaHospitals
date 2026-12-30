@@ -247,6 +247,18 @@ public sealed class PharmacyTradeReportsTests(HospitalServer server)
         var patientRow = byPatient.Rows.ShouldHaveSingleItem();
         (byPatient.Text(patientRow, "uhid"), byPatient.Text(patientRow, "patient"), byPatient.Money(patientRow, "sales")).ShouldBe((patient.Uhid, patient.FullName, sold.NetAmount));
 
+        // The pharmacy sales report, in the form the hospital keeps on paper, lists the bill's medicine with its schedule.
+        var listed = await RunAsync(pharmacist, "pharmacy-sales-report", scope);
+        listed.Columns.Select(c => c.Key).ShouldBe(["serial", "bill", "date", "doctor", "patient", "drug", "quantity", "batch", "expiry", "manufacturer", "schedule"]);
+        var billed = listed.Rows.ShouldHaveSingleItem();
+        (listed.Money(billed, "serial"), listed.Text(billed, "bill"), listed.Text(billed, "doctor"), listed.Text(billed, "patient")).ShouldBe((1m, sold.InvoiceNumber, "Dr. Kavitha Rao", patient.FullName));
+        (listed.Text(billed, "drug"), listed.Money(billed, "quantity"), listed.Text(billed, "batch"), listed.Text(billed, "schedule")).ShouldBe((drugName, 2m, medicine.Batch.BatchNumber, "H"));
+        using (var file = await pharmacist.SendRawAsync(HttpMethod.Get, $"/api/v1/analytics/reports/pharmacy-sales-report/export?format=csv&{scope}"))
+        {
+            file.StatusCode.ShouldBe(HttpStatusCode.OK);
+            (await file.Content.ReadAsStringAsync(Ct)).ShouldContain("Pharmacist sign");
+        }
+
         // Opening them is audited as access to the patient they list.
         await using var scopeAudit = server.Services.CreateAsyncScope();
         var viewed = await scopeAudit.ServiceProvider.GetRequiredService<HospitalDbContext>().Set<AuditEvent>().AsNoTracking()
@@ -255,6 +267,7 @@ public sealed class PharmacyTradeReportsTests(HospitalServer server)
             .ToListAsync(Ct);
         viewed.ShouldContain(s => s!.Contains("Schedule H register", StringComparison.Ordinal));
         viewed.ShouldContain(s => s!.Contains("patient wise", StringComparison.Ordinal));
+        viewed.ShouldContain(s => s!.Contains("Pharmacy sales report", StringComparison.Ordinal));
     }
 
     [Fact]
@@ -263,7 +276,7 @@ public sealed class PharmacyTradeReportsTests(HospitalServer server)
         var all = new[]
         {
             "purchase-register", "purchase-return-register", "consolidated-purchase-list", "supplier-payments", "supplier-ledger", "goods-receipt-register", "detailed-purchase",
-            "sales-register", "sales-return-register", "sales-collection", "sales-by-product", "schedule-h-register", "sales-patient-wise", "detailed-sales",
+            "sales-register", "sales-return-register", "sales-collection", "sales-by-product", "pharmacy-sales-report", "schedule-h-register", "sales-patient-wise", "detailed-sales",
             "pharmacy-sales-margin", "sales-margin-by-product", "purchase-margin-by-invoice", "gst-report", "sales-tax", "purchase-tax",
         };
         // Each of them opens every report and downloads it: across the three of them, every report in Excel, CSV and PDF.
@@ -289,7 +302,8 @@ public sealed class PharmacyTradeReportsTests(HospitalServer server)
         accountantReports.ShouldContain("purchase-register");
         accountantReports.ShouldNotContain("schedule-h-register");
         accountantReports.ShouldNotContain("sales-patient-wise");
-        foreach (var id in new[] { "schedule-h-register", "sales-patient-wise" })
+        accountantReports.ShouldNotContain("pharmacy-sales-report");
+        foreach (var id in new[] { "pharmacy-sales-report", "schedule-h-register", "sales-patient-wise" })
         {
             using var refused = await accountant.SendRawAsync(HttpMethod.Get, $"/api/v1/analytics/reports/{id}/run?{Period}");
             refused.StatusCode.ShouldBeOneOf(HttpStatusCode.Forbidden, HttpStatusCode.NotFound);
