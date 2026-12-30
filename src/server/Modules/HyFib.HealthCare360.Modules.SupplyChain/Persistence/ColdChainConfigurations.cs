@@ -20,6 +20,22 @@ internal sealed class ColdStorageUnitConfiguration : IEntityTypeConfiguration<Co
     }
 }
 
+internal sealed class ColdStoragePlaceConfiguration : IEntityTypeConfiguration<ColdStoragePlace>
+{
+    public void Configure(EntityTypeBuilder<ColdStoragePlace> b)
+    {
+        b.ToTable("cold_storage_places", SupplyChainSchema.Name);
+        b.Property(x => x.Rack).HasMaxLength(ColdStoragePlace.MaxRackLength);
+        b.HasOne<Item>().WithMany().HasForeignKey(x => x.ItemId).OnDelete(DeleteBehavior.Cascade).HasConstraintName("fk_cold_storage_places_items_item_id");
+        b.HasOne<Store>().WithMany().HasForeignKey(x => x.StoreId).OnDelete(DeleteBehavior.Cascade).HasConstraintName("fk_cold_storage_places_stores_store_id");
+        b.HasOne<ColdStorageUnit>().WithMany().HasForeignKey(x => x.UnitId).OnDelete(DeleteBehavior.Cascade)
+            .HasConstraintName("fk_cold_storage_places_cold_storage_units_unit_id");
+
+        // One place per item per store.
+        b.HasIndex(x => new { x.StoreId, x.ItemId }).IsUnique();
+    }
+}
+
 internal sealed class TemperatureReadingConfiguration : IEntityTypeConfiguration<TemperatureReading>
 {
     public void Configure(EntityTypeBuilder<TemperatureReading> b)

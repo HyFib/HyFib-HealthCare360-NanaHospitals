@@ -4,7 +4,7 @@
   "totals": {
     "roles": 32,
     "permissions": 321,
-    "guardedEndpoints": 1940,
+    "guardedEndpoints": 1942,
     "approvalKinds": 96
   },
   "security": {
@@ -24,7 +24,7 @@
       "defaultPermissions": [
         "*"
       ],
-      "endpoints": 1940,
+      "endpoints": 1942,
       "mfa": "required-by-role",
       "canBeTurnedOff": false
     },
@@ -265,7 +265,7 @@
         "visits.manage",
         "visits.read"
       ],
-      "endpoints": 1424,
+      "endpoints": 1426,
       "mfa": "required-by-role",
       "canBeTurnedOff": true
     },
@@ -463,7 +463,7 @@
         "visits.manage",
         "visits.read"
       ],
-      "endpoints": 589,
+      "endpoints": 590,
       "mfa": "optional",
       "canBeTurnedOff": true
     },
@@ -669,7 +669,7 @@
         "tasks.work",
         "visits.read"
       ],
-      "endpoints": 259,
+      "endpoints": 261,
       "mfa": "optional",
       "canBeTurnedOff": true
     },
@@ -860,7 +860,7 @@
         "tasks.read",
         "tasks.work"
       ],
-      "endpoints": 209,
+      "endpoints": 211,
       "mfa": "optional",
       "canBeTurnedOff": true
     },
@@ -884,7 +884,7 @@
         "tasks.read",
         "tasks.work"
       ],
-      "endpoints": 177,
+      "endpoints": 178,
       "mfa": "optional",
       "canBeTurnedOff": true
     },
@@ -3422,7 +3422,7 @@
         "StoreKeeper"
       ],
       "administrative": false,
-      "endpoints": 9
+      "endpoints": 11
     },
     {
       "name": "inventory.cold_chain.record",
@@ -3435,7 +3435,7 @@
         "StoreKeeper"
       ],
       "administrative": false,
-      "endpoints": 5
+      "endpoints": 6
     },
     {
       "name": "inventory.counts",
@@ -3528,7 +3528,7 @@
         "StoreKeeper"
       ],
       "administrative": false,
-      "endpoints": 33
+      "endpoints": 34
     },
     {
       "name": "inventory.transfers",

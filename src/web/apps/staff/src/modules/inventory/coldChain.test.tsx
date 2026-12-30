@@ -134,6 +134,68 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
+describe('where each cold-chain medicine is kept', SCREEN_TESTS, () => {
+  it('lists the medicines in stock with their refrigerator and rack, and gives one a rack', async () => {
+    const place = {
+      storeId: FRIDGE.storeId,
+      storeName: 'OP Pharmacy',
+      itemId: '0192a000-0000-7000-8000-00000000cc51',
+      itemCode: 'TTVAC',
+      itemName: 'Tetanus toxoid vaccine',
+      baseUnit: 'VIAL',
+      onHand: 4,
+      unitId: null,
+      unitName: null,
+      unitInUse: false,
+      rack: null,
+      version: null,
+    };
+    stubBrowserApis();
+    const save = `/api/v1/inventory/cold-chain/places/${place.storeId}/${place.itemId}`;
+    let kept: object = place;
+    const server = fakeServer({
+      ...ANSWERS,
+      'GET /api/v1/inventory/stores': [],
+      // A unit out of use, and one of another store, are not offered.
+      'GET /api/v1/inventory/cold-chain/units': [
+        FRIDGE,
+        { ...FRIDGE, id: 'old', name: 'Old fridge', isActive: false },
+        { ...FRIDGE, id: 'icu', name: 'ICU fridge', storeId: 'icu-store' },
+      ],
+      'GET /api/v1/inventory/cold-chain/excursions': [],
+      'GET /api/v1/inventory/cold-chain/places': () => [kept],
+      [`PUT ${save}`]: () => {
+        kept = { ...place, unitId: FRIDGE.id, unitName: FRIDGE.name, unitInUse: true, rack: 'Rack 2', version: 1 };
+        return null;
+      },
+    });
+    openScreen('/inventory/cold-chain');
+    const user = userEvent.setup();
+
+    const table = await screen.findByRole('table', { name: 'Where each medicine is kept' }, SLOW);
+    expect(await within(table).findByText('Tetanus toxoid vaccine', {}, SLOW)).toBeInTheDocument();
+    expect(within(table).getByText('Not set')).toBeInTheDocument();
+    expect(within(table).getByText('4 VIAL')).toBeInTheDocument();
+
+    await user.click(within(table).getByRole('button', { name: 'Set the rack of Tetanus toxoid vaccine' }));
+    const dialog = await screen.findByRole('dialog', {}, SLOW);
+    // The store's one refrigerator in use is chosen already.
+    const units = within(dialog).getByRole('combobox', { name: /Refrigerator/ });
+    expect(units).toHaveValue(FRIDGE.id);
+    expect(within(units).getAllByRole('option')).toHaveLength(2);
+    expect(within(dialog).getByRole('button', { name: 'Save' })).toBeDisabled();
+    await user.type(within(dialog).getByRole('textbox', { name: /Rack/ }), ' Rack 2 ');
+    await user.click(within(dialog).getByRole('button', { name: 'Save' }));
+
+    expect(await within(table).findByText('Rack 2', {}, SLOW)).toBeInTheDocument();
+    expect(server.requests.find((r) => r.method === 'PUT' && r.path === save)!.body).toEqual({
+      unitId: FRIDGE.id,
+      rack: 'Rack 2',
+      version: null,
+    });
+  });
+});
+
 describe('the cold-chain log', SCREEN_TESTS, () => {
   it('shows each unit, the excursion to act on and the stock at risk', async () => {
     open();

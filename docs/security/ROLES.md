@@ -69,27 +69,27 @@ all-access); the table shows the defaults.
 
 ### The 32 built-in roles
 
-321 permissions are declared. 1940 of the API's endpoints ask for one or more of them; the column *Endpoints* counts those the role's default permissions open.
+321 permissions are declared. 1942 of the API's endpoints ask for one or more of them; the column *Endpoints* counts those the role's default permissions open.
 
 | Role | Responsibility | Default permissions | Endpoints | Two-step verification | Can be turned off |
 |---|---|---:|---:|---|---|
-| `SuperAdmin` | Full access to everything, including security settings | all (`*`) | 1940 | Required (role) | No, always in use |
-| `HospitalAdmin` | Hospital administration, masters, users and reports | 232 | 1424 | Required (role) | Yes |
+| `SuperAdmin` | Full access to everything, including security settings | all (`*`) | 1942 | Required (role) | No, always in use |
+| `HospitalAdmin` | Hospital administration, masters, users and reports | 232 | 1426 | Required (role) | Yes |
 | `Doctor` | Consultants and residents: EMR, orders, e-prescriptions | 91 | 552 | If the user sets it up | Yes |
-| `Nurse` | Nursing care, vitals, ward operations | 89 | 589 | If the user sets it up | Yes |
+| `Nurse` | Nursing care, vitals, ward operations | 89 | 590 | If the user sets it up | Yes |
 | `FrontOffice` | Registration, visits, queue and enquiries | 46 | 357 | If the user sets it up | Yes |
 | `Billing` | OP/IP billing and charge management | 30 | 262 | If the user sets it up | Yes |
 | `Cashier` | Payments, receipts and day-end closing | 22 | 207 | If the user sets it up | Yes |
 | `InsuranceDesk` | Insurance verification, pre-authorisation and claims | 23 | 234 | If the user sets it up | Yes |
-| `Pharmacist` | OP/IP pharmacy dispensing and pharmacy stock | 40 | 259 | If the user sets it up | Yes |
+| `Pharmacist` | OP/IP pharmacy dispensing and pharmacy stock | 40 | 261 | If the user sets it up | Yes |
 | `LabTechnician` | Sample collection, processing and result entry | 21 | 165 | If the user sets it up | Yes |
 | `Pathologist` | Laboratory result verification and sign-off | 21 | 175 | If the user sets it up | Yes |
 | `Radiographer` | Imaging acquisition and modality worklist | 16 | 135 | If the user sets it up | Yes |
 | `Radiologist` | Imaging reporting and sign-off | 20 | 151 | If the user sets it up | Yes |
 | `CardiologyTechnician` | ECG/Echo/TMT acquisition | 14 | 122 | If the user sets it up | Yes |
 | `Cardiologist` | Cardiology reporting and sign-off (give cardiologists the Doctor role as well) | 14 | 119 | If the user sets it up | Yes |
-| `StoreKeeper` | Stores, stock issues and receipts | 22 | 209 | If the user sets it up | Yes |
-| `PurchaseOfficer` | Purchase requisitions, orders and vendors | 15 | 177 | If the user sets it up | Yes |
+| `StoreKeeper` | Stores, stock issues and receipts | 22 | 211 | If the user sets it up | Yes |
+| `PurchaseOfficer` | Purchase requisitions, orders and vendors | 15 | 178 | If the user sets it up | Yes |
 | `MrdOfficer` | Medical records, coding and record requests | 40 | 311 | If the user sets it up | Yes |
 | `OtCoordinator` | Operation theatre scheduling and records | 23 | 162 | If the user sets it up | Yes |
 | `DialysisTechnician` | Dialysis sessions and machines | 16 | 130 | If the user sets it up | Yes |

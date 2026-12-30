@@ -297,15 +297,16 @@ At a pharmacy login this menu is for the pharmacy's masters: those who keep the 
 
 **Purpose.** Refrigerator and freezer temperatures: read twice a day, and every excursion alerted to the store's in-charge.
 
-**What it shows.** Units with store, allowed range, last reading (with out-of-range flag), **Today's checks** (**Morning** and **Evening**), and whether a data logger is feeding it (last heard). A second list, **Excursions to act on**: unit, when, reading, items stored there, action taken, batches on hold.
+**What it shows.** Units with store, allowed range, last reading (with out-of-range flag), **Today's checks** (**Morning** and **Evening**), and whether a data logger is feeding it (last heard). A second list, **Excursions to act on**: unit, when, reading, items stored there, action taken, batches on hold. A third, **Where each medicine is kept**: every cold-chain medicine in stock with its store, refrigerator, rack and quantity; one without a place says **Not set**.
 
 **What you can do.**
 - **Record** a reading (°C, optional time up to a set number of hours back, note); an out-of-range reading holds the stock in that unit.
 - **Register** — the day's readings for a unit, with alert banners.
 - **Edit** (managers) / **Add unit** — store, code, name, kind, lowest and highest allowed temperature, data logger (issue a new key; shown once), and **Take out of use** with a reason that says where the stock went.
+- **Set rack** / **Change** (managers) — the refrigerator of the store and the rack a medicine is kept on.
 - **Record action** — what was done about the stock (anyone who records); **Decide batches** — for each held batch either **Usable: ask for approval** (with at least a minimum-length piece of evidence, e.g. the manufacturer's stability data) or **Discard**.
 
-**Rules and checks.** A batch is released as usable only with a second person's approval and only once the unit is back in range or taken out of use. Discarding cannot be undone; its free quantity goes to a write-off that an approver must approve. A reading on a unit already out of use is kept but holds nothing.
+**Rules and checks.** The rack only says where to look: an out-of-range reading still holds every cold-chain batch in the store, not only those in that refrigerator. A batch is released as usable only with a second person's approval and only once the unit is back in range or taken out of use. Discarding cannot be undone; its free quantity goes to a write-off that an approver must approve. A reading on a unit already out of use is kept but holds nothing.
 
 ### 12. Stock ledger
 **Where:** Pharmacy & stores › Stores and inventory › Stock ledger · **Route:** `/inventory/ledger` · **Used by:** Pharmacist, Store keeper, Purchase officer (`inventory.stock.read`)
