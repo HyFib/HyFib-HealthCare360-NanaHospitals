@@ -84,7 +84,7 @@ Failures return problem details that carry the error `code`: 400 validation, 404
 ### Reports — `/api/v1/inventory/reports`
 | Method | Path | Permission | Request → response |
 |---|---|---|---|
-| GET | `/summary?storeId` | `inventory.stock.read` | → `InventorySummary` (store dashboard) |
+| GET | `/summary?storeId` | `inventory.stock.read` | → `InventorySummary` (store dashboard; near-expiry stock at cost and at MRP) |
 | GET | `/near-expiry?storeId&days` | `inventory.stock.read` | → `ExpiryReport`: batches holding stock that expire from today to the `days`-th day (default 90, 1–730), soonest first, with days to expiry and value at cost and at MRP |
 | GET | `/expired?storeId` | `inventory.stock.read` | → `ExpiryReport`: batches holding stock whose expiry day has passed (a batch is usable on its expiry day) |
 | GET | `/reorder?storeId` | `inventory.stock.read` or `purchase.manage` | → `ReorderRow[]`: every active item with a reorder level (the store's own, `StoreItemLevel`, where the store set one, else the item's) whose usable stock (unreserved, in batches neither blocked nor expired) plus what is still to come on approved, sent or part-received orders is at or under that level. The suggestion tops up to the maximum stock (with no maximum, to the reorder level plus the reorder quantity), never less than the reorder quantity, net of what is on order, in purchase units rounded up; vital items first, then essential, then desirable, each by name (`ReorderCalculator`, unit-tested) |

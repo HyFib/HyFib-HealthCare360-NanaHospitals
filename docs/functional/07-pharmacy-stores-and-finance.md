@@ -273,7 +273,7 @@ At a pharmacy login this menu is for the pharmacy's masters: those who keep the 
 
 **Purpose.** The store manager's dashboard: money in stock, expiry exposure and work waiting.
 
-**What it shows.** Tiles for **Stock value at cost** (and at MRP), **Expiring in 90 days**, **Expired, not written off**, **Items to reorder**, **Indents waiting**, **Adjustments to approve**, **Transfers in transit**, **Open purchase orders**; and the **Near-expiry stock** list. A **Store** picker (default all stores).
+**What it shows.** Tiles for **Stock value at cost** (and at MRP), **Expiring in 90 days, at cost** (with the batches and their value at MRP), **Expired, not written off**, **Items to reorder**, **Indents waiting**, **Adjustments to approve**, **Transfers in transit**, **Open purchase orders**; and the **Near-expiry stock** list. A **Store** picker (default all stores).
 
 **What you can do.** Click a tile to open the matching report, list or tab. **Send stock** (transfers) and **Raise indent** buttons for those who hold the permissions.
 

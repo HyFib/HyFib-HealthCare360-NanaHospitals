@@ -97,6 +97,11 @@ public sealed class PharmacyStockReportTests(HospitalServer server)
         var nearExpiryDefault = await pharmacist.GetAsync<ExpiryReport>($"{Reports}/near-expiry?storeId={store}");
         nearExpiryDefault.WithinDays.ShouldBe(InventoryReportService.DefaultNearExpiryDays);
         nearExpiryDefault.Batches.Select(b => b.BatchNumber).ShouldBe([$"VT{suffix}", $"CN{suffix}", $"CE{suffix}", $"CL{suffix}"]);
+
+        // The store overview's card has the same 90 days, at cost and at MRP.
+        var overview = await pharmacist.GetAsync<InventorySummary>($"{Reports}/summary?storeId={store}");
+        (overview.NearExpiryBatches, overview.NearExpiryValue, overview.NearExpiryValueAtMrp).ShouldBe((4, 2460m, 3290m));
+
         var nearExpiryNarrowest = await pharmacist.GetAsync<ExpiryReport>($"{Reports}/near-expiry?storeId={store}&days=0");
         nearExpiryNarrowest.WithinDays.ShouldBe(1);
         nearExpiryNarrowest.Batches.Select(b => b.BatchNumber).ShouldBe([$"VT{suffix}"]);

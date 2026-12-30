@@ -413,7 +413,9 @@ export interface InventorySummary {
   stockValueAtCost: number;
   stockValueAtMrp: number;
   nearExpiryBatches: number;
+  /** At cost. */
   nearExpiryValue: number;
+  nearExpiryValueAtMrp: number;
   expiredBatches: number;
   expiredValue: number;
   itemsBelowReorder: number;
