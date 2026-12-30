@@ -11,6 +11,7 @@ import {
 } from '@hc360/core';
 import { formatExpiry, formatPercent, formatQty } from '@/modules/inventory/format';
 import type { GoodsReceiptDetail, PurchaseOrderDetail } from './api';
+import { packText } from './gstPreview';
 
 /** Purchase orders and goods receipt notes (A4), each with its own template, else the purchase documents' (TPL-07). */
 
@@ -116,7 +117,7 @@ export function buildGoodsReceiptHtml(grn: GoodsReceiptDetail, letterhead: Lette
       (
         l,
         i,
-      ) => `<tr><td>${i + 1}</td><td>${escapeHtml(l.itemName)}<br/><span class="small">Batch ${escapeHtml(l.batchNumber)} · Exp ${escapeHtml(formatExpiry(l.expiryDate))} · MRP ${escapeHtml(formatInr(l.mrp))}</span></td>
+      ) => `<tr><td>${i + 1}</td><td>${escapeHtml(l.itemName)}<br/><span class="small">Batch ${escapeHtml(l.batchNumber)} · Exp ${escapeHtml(formatExpiry(l.expiryDate))} · MRP ${escapeHtml(formatInr(l.mrp))}${packText(l) ? ` · ${escapeHtml(packText(l))}` : ''}</span></td>
         <td>${escapeHtml(formatQty(l.quantity))}</td><td>${l.freeQuantity ? escapeHtml(formatQty(l.freeQuantity)) : ''}</td><td>${escapeHtml(formatInr(l.rate))}</td>
         <td>${escapeHtml(formatPercent(l.gstRate))}</td><td>${escapeHtml(formatInr(l.taxableAmount))}</td>${taxCells(grn.isInterState, l)}<td>${escapeHtml(formatInr(l.lineTotal))}</td></tr>`,
     )

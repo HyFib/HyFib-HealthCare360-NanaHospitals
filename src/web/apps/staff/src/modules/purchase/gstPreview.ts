@@ -1,5 +1,5 @@
 import { dec, divRound, mul, toNumber, type Dec } from '@/modules/inventory/decimal';
-import { addDays } from '@/modules/inventory/format';
+import { addDays, formatQty } from '@/modules/inventory/format';
 import {
   exclusiveTotals,
   gstStateName,
@@ -118,6 +118,9 @@ export function grnLineProblem(line: GrnLineDraft, receivedOn: string): string |
   if (quantity < 0 || free < 0 || quantity + free <= 0) {
     return 'Enter the received quantity.';
   }
+  if (!(line.unitsPerPurchaseUnit > 0)) {
+    return 'Enter how many units one strip or pack has.';
+  }
   const needsBatch = tracksExpiry(line.itemType);
   if (needsBatch && !line.batchNumber.trim()) {
     return 'Enter the batch number printed on the pack.';
@@ -148,6 +151,17 @@ export function grnLineProblem(line: GrnLineDraft, receivedOn: string): string |
 /** True when the expiry falls within the short-expiry window (acceptance needed). */
 export function isShortExpiry(expiryDate: string | null, receivedOn: string): boolean {
   return Boolean(expiryDate && expiryDate > receivedOn && expiryDate < addDays(receivedOn, SHORT_EXPIRY_DAYS));
+}
+
+/** What one purchase unit of a received line holds: "STRIP of 15 TAB"; empty when it is the unit itself. */
+export function packText(line: {
+  unitsPerPack?: number;
+  purchaseUnit?: string | null;
+  baseUnit?: string | null;
+}): string {
+  return line.unitsPerPack && line.unitsPerPack !== 1
+    ? `${line.purchaseUnit ?? 'pack'} of ${formatQty(line.unitsPerPack, line.baseUnit)}`
+    : '';
 }
 
 export interface GrnUnitEconomics {

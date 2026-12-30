@@ -4,6 +4,7 @@ import {
   grnLineProblem,
   grnUnitEconomics,
   isShortExpiry,
+  packText,
   previewLine,
   previewTotals,
   tracksExpiry,
@@ -93,6 +94,7 @@ describe('goods receipt line checks', () => {
     expect(grnLineProblem({ ...base, expiryDate: '2026-11-30', acceptShortExpiry: true }, '2026-09-26')).toBeNull();
     expect(grnLineProblem({ ...base, manufactureDate: '2028-05-01' }, '2026-09-26')).toMatch(/manufacturing date/);
     expect(grnLineProblem({ ...base, mrp: 0 }, '2026-09-26')).toBe('Enter the MRP printed on the pack.');
+    expect(grnLineProblem({ ...base, unitsPerPurchaseUnit: 0 }, '2026-09-26')).toMatch(/one strip or pack/);
     expect(grnLineProblem({ ...base, rate: 96 }, '2026-09-26')).toMatch(/above the MRP/);
     expect(
       grnLineProblem({ ...base, itemType: 'Linen', batchNumber: '', expiryDate: null, mrp: 0 }, '2026-09-26'),
@@ -106,5 +108,13 @@ describe('goods receipt line checks', () => {
     // 20 strips + 2 free strips of 10 tablets, taxable ₹1,200 → 220 tablets at ₹5.4545 each; MRP ₹95 a strip = ₹9.5 a tablet.
     expect(grnUnitEconomics(20, 2, 10, 1200, 95)).toEqual({ baseQuantity: 220, unitCost: 5.4545, unitMrp: 9.5 });
     expect(grnUnitEconomics(0, 0, 10, 0, 95).unitCost).toBe(0);
+    // The same bill in strips of 15: more tablets, each cheaper.
+    expect(grnUnitEconomics(20, 2, 15, 1200, 95)).toEqual({ baseQuantity: 330, unitCost: 3.6364, unitMrp: 6.3333 });
+  });
+
+  it('names the pack a line came in, and nothing when it is the unit itself', () => {
+    expect(packText({ unitsPerPack: 15, purchaseUnit: 'STRIP', baseUnit: 'TAB' })).toBe('STRIP of 15 TAB');
+    expect(packText({ unitsPerPack: 1, purchaseUnit: 'VIAL', baseUnit: 'VIAL' })).toBe('');
+    expect(packText({})).toBe('');
   });
 });

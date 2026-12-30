@@ -112,7 +112,8 @@ internal static class GoodsReceiptEndpoints
             g.Lines.OrderBy(l => l.ItemName).Select(l => new GoodsReceiptLineDto(
                 l.Id, l.ItemId, l.ItemName, l.PurchaseOrderLineId, l.BatchNumber, l.ManufactureDate, l.ExpiryDate, l.Quantity, l.FreeQuantity, l.Rate,
                 l.Mrp, l.DiscountPercent, l.GstRate, l.TaxableAmount, l.CgstAmount, l.SgstAmount, l.IgstAmount, l.LineTotal, l.BaseQuantity, l.UnitCost,
-                l.UnitMrp, l.StockBatchId, items.GetValueOrDefault(l.ItemId)?.Code, items.GetValueOrDefault(l.ItemId)?.BaseUnit)).ToList(),
+                l.UnitMrp, l.StockBatchId, items.GetValueOrDefault(l.ItemId)?.Code, items.GetValueOrDefault(l.ItemId)?.BaseUnit,
+                l.UnitsPerPurchaseUnit, items.GetValueOrDefault(l.ItemId)?.PurchaseUnit)).ToList(),
             g.Version,
             g.VendorInvoiceAmount,
             waiting.TryGetValue(g.Id, out var since) ? since : null,

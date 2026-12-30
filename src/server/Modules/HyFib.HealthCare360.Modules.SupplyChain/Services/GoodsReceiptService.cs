@@ -175,6 +175,15 @@ public sealed class GoodsReceiptService(
                 return Error.Rule("grn.order_line_mismatch", $"{item.Name} does not match a line of the purchase order.");
             }
 
+            // The order counts and prices the item in the item master's packs, so what is received against it does too.
+            var unitsPerPack = input.UnitsPerPack ?? item.PurchaseUnitFactor;
+            if (input.PurchaseOrderLineId is not null && unitsPerPack != item.PurchaseUnitFactor)
+            {
+                return Error.Rule("grn.pack_differs_from_order",
+                    $"{item.Name} is ordered in packs of {StockErrors.Format(item.PurchaseUnitFactor)}, so it is received in them. For packs of {StockErrors.Format(unitsPerPack)}, "
+                    + "enter the bill without the order, or correct the pack size in the item master first.");
+            }
+
             grn.Lines.Add(new GoodsReceiptLine
             {
                 GoodsReceiptNoteId = grn.Id,
@@ -190,7 +199,7 @@ public sealed class GoodsReceiptService(
                 Mrp = input.Mrp,
                 DiscountPercent = input.DiscountPercent,
                 GstRate = input.GstRate ?? item.GstRate,
-                UnitsPerPurchaseUnit = item.PurchaseUnitFactor,
+                UnitsPerPurchaseUnit = unitsPerPack,
                 RequiresBatch = item.TracksExpiry,
                 // An implant's MRP is what its bill may charge at most (NPPA), so its batch must carry one, as a medicine's does.
                 RequiresMrp = item.Type is ItemType.Drug or ItemType.Implant,
@@ -690,6 +699,18 @@ public sealed class GoodsReceiptService(
                 Fit(string.Join("; ", unordered.Select(l => $"{l.ItemName}: {Quantity(l.Quantity, l.FreeQuantity)} at {DocumentFormat.Money(l.Rate)} less {Percent(l.DiscountPercent)}")), 900)));
         }
 
+        // A pack that is not the item master's changes how much goes into stock and at what price a tablet: the checker is told.
+        var packItems = grn.Lines.Select(l => l.ItemId).Distinct().ToList();
+        var packs = await db.Set<Item>().AsNoTracking().Where(i => packItems.Contains(i.Id))
+            .Select(i => new { i.Id, i.PurchaseUnit, i.PurchaseUnitFactor }).ToDictionaryAsync(i => i.Id, ct);
+        var otherPacks = grn.Lines.Where(l => packs.TryGetValue(l.ItemId, out var pack) && pack.PurchaseUnitFactor != l.UnitsPerPurchaseUnit).ToList();
+        if (otherPacks.Count > 0)
+        {
+            details.Add(new("Pack size different from the item master",
+                Fit(string.Join("; ", otherPacks.Select(l =>
+                    $"{l.ItemName} batch {l.BatchNumber}: {packs[l.ItemId].PurchaseUnit} of {StockErrors.Format(l.UnitsPerPurchaseUnit)}, item master {StockErrors.Format(packs[l.ItemId].PurchaseUnitFactor)}")), 900)));
+        }
+
         var open = await OpenOrdersAsync(grn.VendorId, grn.StoreId, unordered.Select(l => l.ItemId).Distinct().ToList(), ct);
         if (open.Count > 0)
         {
@@ -721,11 +742,11 @@ public sealed class GoodsReceiptService(
         // The ceiling as it is now: one lowered since the receipt was entered refuses a pack priced above it.
         var lineItems = grn.Lines.Select(l => l.ItemId).Distinct().ToList();
         var ceilings = await db.Set<Item>().AsNoTracking().Where(i => lineItems.Contains(i.Id))
-            .Select(i => new { i.Id, i.Type, i.CeilingPrice })
-            .ToDictionaryAsync(i => i.Id, i => PriceCeiling.AppliesTo(i.Type, i.CeilingPrice) ? i.CeilingPrice : null, ct);
+            .Select(i => new { i.Id, i.Type, i.CeilingPrice, i.PurchaseUnitFactor })
+            .ToDictionaryAsync(i => i.Id, i => (Price: PriceCeiling.AppliesTo(i.Type, i.CeilingPrice) ? i.CeilingPrice : null, i.PurchaseUnitFactor), ct);
         foreach (var line in grn.Lines)
         {
-            var priced = line.CheckCeiling(ceilings.GetValueOrDefault(line.ItemId));
+            var priced = line.CheckCeiling(ceilings.GetValueOrDefault(line.ItemId).Price);
             if (priced.IsFailure)
             {
                 return priced;
@@ -757,8 +778,12 @@ public sealed class GoodsReceiptService(
                 }
             }
 
+            // The pack passed its ceiling above. Its MRP a unit, rounded, can still read as above it when compared in the item
+            // master's packs, which would stop the sale (strips of 15 of an item kept in strips of 10): it is then the ceiling.
+            var (ceiling, itemPack) = ceilings.GetValueOrDefault(line.ItemId);
+            var unitMrp = ceiling is { } most && PriceCeiling.UnitExceeds(line.UnitMrp, most, itemPack) ? most : line.UnitMrp;
             var movement = await stock.ReceiveAsync(
-                new StockReceipt(grn.StoreId, line.ItemId, line.BatchNumber, line.ExpiryDate, line.ManufactureDate, line.BaseQuantity, line.UnitMrp,
+                new StockReceipt(grn.StoreId, line.ItemId, line.BatchNumber, line.ExpiryDate, line.ManufactureDate, line.BaseQuantity, unitMrp,
                     line.UnitCost, line.GstRate, grn.VendorId, grn.Id, grn.ReceivedOn),
                 StockMovementType.Grn, reference, null, ct);
             if (movement.IsFailure)

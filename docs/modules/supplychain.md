@@ -157,7 +157,7 @@ before and after.
 | Method | Path | Permission | Request → response |
 |---|---|---|---|
 | GET | `/?page&status&vendorId&storeId&from&to&purchaseOrderId` · `/{id}` | Receipt makers, or any of `purchase.grn.approve`, `purchase.manage`, `purchase.approve` | → paged `GoodsReceiptListItem` (`purchaseOrderId`: the purchase entries converted from one order) · `GoodsReceiptDetail` (each line with the item's code and base unit, for pharmacy tags; `vendorInvoiceAmount`, the invoice's total as printed; `transportAmount`, the transportation charged on it; `approvalWaitingSince` while a request to post it waits) |
-| POST | `/` | Receipt makers | `CreateGoodsReceiptRequest` (vendorId, storeId, purchaseOrderId?, vendorInvoiceNumber, vendorInvoiceDate, receivedOn, remarks, lines[itemId, purchaseOrderLineId?, batchNumber, manufactureDate, expiryDate, quantity, freeQuantity, rate, mrp, discountPercent, gstRate, acceptShortExpiry], sendForApproval, vendorInvoiceAmount?, transportAmount?) → 201 `GoodsReceiptCreated` (id, number, status `Draft`, netAmount, approvalId when sent for approval) |
+| POST | `/` | Receipt makers | `CreateGoodsReceiptRequest` (vendorId, storeId, purchaseOrderId?, vendorInvoiceNumber, vendorInvoiceDate, receivedOn, remarks, lines[itemId, purchaseOrderLineId?, batchNumber, manufactureDate, expiryDate, quantity, freeQuantity, rate, mrp, discountPercent, gstRate, acceptShortExpiry, unitsPerPack?], sendForApproval, vendorInvoiceAmount?, transportAmount?) → 201 `GoodsReceiptCreated` (id, number, status `Draft`, netAmount, approvalId when sent for approval) |
 | GET | `/open-orders?vendorId&storeId&itemIds` | Receipt makers | → `OpenOrderLine[]` (orderId, orderNumber, itemId, itemName, pendingQuantity, netCost): the vendor's receivable orders into the store with lines still pending for any of the items |
 | POST | `/rate-variance-approval` | Receipt makers | `CreateGoodsReceiptRequest` (with `rateVarianceReason`, at least 10 characters) → `ApprovalRequestDto` (`purchase.grn_rate_variance`): asks a second person to accept the quantities and rates of a receipt against a purchase order that cost more than the order's (below) |
 | POST | `/{id}/approval` | Receipt makers | — → `ApprovalRequestDto`: asks for a second person to post a draft into stock (below) |
@@ -229,6 +229,12 @@ within 90 days.
 (`TransportAmount`) and added before the round-off: `NetAmount` = taxable value + GST + transportation, rounded to the
 rupee. It is owed to the supplier, so it is in the total the approver checks, the supplier's ledger and the purchase
 report. No GST is worked out on it, no input credit is taken on it, and it is not in the cost of the stock.
+
+**Strips of another size.** The bill gives quantity, rate and MRP a strip, and the same medicine comes in strips of 10, 15
+or 20. `unitsPerPack` is how many base units one holds on this bill, kept on the line (`UnitsPerPurchaseUnit`); left out,
+it is the item's `PurchaseUnitFactor`. Stock, unit cost, unit MRP and the pack's NPPA ceiling follow it, and the request to
+post names every line whose pack differs from the item master's. A line against a purchase order keeps the item's pack
+(422 `grn.pack_differs_from_order`), because the order's quantities and rates are in it.
 
 Two people are kept apart:
 - whoever **asked** never approves (`approval.self`, as for every approval);

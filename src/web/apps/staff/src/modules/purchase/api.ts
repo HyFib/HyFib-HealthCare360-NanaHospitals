@@ -252,6 +252,9 @@ export interface GoodsReceiptLineDto {
   /** The item's code and the unit stock is counted in, for pharmacy tags. */
   itemCode?: string | null;
   baseUnit?: string | null;
+  /** Base units in one purchase unit as received, and the purchase unit's name ("STRIP"). */
+  unitsPerPack?: number;
+  purchaseUnit?: string | null;
 }
 
 export interface GoodsReceiptDetail {
@@ -301,6 +304,8 @@ export interface GoodsReceiptLineInput {
   discountPercent: number;
   gstRate: number | null;
   acceptShortExpiry: boolean;
+  /** Base units in one strip or pack on this bill; null for the item master's. */
+  unitsPerPack: number | null;
 }
 
 export interface CreateGoodsReceiptRequest {

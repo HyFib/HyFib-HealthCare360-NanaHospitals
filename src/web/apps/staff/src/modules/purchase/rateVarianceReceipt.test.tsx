@@ -276,16 +276,32 @@ describe('a receipt priced above its purchase order', SCREEN_TESTS, () => {
     await user.type(screen.getByRole('combobox', { name: /that is not on the order/ }), 'Domp');
     await user.click(await screen.findByRole('option', { name: /Domperidone 10 mg tablet/ }, SLOW));
     expect(await screen.findByText('Not on the order')).toBeInTheDocument();
+    // The bill's strips hold 15, not the item master's 10: 7 of them are 105 tablets. An ordered line has no such field.
+    await user.type(screen.getByRole('spinbutton', { name: `Units in one strip or pack of ${extra.name}` }), '15');
+    expect(screen.queryByRole('spinbutton', { name: `Units in one strip or pack of ${FIRST.itemName}` })).toBeNull();
     await user.type(screen.getByRole('spinbutton', { name: `Quantity of ${extra.name}` }), '7');
+    expect(screen.getByText(/^105 into stock at/)).toBeInTheDocument();
     await user.type(screen.getByRole('spinbutton', { name: `Rate of ${extra.name}` }), '33');
     await user.click(screen.getByRole('button', { name: 'Save as draft' }));
 
     await waitFor(() => expect(notify.success).toHaveBeenCalled(), SLOW);
     const sent = server.requests.find((r) => r.method === 'POST' && r.path === '/api/v1/purchase/grns')!.body as {
-      lines: { itemId: string; purchaseOrderLineId: string | null; quantity: number; rate: number }[];
+      lines: {
+        itemId: string;
+        purchaseOrderLineId: string | null;
+        quantity: number;
+        rate: number;
+        unitsPerPack: number | null;
+      }[];
     };
-    expect(sent.lines[0]).toMatchObject({ purchaseOrderLineId: FIRST.id });
-    expect(sent.lines.at(-1)).toMatchObject({ itemId: extra.id, purchaseOrderLineId: null, quantity: 7, rate: 33 });
+    expect(sent.lines[0]).toMatchObject({ purchaseOrderLineId: FIRST.id, unitsPerPack: null });
+    expect(sent.lines.at(-1)).toMatchObject({
+      itemId: extra.id,
+      purchaseOrderLineId: null,
+      quantity: 7,
+      rate: 33,
+      unitsPerPack: 15,
+    });
   });
 
   it('offers only the free goods the order still promises on a later receipt of a scheme line', async () => {

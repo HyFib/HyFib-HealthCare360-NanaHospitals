@@ -7,6 +7,10 @@ namespace HyFib.HealthCare360.Modules.SupplyChain.Features.Receipts;
 /// <param name="Rate">Rate per purchase unit excluding GST.</param>
 /// <param name="Mrp">MRP printed on one purchase unit.</param>
 /// <param name="AcceptShortExpiry">Confirms receipt of goods expiring within 90 days.</param>
+/// <param name="UnitsPerPack">
+/// Base units in one purchase unit of this supply, when the bill's strip or pack differs from the item master's (strips of
+/// 15 where the item says 10); left out, the item's. A line received against a purchase order keeps the item's.
+/// </param>
 public sealed record GoodsReceiptLineInput(
     Guid ItemId,
     Guid? PurchaseOrderLineId,
@@ -19,7 +23,8 @@ public sealed record GoodsReceiptLineInput(
     decimal Mrp,
     decimal DiscountPercent,
     decimal? GstRate,
-    bool AcceptShortExpiry);
+    bool AcceptShortExpiry,
+    decimal? UnitsPerPack = null);
 
 /// <param name="SendForApproval">
 /// Ask, as the GRN is saved, for someone other than whoever entered it to check it against the supplier's invoice and post
@@ -86,7 +91,9 @@ public sealed record GoodsReceiptLineDto(
     decimal UnitMrp,
     Guid? StockBatchId,
     string? ItemCode = null,
-    string? BaseUnit = null);
+    string? BaseUnit = null,
+    decimal UnitsPerPack = 1,
+    string? PurchaseUnit = null);
 
 public sealed record GoodsReceiptDetail(
     Guid Id,
@@ -142,6 +149,9 @@ public sealed class CreateGoodsReceiptRequestValidator : AbstractValidator<Creat
             line.RuleFor(l => l).Must(l => l.Quantity + l.FreeQuantity > 0).WithName("quantity").WithMessage("Enter the received quantity.");
             line.RuleFor(l => l.Rate).GreaterThanOrEqualTo(0);
             line.RuleFor(l => l.Mrp).GreaterThanOrEqualTo(0);
+            line.RuleFor(l => l.UnitsPerPack).GreaterThan(0).WithMessage("Enter how many units one strip or pack has.")
+                .LessThanOrEqualTo(100_000).WithMessage("Check how many units one strip or pack has.")
+                .PrecisionScale(18, 3, true).WithMessage("Use at most 3 decimal places.");
             line.RuleFor(l => l.DiscountPercent).InclusiveBetween(0, 100);
             line.RuleFor(l => l.GstRate).Must(r => r is null || GstCalculator.IsStandardRate(r.Value)).WithMessage("Use a notified GST rate.");
         });

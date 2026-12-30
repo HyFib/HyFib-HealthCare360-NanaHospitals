@@ -167,7 +167,7 @@ public sealed class GoodsReceiptLine : Entity
     public decimal DiscountPercent { get; set; }
     public decimal GstRate { get; set; }
 
-    /// <summary>Snapshot of the item's conversion factor at receipt.</summary>
+    /// <summary>Base units in one purchase unit as received: the item's conversion factor then, or the pack size on this bill.</summary>
     public decimal UnitsPerPurchaseUnit { get; set; } = 1;
 
     /// <summary>Snapshot: batch and expiry are mandatory for this item type.</summary>
