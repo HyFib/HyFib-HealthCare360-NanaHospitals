@@ -102,7 +102,7 @@ internal static class GoodsReceiptEndpoints
         var storeName = await db.Set<Store>().Where(s => s.Id == g.StoreId).Select(s => s.Name).FirstOrDefaultAsync(ct) ?? string.Empty;
         var itemIds = g.Lines.Select(l => l.ItemId).Distinct().ToList();
         var items = await db.Set<Item>().AsNoTracking().Where(i => itemIds.Contains(i.Id))
-            .Select(i => new { i.Id, i.Code, i.BaseUnit })
+            .Select(i => new { i.Id, i.Code, i.BaseUnit, i.PurchaseUnit })
             .ToDictionaryAsync(i => i.Id, ct);
         var waiting = g.Status == GoodsReceiptStatus.Draft ? await grns.ApprovalWaitingSinceAsync([g.Id], ct) : new Dictionary<Guid, DateTimeOffset>();
         return TypedResults.Ok(new GoodsReceiptDetail(
