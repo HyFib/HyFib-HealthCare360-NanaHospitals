@@ -103,6 +103,7 @@ describe('the stores and the internal audits at a pharmacy login', () => {
 
   it('leave the counter its indents and its transfers on the home', () => {
     expect(home(COUNTER).actions).toEqual(expect.arrayContaining(['Raise store indent', 'Stock transfers']));
+    expect(home(COUNTER).widgets).toContain('inventory-near-expiry');
   });
 });
 
@@ -185,6 +186,18 @@ describe('the pharmacy home on the screen', SCREEN_TESTS, () => {
     // The pharmacy sees who is leaving; the admission's own screens are not theirs, so the name is no link.
     const leaving = await screen.findByText('Asha Devi', {}, SLOW);
     expect(leaving.closest('a')).toBeNull();
+  });
+
+  it('gives the counter its store shortcuts, with no empty Stores in the menu', async () => {
+    fakeServer({});
+    openScreen('/', userWith(COUNTER));
+
+    const shortcuts = await screen.findByRole('navigation', { name: 'Quick actions' }, SLOW);
+    expect(within(shortcuts).getByText('Raise store indent')).toBeInTheDocument();
+    expect(within(shortcuts).getByText('Stock transfers')).toBeInTheDocument();
+    const navigation = screen.getByRole('navigation', { name: 'Main navigation' });
+    expect(within(navigation).getByText('Pharmacy')).toBeInTheDocument();
+    expect(within(navigation).queryByText('Stores and inventory')).toBeNull();
   });
 
   it("shows the pharmacy's bills on a patient's record, not the reception's journey", async () => {

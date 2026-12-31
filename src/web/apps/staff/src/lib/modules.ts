@@ -123,18 +123,29 @@ export interface ModuleManifest {
   widgets?: DashboardWidget[];
 }
 
+/** They hold its permission and its feature is on, whether or not it is shown at their login. */
+function mayOpen(
+  item: { permission?: string | readonly string[]; feature?: FeatureKey },
+  user: AuthUser | null,
+  features?: FeatureSwitches,
+): boolean {
+  return hasPermission(user, item.permission) && isFeatureOn(features, item.feature);
+}
+
 /** A link, quick action or widget the user sees: they hold its permission, its feature is on and it is for their login. */
 export function isAvailable(
   item: { permission?: string | readonly string[]; feature?: FeatureKey; audience?: NavAudience },
   user: AuthUser | null,
   features?: FeatureSwitches,
 ): boolean {
-  return hasPermission(user, item.permission) && isFeatureOn(features, item.feature) && isForUser(item.audience, user);
+  return mayOpen(item, user, features) && isForUser(item.audience, user);
 }
 
 /**
  * Modules, links, quick actions and widgets the user may open: anything without permission, or whose feature an
- * administrator switched off, is hidden, not disabled. A feature missing from `features` counts as on.
+ * administrator switched off, is hidden, not disabled. A feature missing from `features` counts as on. A module whose
+ * every link is only left out for this login (NavAudience) keeps its quick actions and widgets for the home and comes
+ * with no links: the menu leaves it out (menuModules).
  */
 export function visibleModules(
   user: AuthUser | null,
@@ -142,13 +153,18 @@ export function visibleModules(
   features?: FeatureSwitches,
 ): ModuleManifest[] {
   return manifests
+    .filter((manifest) => manifest.links.some((link) => mayOpen(link, user, features)))
     .map((manifest) => ({
       ...manifest,
       links: manifest.links.filter((link) => isAvailable(link, user, features)),
       quickActions: manifest.quickActions?.filter((action) => isAvailable(action, user, features)),
       widgets: manifest.widgets?.filter((widget) => isAvailable(widget, user, features)),
-    }))
-    .filter((manifest) => manifest.links.length > 0);
+    }));
+}
+
+/** The visible modules that have a place in the menu: those with a link to show. */
+export function menuModules(modules: ModuleManifest[]): ModuleManifest[] {
+  return modules.filter((module) => module.links.length > 0);
 }
 
 /** The link that best matches a path (longest prefix), used to highlight navigation. */
