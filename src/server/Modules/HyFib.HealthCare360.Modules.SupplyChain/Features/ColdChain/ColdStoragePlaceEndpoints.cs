@@ -38,7 +38,7 @@ internal static class ColdStoragePlaceEndpoints
 {
     public static void Map(IEndpointRouteBuilder app)
     {
-        var group = app.MapGroup("/api/v1/inventory/cold-chain/places").WithTags("Inventory");
+        var group = app.MapGroup("/api/v1/inventory/cold-chain/places").WithTags("Inventory").RequireFeature(FeatureKeys.Stores);
 
         group.MapGet("/", List).RequireAnyPermission(SupplyChainPermissions.ColdChainReaders);
         group.MapPut("/{storeId:guid}/{itemId:guid}", Save)
