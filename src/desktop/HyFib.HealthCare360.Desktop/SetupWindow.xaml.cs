@@ -47,6 +47,12 @@ public partial class SetupWindow : Window
         InitializeComponent();
         _settings = settings;
         DeviceName.Text = settings.DeviceName ?? Environment.MachineName;
+        if (settings.Kiosk)
+        {
+            // A kiosk or TV board administers nothing, and offers no later enrolment (MainWindow.Enrol).
+            SkipNote.Text = "You can skip this. Some roles may be able to sign in only on an enrolled computer.";
+        }
+
         if (settings.ServerFixedByPolicy && settings.ServerUri is not null)
         {
             ManualAddress.Text = settings.ServerUri.Authority;
@@ -234,15 +240,9 @@ public partial class SetupWindow : Window
     {
         var code = EnrolmentCode.Text.Trim();
         var name = DeviceName.Text.Trim();
-        if (code.Replace("-", string.Empty, StringComparison.Ordinal).Length != 8)
+        if (DeviceEnrolment.Problem(code, name) is { } problem)
         {
-            ShowError("Enter the 8-character enrolment code, for example ABCD-1234.");
-            return;
-        }
-
-        if (name.Length is 0 or > 100)
-        {
-            ShowError("Enter a name for this computer (up to 100 characters), for example OPD Reception 2.");
+            ShowError(problem);
             return;
         }
 
@@ -257,9 +257,7 @@ public partial class SetupWindow : Window
                 return;
             }
 
-            _settings.DeviceId = result.DeviceId;
-            _settings.DeviceSecret = result.DeviceSecret;
-            _settings.DeviceName = name;
+            _settings.Enrol(result.DeviceId, result.DeviceSecret, name);
             Finish(enrolled: true);
         }
         catch (ServerProblemException ex)
@@ -292,8 +290,7 @@ public partial class SetupWindow : Window
         if (!enrolled && !sameServer)
         {
             // An enrolment belongs to one server; forget it when switching servers.
-            _settings.DeviceId = null;
-            _settings.ProtectedDeviceSecret = null;
+            _settings.ForgetEnrolment();
         }
 
         _settings.Save();
