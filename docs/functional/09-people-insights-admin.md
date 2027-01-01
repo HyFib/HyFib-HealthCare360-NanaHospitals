@@ -460,7 +460,8 @@ Some changes are too sensitive for one person: a price, a refund, a patient merg
 **Purpose.** Enrol and revoke the computers, tablets, kiosks, TV screens and lab PCs running HC360 Desktop or the lab agent.
 **What it shows.** Device, WiFi, last seen, address, app version, enrolled, status.
 **What you can do.** **Enrol a device** (device type, note, code valid for) — creates an enrolment code shown with **Show the code**; edit name, department, location; **Revoke** a lost, stolen or replaced device.
-**Rules and checks.** A revoked device must be enrolled again with a new code. Another administration desktop waits for a second approver.
+**On the new device.** HC360 Desktop asks for the code at its first start. Where that was skipped, or the device was revoked, choose **Enrol this computer…** in the menu of the HC360 icon beside the Windows clock, type the code, then sign out and in again. Not on a kiosk or queue display.
+**Rules and checks.** A revoked device must be enrolled again with a new code. Another administration desktop waits for a second approver. Each Windows account of a computer is a device of its own.
 
 ### 46. System health
 **Where:** Administration › Administration › System health · **Route:** `/admin/system` · **Used by:** Hospital admin (`admin.system.read`); removing a server needs Super admin (`admin.system.manage`); also a home widget

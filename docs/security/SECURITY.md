@@ -297,7 +297,10 @@ do, and how to report a problem. Requirement IDs refer to `docs/requirements/SRS
     default. Turned off, an administrator's password alone opens administration from any computer on the network.
 - Selected roles can also be limited to **enrolled devices** for signing in at all:
   - Each HC360 Desktop has a device secret, protected with Windows DPAPI. It gets it by enrolling with a code an
-    administrator makes, which is good for one device and for 30 minutes unless the administrator chose otherwise.
+    administrator makes, which is good for one device and for 30 minutes unless the administrator chose otherwise. The
+    code is typed at the first start, or later in the window "Enrol this computer" opens (not on a kiosk or queue
+    display). That window is HC360 Desktop's own: the staff app can ask for it (`device.enrol`), and neither gives it a
+    code nor sees the secret, and a browser has no such call.
   - Administrators can revoke a device at any time.
   - Only HC360 Desktop kinds count (workstation, kiosk, queue display, tablet). An HC360 lab agent is also an enrolled
     device, but its secret sits on an unattended lab PC (protected with machine DPAPI, in a folder only SYSTEM,

@@ -71,7 +71,7 @@ This part covers what every member of staff meets before and around their daily 
   - One group is open at a time, and the group of the screen you are on opens by itself.
   - **Tasks** carries a count of your open tasks, shown in red when one is overdue.
 - On narrow screens (under about 1024 pixels wide) the menu slides over the page instead.
-- When administration needs HC360 Desktop, the menu says so: "Users, roles, settings, devices, backups, integrations and the audit log open in HC360 Desktop on a computer IT has enrolled."
+- When administration needs HC360 Desktop, the menu says so: "Users, roles, settings, devices, backups, integrations and the audit log open in HC360 Desktop on a computer IT has enrolled." In HC360 Desktop, **Enrol this computer** below it opens the window for the one-time code (also in the menu of the HC360 icon beside the Windows clock). Sign out and in again afterwards.
 
 **Rules and checks.**
 - Leaving a screen with unsaved changes asks "Leave without saving?". **Stay** keeps you there. The browser also warns before the tab closes.

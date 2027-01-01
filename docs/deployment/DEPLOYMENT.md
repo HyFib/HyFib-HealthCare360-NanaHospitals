@@ -1011,6 +1011,15 @@ On first start HC360 Desktop:
 - asks for the enrolment code;
 - names the computer (e.g. "OPD Reception 2").
 
+The code can be skipped there and given at any later time: right-click the HC360 icon beside the Windows clock, choose
+**Enrol this computer…**, type a code from Administration › Devices, then sign out of HC360 and sign in again. An
+administrator who finds no Users and Roles has the same under Administration in the menu. It is also the way back after a
+device was revoked, and after the account's settings came from another computer, whose device secret Windows cannot
+decrypt. While the server still accepts the enrolment, HC360 Desktop says so and asks before it takes another code (to
+change the device type, say): revoke the device it was afterwards, in Administration › Devices. A kiosk or queue display
+does not offer it, since anyone can walk up to one: an administrator sets `"kiosk": false` in
+`%ProgramData%\HyFib\HC360Desktop\policy.json`, restarts the computer, enrols it, then sets it back to `true`.
+
 Without `-ServerUrl` / `-CaFingerprint`, it finds the server on the hospital network and shows the fingerprint for staff
 to compare.
 
@@ -1033,7 +1042,7 @@ terminal, and all of them can work at once. Give each person (or at least each t
   which nobody unlocks, are left as they are.) Keep the idle lock on (`ui.idleLockMinutes`): it covers the person who
   walks away, and with 0 HC360 comes back open.
 - Administration needs an enrolled computer: only administrators' Windows accounts need enrolling. Everyone else can
-  skip the enrolment at the first start, unless IT listed their role in `Security:EnrolledDeviceRequiredRoles` (none by
+  skip the enrolment at the first start, and be enrolled later if that changes, unless IT listed their role in `Security:EnrolledDeviceRequiredRoles` (none by
   default).
 
 On an all-in-one machine (server and Desktop on one computer), setup also lists "This computer" when the server
