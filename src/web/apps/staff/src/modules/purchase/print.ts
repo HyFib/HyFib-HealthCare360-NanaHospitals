@@ -11,6 +11,7 @@ import {
 } from '@hc360/core';
 import { formatExpiry, formatPercent, formatQty } from '@/modules/inventory/format';
 import type { GoodsReceiptDetail, PurchaseOrderDetail } from './api';
+import { packText, transportGstText } from './gstPreview';
 
 /** Purchase orders and goods receipt notes (A4), each with its own template, else the purchase documents' (TPL-07). */
 
@@ -60,6 +61,8 @@ function totalsTable(doc: {
   cgstAmount: number;
   sgstAmount: number;
   igstAmount: number;
+  transportAmount?: number;
+  transportGstRate?: number;
   roundOff: number;
   netAmount: number;
   isInterState: boolean;
@@ -73,6 +76,7 @@ function totalsTable(doc: {
         ? `<tr><td>IGST</td><td class="right">${escapeHtml(formatInr(doc.igstAmount))}</td></tr>`
         : `<tr><td>CGST</td><td class="right">${escapeHtml(formatInr(doc.cgstAmount))}</td></tr><tr><td>SGST</td><td class="right">${escapeHtml(formatInr(doc.sgstAmount))}</td></tr>`
     }
+    ${doc.transportAmount ? `<tr><td>Transportation${doc.transportGstRate ? `<br/><span class="small">${escapeHtml(transportGstText(doc.transportGstRate, doc.isInterState))}</span>` : ''}</td><td class="right">${escapeHtml(formatInr(doc.transportAmount))}</td></tr>` : ''}
     ${doc.roundOff ? `<tr><td>Round off</td><td class="right">${escapeHtml(formatInr(doc.roundOff))}</td></tr>` : ''}
     <tr class="net"><td>Total</td><td class="right">${escapeHtml(formatInr(doc.netAmount))}</td></tr>
   </table>`;
@@ -114,7 +118,7 @@ export function buildGoodsReceiptHtml(grn: GoodsReceiptDetail, letterhead: Lette
       (
         l,
         i,
-      ) => `<tr><td>${i + 1}</td><td>${escapeHtml(l.itemName)}<br/><span class="small">Batch ${escapeHtml(l.batchNumber)} · Exp ${escapeHtml(formatExpiry(l.expiryDate))} · MRP ${escapeHtml(formatInr(l.mrp))}</span></td>
+      ) => `<tr><td>${i + 1}</td><td>${escapeHtml(l.itemName)}<br/><span class="small">Batch ${escapeHtml(l.batchNumber)} · Exp ${escapeHtml(formatExpiry(l.expiryDate))} · MRP ${escapeHtml(formatInr(l.mrp))}${packText(l) ? ` · ${escapeHtml(packText(l))}` : ''}</span></td>
         <td>${escapeHtml(formatQty(l.quantity))}</td><td>${l.freeQuantity ? escapeHtml(formatQty(l.freeQuantity)) : ''}</td><td>${escapeHtml(formatInr(l.rate))}</td>
         <td>${escapeHtml(formatPercent(l.gstRate))}</td><td>${escapeHtml(formatInr(l.taxableAmount))}</td>${taxCells(grn.isInterState, l)}<td>${escapeHtml(formatInr(l.lineTotal))}</td></tr>`,
     )

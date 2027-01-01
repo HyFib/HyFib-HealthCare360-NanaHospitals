@@ -242,4 +242,33 @@ describe("a pharmacy invoice's cancellation and return", SCREEN_TESTS, () => {
     expect(screen.getByRole('button', { name: 'Return items' })).toBeDisabled();
     await expectNoAxeViolations();
   });
+
+  it('takes a return from the counter: the last month of invoices, and the return form straight from the row', async () => {
+    server = fakeServer(answers(sale()));
+    const user = userEvent.setup();
+    openScreen('/pharmacy/sales?forReturn=true');
+
+    expect(await screen.findByRole('heading', { name: 'Take a return' }, SLOW)).toBeInTheDocument();
+    const table = await screen.findByRole('table', { name: 'Pharmacy invoices' }, SLOW);
+    const press = await within(table).findByRole('button', { name: 'Return items' }, SLOW);
+    const list = server.requests.find((request) => request.path === '/api/v1/pharmacy/sales');
+    expect(list?.url.searchParams.get('from')).toBe(todayIso(-30));
+    expect(list?.url.searchParams.get('to')).toBe(todayIso());
+    expect(list?.url.searchParams.get('forReturn')).toBeNull();
+    await expectNoAxeViolations();
+
+    await user.click(press);
+    expect(await screen.findByRole('dialog', { name: 'Return items from NHPPH260000412' }, SLOW)).toBeInTheDocument();
+  });
+
+  it('says in words why whoever sold the invoice does not take its return', async () => {
+    server = fakeServer(answers(sale({ ownSale: true })));
+    const user = userEvent.setup();
+    openScreen('/pharmacy/sales?forReturn=true');
+
+    const table = await screen.findByRole('table', { name: 'Pharmacy invoices' }, SLOW);
+    await user.click(await within(table).findByRole('button', { name: 'Return items' }, SLOW));
+    expect(await screen.findByText(/its return is taken by another pharmacist/, {}, SLOW)).toBeInTheDocument();
+    expect(screen.queryByRole('dialog', { name: 'Return items from NHPPH260000412' })).not.toBeInTheDocument();
+  });
 });

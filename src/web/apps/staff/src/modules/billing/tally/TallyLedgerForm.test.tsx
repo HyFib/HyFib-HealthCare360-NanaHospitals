@@ -75,6 +75,7 @@ const map: TallyLedgerMap = {
   ledgerPerVendor: true,
   sundryCreditors: 'Sundry Creditors',
   purchases: 'Purchase Accounts',
+  transportation: 'Transportation Inward',
   purchasesFrom: 'Pharmacy',
   gstLedgerPerRate: true,
   pharmacyPerInvoice: true,

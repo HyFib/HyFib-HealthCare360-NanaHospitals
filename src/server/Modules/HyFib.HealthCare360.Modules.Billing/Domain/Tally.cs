@@ -178,6 +178,9 @@ public sealed record TallyLedgerMap
     /// <summary>Goods bought (a goods receipt's taxable value): one ledger per GST rate ("Purchase Accounts @ 12%") with <see cref="SalesLedgerPerGstRate"/>.</summary>
     public string Purchases { get; init; } = "Purchase Accounts";
 
+    /// <summary>The transportation a supplier charged on its invoice (a goods receipt's), without the GST on it.</summary>
+    public string Transportation { get; init; } = "Transportation Inward";
+
     /// <summary>Which stores' goods receipts reach the day book as purchases: the pharmacy stores' (N11), every store's, or none.</summary>
     public TallyPurchaseStores PurchasesFrom { get; init; } = TallyPurchaseStores.Pharmacy;
 
@@ -741,7 +744,7 @@ public static class TallyVoucherBuilder
     /// <summary>
     /// A goods receipt as a purchase from its supplier (N11, party ledger wise), under the purchase voucher type, numbered and
     /// referenced by the receipt: the supplier's ledger is credited with the invoice's total as a new bill named by the
-    /// supplier's invoice number, and purchases (by GST rate) and input GST (by rate) are debited, with the round-off. It
+    /// supplier's invoice number, and purchases (by GST rate) and input GST (by rate, that on the transportation included) are debited, with the transportation and the round-off. It
     /// carries the supplier's invoice number and date, GSTIN and state, and the facility's state as the place of supply, so
     /// Tally's purchase register matches GSTR-2B.
     /// </summary>
@@ -757,7 +760,8 @@ public static class TallyVoucherBuilder
 
         // Goods bought into the pharmacy's stores under its own GSTIN: its input credit, on its own ledgers and in its books.
         var own = purchase.BuyerGstin is not null;
-        var gst = purchase.Tax.Select(t => new TallyGstLine(t.GstRate, t.Cgst, t.Sgst, t.Igst));
+        IEnumerable<SupplierTaxLine> taxed = purchase.TransportTax is { } transport ? purchase.Tax.Append(transport) : purchase.Tax;
+        var gst = taxed.Select(t => new TallyGstLine(t.GstRate, t.Cgst, t.Sgst, t.Igst));
         if (own)
         {
             TallyGst.PharmacyInput(entries, map, gst);
@@ -767,6 +771,7 @@ public static class TallyVoucherBuilder
             TallyGst.Input(entries, map, gst);
         }
 
+        entries.Debit(map.Transportation, purchase.Transport);
         entries.Debit(map.RoundOff, purchase.RoundOff);
         entries.Credit(supplier, purchase.Total, bill: TallyBillRef.New(invoice));
 

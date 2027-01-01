@@ -53,7 +53,7 @@ internal sealed class PurchaseAccountsDayBookSource(HospitalDbContext db, ISetti
 
     /// <summary>
     /// A posted goods receipt as a purchase (pure, unit-tested): the supplier's invoice, its taxable value and input GST by
-    /// rate and its round-off, which add up to what the receipt owes the supplier (<see cref="GoodsReceiptNote.NetAmount"/>).
+    /// rate, its transportation and its round-off, which add up to what the receipt owes the supplier (<see cref="GoodsReceiptNote.NetAmount"/>).
     /// </summary>
     /// <param name="vendorState">The state on the vendor's address, used when the vendor has no GSTIN.</param>
     public static PurchaseEntry Entry(GoodsReceiptNote receipt, string vendorName, string? vendorGstin, string? vendorState, bool pharmacyStore) =>
@@ -67,5 +67,11 @@ internal sealed class PurchaseAccountsDayBookSource(HospitalDbContext db, ISetti
             receipt.VendorInvoiceDate,
             pharmacyStore,
             SupplierTax.ByRate(receipt.Lines.Select(l => (l.GstRate, l.TaxableAmount, l.CgstAmount, l.SgstAmount, l.IgstAmount))),
-            receipt.RoundOff);
+            receipt.RoundOff)
+        {
+            Transport = receipt.TransportAmount,
+            TransportTax = receipt.TransportTax() is { Gst: > 0 } tax
+                ? new SupplierTaxLine(receipt.TransportGstRate, tax.Taxable, tax.Cgst, tax.Sgst, tax.Igst)
+                : null,
+        };
 }

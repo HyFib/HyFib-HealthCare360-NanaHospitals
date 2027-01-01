@@ -104,6 +104,26 @@ export interface ColdChainExcursionDto {
   batches: ColdChainHeldBatchDto[];
 }
 
+/** A cold-chain medicine of a store, with the refrigerator and the rack it is kept on (none until it is given a place). */
+export interface ColdStoragePlaceDto {
+  storeId: string;
+  storeName: string;
+  itemId: string;
+  itemCode: string;
+  itemName: string;
+  baseUnit: string;
+  onHand: number;
+  unitId: string | null;
+  unitName: string | null;
+  /** False when its refrigerator is out of use: the stock was moved, and the place needs setting again. */
+  unitInUse: boolean;
+  rack: string | null;
+  version: number | null;
+}
+
+/** The longest name of a rack the server keeps. */
+export const MAX_RACK_LENGTH = 40;
+
 export type ColdChainHoldStatus = 'Pending' | 'Released' | 'Discarded';
 
 export interface ColdChainHeldBatchDto {
@@ -192,6 +212,11 @@ export const coldChainQueries = {
       queryFn: ({ signal }) =>
         api.get<ColdChainExcursionDto[]>(`${BASE}/excursions`, { query: { storeId, openOnly }, signal }),
     }),
+  places: (storeId?: string) =>
+    queryOptions({
+      queryKey: [...coldChainKeys.all, 'places', storeId ?? null],
+      queryFn: ({ signal }) => api.get<ColdStoragePlaceDto[]>(`${BASE}/places`, { query: { storeId }, signal }),
+    }),
 };
 
 export const coldChainApi = {
@@ -206,6 +231,10 @@ export const coldChainApi = {
     api.post<TemperatureReadingRecorded>(`${BASE}/units/${unitId}/readings`, body),
   issueLoggerKey: (unitId: string) => api.post<ColdChainLoggerKey>(`${BASE}/units/${unitId}/logger-key`, {}),
   revokeLoggerKey: (unitId: string) => api.post<void>(`${BASE}/units/${unitId}/logger-key/revoke`, {}),
+  savePlace: (
+    place: Pick<ColdStoragePlaceDto, 'storeId' | 'itemId' | 'version'>,
+    body: { unitId: string; rack: string },
+  ) => api.put<void>(`${BASE}/places/${place.storeId}/${place.itemId}`, { ...body, version: place.version }),
   recordAction: (excursionId: string, action: string) =>
     api.post<void>(`${BASE}/excursions/${excursionId}/action`, { action }),
   /** Asks a second person to release a held batch as usable (202, an approval). */

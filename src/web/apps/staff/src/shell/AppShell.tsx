@@ -21,7 +21,7 @@ import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { useFeatureSwitches } from '@/lib/features';
 import { usePublicSettings } from '@/lib/lookups';
 import { moduleManifests } from '@/lib/moduleRegistry';
-import { matchLink, NAV_SECTIONS, visibleModules } from '@/lib/modules';
+import { matchLink, menuModules, NAV_SECTIONS, visibleModules } from '@/lib/modules';
 import { AssistantButton } from './assistant/AssistantButton';
 import { BackButton } from './BackButton';
 import { BrandMark } from './BrandMark';
@@ -118,7 +118,7 @@ export function AppShell({ children }: { children: ReactNode }) {
   const settings = usePublicSettings();
   const features = useFeatureSwitches();
 
-  const modules = useMemo(() => visibleModules(user, moduleManifests, features), [user, features]);
+  const modules = useMemo(() => menuModules(visibleModules(user, moduleManifests, features)), [user, features]);
   const current = useMemo(() => matchLink(pathname, modules), [pathname, modules]);
   const [openCategories, setOpenCategories] = useState<string[]>([]);
 

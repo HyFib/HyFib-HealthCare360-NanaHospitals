@@ -80,6 +80,8 @@ const manifest: ModuleManifest = {
       label: 'Internal audits',
       to: '/quality/audits',
       permission: Q.incidentsReport,
+      // Not at the pharmacy's counter: the hospital keeps the audits with its masters (30 Dec 2026).
+      audience: 'not-counter',
       keywords: ['audit', 'nabh', 'checklist', 'findings', 'aac', 'cop', 'mom', 'hic', 'fms', 'self-assessment'],
     },
     {

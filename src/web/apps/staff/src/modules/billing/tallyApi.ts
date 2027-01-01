@@ -271,6 +271,8 @@ export interface TallyLedgerMap {
   sundryCreditors: string;
   /** Goods bought (a goods receipt's taxable value), per GST rate with `salesLedgerPerGstRate`. */
   purchases: string;
+  /** The transportation a supplier charged on its invoice. */
+  transportation: string;
   purchasesFrom: TallyPurchaseStores;
   pharmacy: TallyCounterLedgers;
   canteen: TallyCounterLedgers;

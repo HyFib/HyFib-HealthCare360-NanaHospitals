@@ -25,10 +25,21 @@ public static class InpatientPermissions
     /// The live bed board: every ward's beds, their state and who is in them. Kept apart from
     /// <see cref="AdmissionsRead"/> so that a desk can admit a patient (choosing among the vacant beds, then printing the
     /// slip and the wristband) without watching the board: at Nana Hospitals the IP coordinator watches it, not reception
-    /// (December 2026). The front office does not get it by default; the ward team, billing and the other roles that read
-    /// admissions do.
+    /// (December 2026). Neither the front office nor the pharmacist gets it by default; the ward team, billing and the other
+    /// roles that read admissions do.
     /// </summary>
     public const string BedBoardRead = "inpatient.bedboard.read";
+
+    /// <summary>
+    /// The patients in the hospital, looked up by name to send medicines to their bed, and the discharges in progress. Kept
+    /// apart from <see cref="AdmissionsRead"/> so that the pharmacy counter can issue to a ward without the census and the
+    /// admissions screens: at Nana Hospitals the pharmacy's masters watch those (December 2026), and hold
+    /// <see cref="AdmissionsRead"/> for it.
+    /// </summary>
+    public const string AdmittedLookup = "inpatient.admitted.lookup";
+
+    /// <summary>Who may look up an admitted patient and see the discharges in progress.</summary>
+    internal static readonly string[] AdmittedReaders = [AdmissionsRead, AdmittedLookup];
 
     public const string Admit = "inpatient.admissions.admit";
     public const string Transfer = "inpatient.admissions.transfer";
@@ -58,10 +69,12 @@ public static class InpatientPermissions
     [
         new(AdmissionsRead, "In-patients", "View admissions, discharges and census statistics",
             [SystemRoles.FrontOffice, SystemRoles.Nurse, SystemRoles.Doctor, SystemRoles.HospitalAdmin, SystemRoles.Billing, SystemRoles.Cashier,
-             SystemRoles.InsuranceDesk, SystemRoles.Pharmacist, SystemRoles.Dietitian, SystemRoles.MrdOfficer]),
+             SystemRoles.InsuranceDesk, SystemRoles.Dietitian, SystemRoles.MrdOfficer]),
         new(BedBoardRead, "In-patients", "View the live bed board: every ward's beds, their state and who is in them",
             [SystemRoles.Nurse, SystemRoles.Doctor, SystemRoles.HospitalAdmin, SystemRoles.Billing, SystemRoles.Cashier,
-             SystemRoles.InsuranceDesk, SystemRoles.Pharmacist, SystemRoles.Dietitian, SystemRoles.MrdOfficer]),
+             SystemRoles.InsuranceDesk, SystemRoles.Dietitian, SystemRoles.MrdOfficer]),
+        new(AdmittedLookup, "In-patients", "Look up the patients in the hospital to issue medicines to them, and see the discharges in progress",
+            [SystemRoles.Pharmacist]),
         new(Admit, "In-patients", "Admit patients, edit and cancel admissions",
             [SystemRoles.FrontOffice, SystemRoles.Nurse, SystemRoles.Doctor, SystemRoles.HospitalAdmin]),
         new(Transfer, "In-patients", "Transfer patients between beds and wards",

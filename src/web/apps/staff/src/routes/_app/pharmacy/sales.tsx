@@ -1,9 +1,10 @@
 import { Button, Caption1, Field, Input, SearchBox, Select, Switch, Text, tokens } from '@fluentui/react-components';
-import { CartRegular } from '@fluentui/react-icons';
+import { ArrowUndoRegular, CartRegular } from '@fluentui/react-icons';
 import { formatDate, formatDateOnly, formatInr, formatTime, humanize, todayIso, useSearchText } from '@hc360/core';
 import { DataTable, FilterBar, Page, PageHeader, Section, StatusBadge } from '@hc360/ui';
 import { useQuery } from '@tanstack/react-query';
 import { createFileRoute, useNavigate } from '@tanstack/react-router';
+import { useState } from 'react';
 import { usePermission } from '@/lib/permissions';
 import { StorePicker } from '@/modules/inventory/StorePicker';
 import { useWorkingStore } from '@/modules/inventory/stores';
@@ -27,8 +28,13 @@ const DATE = /^\d{4}-\d{2}-\d{2}$/;
  */
 const FILTER_STATUSES: readonly SaleStatus[] = SALE_STATUSES.filter((s) => s !== 'PartiallyPaid');
 
+/** How far back the list looks for the invoice when a return is being taken, until the dates are changed. */
+const RETURN_DAYS = 30;
+
 interface SalesSearch extends SaleFilters {
   id?: string;
+  /** Taking a return: the last month's invoices, each with its Return items button. */
+  forReturn?: boolean;
 }
 
 export const Route = createFileRoute('/_app/pharmacy/sales')({
@@ -42,6 +48,7 @@ export const Route = createFileRoute('/_app/pharmacy/sales')({
     search: typeof s.search === 'string' && s.search ? s.search : undefined,
     page: typeof s.page === 'number' && s.page > 1 ? s.page : undefined,
     id: typeof s.id === 'string' && s.id ? s.id : undefined,
+    forReturn: s.forReturn === true || s.forReturn === 'true' ? true : undefined,
   }),
   component: SalesPage,
 });
@@ -58,34 +65,59 @@ function SalesPage() {
   const search = Route.useSearch();
   const navigate = useNavigate({ from: Route.fullPath });
   const canSell = usePermission(P.sales);
+  const canReturn = usePermission(P.returns);
   const working = useWorkingStore('pharmacy-op', { type: 'Pharmacy' });
   const [term, setTerm] = useSearchText(search.search, (text) =>
     navigate({ search: (prev) => ({ ...prev, search: text, page: undefined }), replace: true }),
   );
   const today = todayIso();
 
-  const { id, ...filters } = search;
-  const sales = useQuery(pharmacyQueries.sales(filters));
+  const { id, forReturn, ...filters } = search;
+  const returning = forReturn === true && canReturn;
+  // A customer rarely brings medicines back the day they were sold, so a return looks through the last month.
+  const from = search.from ?? (returning ? todayIso(-RETURN_DAYS) : today);
+  const to = search.to ?? (returning ? today : from);
+  const sales = useQuery(pharmacyQueries.sales(returning ? { ...filters, from, to } : filters));
   const set = (patch: Partial<SalesSearch>) =>
     void navigate({ search: (prev) => ({ ...prev, ...patch, page: undefined }) });
-  const from = search.from ?? today;
-  const to = search.to ?? search.from ?? today;
+  /** The invoice whose Return items button was pressed: its return form opens with it. */
+  const [returnOf, setReturnOf] = useState<string | null>(null);
 
   return (
     <Page>
       <PageHeader
-        title="Invoices and returns"
+        title={returning ? 'Take a return' : 'Invoices and returns'}
         subtitle={
-          from === today && to === today
-            ? "Today's pharmacy invoices. Open one to reprint, take back items or collect a balance."
-            : `From ${formatDateOnly(from)} to ${formatDateOnly(to)}`
+          returning
+            ? 'Find the invoice by its number, the customer or the UHID, then press Return items and enter what came back.'
+            : from === today && to === today
+              ? "Today's pharmacy invoices. Open one to reprint, take back items or collect a balance."
+              : `From ${formatDateOnly(from)} to ${formatDateOnly(to)}`
         }
         actions={
-          canSell && (
-            <Button appearance="primary" icon={<CartRegular />} onClick={() => void navigate({ to: '/pharmacy/sale' })}>
-              New counter sale
-            </Button>
-          )
+          <>
+            {returning ? (
+              <Button onClick={() => void navigate({ search: {} })}>All invoices</Button>
+            ) : (
+              canReturn && (
+                <Button
+                  icon={<ArrowUndoRegular />}
+                  onClick={() => void navigate({ search: { search: search.search, forReturn: true } })}
+                >
+                  Take a return
+                </Button>
+              )
+            )}
+            {canSell && (
+              <Button
+                appearance="primary"
+                icon={<CartRegular />}
+                onClick={() => void navigate({ to: '/pharmacy/sale' })}
+              >
+                New counter sale
+              </Button>
+            )}
+          </>
         }
       />
       <Section flush>
@@ -217,8 +249,29 @@ function SalesPage() {
               render: (s) => <StatusBadge status={s.status} label={STATUS_LABEL[s.status] ?? humanize(s.status)} />,
             },
           ]}
+          rowActions={
+            returning
+              ? (s) =>
+                  s.status !== 'Cancelled' && (
+                    <Button
+                      size="small"
+                      icon={<ArrowUndoRegular />}
+                      onClick={() => {
+                        setReturnOf(s.id);
+                        void navigate({ search: (prev) => ({ ...prev, id: s.id }) });
+                      }}
+                    >
+                      Return items
+                    </Button>
+                  )
+              : undefined
+          }
           emptyTitle="No invoices match"
-          emptyDescription="Change the dates or the filters. Invoices appear here as soon as a sale or a prescription is billed."
+          emptyDescription={
+            returning
+              ? 'Type the whole invoice number to find it whatever its date, or change the dates.'
+              : 'Change the dates or the filters. Invoices appear here as soon as a sale or a prescription is billed.'
+          }
           emptyAction={
             canSell ? (
               <Button
@@ -237,7 +290,14 @@ function SalesPage() {
         />
       </Section>
       {id && (
-        <SaleDrawer saleId={id} onClose={() => void navigate({ search: (prev) => ({ ...prev, id: undefined }) })} />
+        <SaleDrawer
+          saleId={id}
+          startReturn={returnOf === id}
+          onClose={() => {
+            setReturnOf(null);
+            void navigate({ search: (prev) => ({ ...prev, id: undefined }) });
+          }}
+        />
       )}
     </Page>
   );

@@ -100,7 +100,7 @@ internal sealed class PurchaseRegisterReport : ReportDefinition
         "Purchase report",
         ReportCategory.Purchase,
         "Every supplier invoice received into stock in the period, with its taxable value, CGST, SGST or IGST and total, by supplier and store.",
-        "Goods receipts posted and received in the period (draft and cancelled receipts are left out). Taxable value is after trade discount; the invoice total is taxable value plus GST and the rupee round-off. " +
+        "Goods receipts posted and received in the period (draft and cancelled receipts are left out). Taxable value is after trade discount; the invoice total is taxable value plus GST, the transportation the supplier charged and the rupee round-off. GST the supplier charged on the transportation is in the CGST and SGST (or IGST), as on its invoice. " +
         "Purchase returns are in the Purchase return report, and the supplier's running account in the Supplier ledger report.",
         Audience.Pharmacy,
         [P.Period(), P.Facility(), P.Store(), P.Vendor()],
@@ -118,6 +118,7 @@ internal sealed class PurchaseRegisterReport : ReportDefinition
             C.Money("cgst", "CGST"),
             C.Money("sgst", "SGST"),
             C.Money("igst", "IGST"),
+            C.Money("transport", "Transportation"),
             C.Money("roundOff", "Round off"),
             C.Money("total", "Invoice total"),
         ],
@@ -132,20 +133,21 @@ internal sealed class PurchaseRegisterReport : ReportDefinition
             orderby g.ReceivedOn, g.Number
             select new InvoiceRow(
                 g.Number, g.ReceivedOn, g.VendorInvoiceNumber, g.VendorInvoiceDate, v.Name, v.Gstin, g.StoreId, g.GrossAmount, g.DiscountAmount, g.TaxableAmount,
-                g.CgstAmount, g.SgstAmount, g.IgstAmount, g.RoundOff, g.NetAmount),
+                g.CgstAmount, g.SgstAmount, g.IgstAmount, g.TransportAmount, g.RoundOff, g.NetAmount),
             ct);
         var stores = await Names.StoresAsync(ctx, invoices.Select(i => (Guid?)i.StoreId), ct);
         var rows = invoices
             .Select(i => new object?[]
             {
-                i.Grn, i.ReceivedOn, i.Invoice, i.InvoiceDate, i.Vendor, i.Gstin, Labels.Name(stores, i.StoreId), i.Gross, i.Discount, i.Taxable, i.Cgst, i.Sgst, i.Igst, i.RoundOff, i.Total,
+                i.Grn, i.ReceivedOn, i.Invoice, i.InvoiceDate, i.Vendor, i.Gstin, Labels.Name(stores, i.StoreId), i.Gross, i.Discount, i.Taxable, i.Cgst, i.Sgst, i.Igst, i.Transport,
+                i.RoundOff, i.Total,
             })
             .ToList();
 
         return new ReportData(rows)
         {
             Totals = ["Total", null, null, null, null, null, null, invoices.Sum(i => i.Gross), invoices.Sum(i => i.Discount), invoices.Sum(i => i.Taxable), invoices.Sum(i => i.Cgst),
-                invoices.Sum(i => i.Sgst), invoices.Sum(i => i.Igst), invoices.Sum(i => i.RoundOff), invoices.Sum(i => i.Total)],
+                invoices.Sum(i => i.Sgst), invoices.Sum(i => i.Igst), invoices.Sum(i => i.Transport), invoices.Sum(i => i.RoundOff), invoices.Sum(i => i.Total)],
             Summary =
             [
                 new("invoices", "Supplier invoices", invoices.Count, ReportValueType.Integer),
@@ -157,7 +159,7 @@ internal sealed class PurchaseRegisterReport : ReportDefinition
 
     private sealed record InvoiceRow(
         string Grn, DateOnly ReceivedOn, string Invoice, DateOnly? InvoiceDate, string Vendor, string? Gstin, Guid StoreId, decimal Gross, decimal Discount, decimal Taxable,
-        decimal Cgst, decimal Sgst, decimal Igst, decimal RoundOff, decimal Total);
+        decimal Cgst, decimal Sgst, decimal Igst, decimal Transport, decimal RoundOff, decimal Total);
 }
 
 /// <summary>RPT-04: purchase returns (debit notes) to suppliers.</summary>

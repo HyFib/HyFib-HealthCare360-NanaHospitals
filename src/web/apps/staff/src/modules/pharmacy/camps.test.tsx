@@ -3,11 +3,12 @@ import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { ReactNode } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import type { StoreDto } from '@/modules/inventory/api';
 import { PHARMACY_ANSWERS } from '@/test/accessibility/fixtures/pharmacy';
 import { fakeServer, openScreen, SCREEN_TESTS, SLOW, stubBrowserApis } from '@/test/appScreen';
 import { ANSWERS as PHARMACY_RECORDS, CAMP, CAMPS } from '@/test/roleAccess/pharmacy';
 import { RECORD_ID } from '@/test/roleAccessIds';
-import { campReportSearch, stillOut, type CampIssueRequest } from './camps';
+import { campReportSearch, campStores, stillOut, type CampIssueRequest } from './camps';
 
 // Medicines given free of cost at a medical camp: the camps list, a camp opened with what it gave, the medicines that went
 // out, what came back, and taking back what came home unused, sent as the server expects. No bill is made at any step.
@@ -27,6 +28,16 @@ describe('camp helpers', () => {
   it('counts what is still at the camp and never below nothing', () => {
     expect(stillOut({ quantity: 300, returnedQuantity: 40 })).toBe(260);
     expect(stillOut({ quantity: 10, returnedQuantity: 12 })).toBe(0);
+  });
+
+  it('takes the medicines from the OP pharmacy, not the IP pharmacy', () => {
+    const store = (code: string) => ({ id: code, code, name: code, isActive: true }) as StoreDto;
+    const op = store('OPPH');
+    const ip = store('IPPH');
+    expect(campStores([ip, op])).toEqual([op]);
+    // A camp already planned from the IP pharmacy keeps it, and a hospital with no other pharmacy has it to choose.
+    expect(campStores([ip, op], 'IPPH')).toEqual([ip, op]);
+    expect(campStores([ip])).toEqual([ip]);
   });
 
   it('opens a camp report on the camp day', () => {

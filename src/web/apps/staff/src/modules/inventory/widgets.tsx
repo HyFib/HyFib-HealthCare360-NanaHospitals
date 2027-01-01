@@ -4,7 +4,7 @@ import { formatInr } from '@hc360/core';
 import { ErrorState, Section } from '@hc360/ui';
 import { useQuery } from '@tanstack/react-query';
 import { useNavigate } from '@tanstack/react-router';
-import { usePermission } from '@/lib/permissions';
+import { usePermission, usePharmacyLogin } from '@/lib/permissions';
 import { pharmacyQueries } from '@/modules/pharmacy/api';
 import { PHARMACY_PERMISSIONS } from '@/modules/pharmacy/permissions';
 import { inventoryQueries, type ExpiringBatch } from './api';
@@ -62,6 +62,10 @@ export function NearExpiryStockWidget() {
     PHARMACY_PERMISSIONS.sales,
     PHARMACY_PERMISSIONS.ipIssue,
   ]);
+  // The pharmacy knows it by the reports it opens (Nana Hospitals, Dec 2026); the description says what the figures are.
+  const atPharmacy = usePharmacyLogin();
+  const title = atPharmacy ? 'Inventory reports' : 'Near-expiry stock';
+  const stores = canReadStock ? 'All stores' : 'Pharmacy stores';
   const report = useQuery({ ...inventoryQueries.nearExpiry(null, 90), enabled: canReadStock });
   const pharmacy = useQuery({ ...pharmacyQueries.dashboard(null), enabled: !canReadStock && canReadPharmacy });
 
@@ -71,7 +75,7 @@ export function NearExpiryStockWidget() {
       <ErrorState
         error={error}
         onRetry={() => void (canReadStock ? report.refetch() : pharmacy.refetch())}
-        title="Near-expiry stock"
+        title={title}
       />
     );
   }
@@ -82,8 +86,8 @@ export function NearExpiryStockWidget() {
 
   return (
     <Section
-      title="Near-expiry stock"
-      description={canReadStock ? 'All stores, next 90 days' : 'Pharmacy stores, next 90 days'}
+      title={title}
+      description={atPharmacy ? `Near-expiry stock: ${stores.toLowerCase()}, next 90 days` : `${stores}, next 90 days`}
       actions={
         canReadStock ? (
           <Button

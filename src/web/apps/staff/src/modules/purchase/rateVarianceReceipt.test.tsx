@@ -114,6 +114,13 @@ describe('a receipt priced above its purchase order', SCREEN_TESTS, () => {
     const rate = screen.getAllByRole('spinbutton', { name: `Rate of ${FIRST.itemName}` })[0]!;
     await user.clear(rate);
     await user.type(rate, '15');
+    // The transportation printed on the invoice, entered among its totals.
+    await user.type(screen.getByRole('spinbutton', { name: 'Transportation charged on the invoice' }), '120.5');
+    const transportGst = screen.getByRole('combobox', { name: 'GST charged on the transportation' });
+    expect(transportGst).toHaveDisplayValue('Without GST');
+    await user.selectOptions(transportGst, 'With GST 18%');
+    expect(screen.getByText(/18% GST on it/)).toBeInTheDocument();
+    expect(screen.getByText('₹21.69')).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'Save as draft' }));
 
     // The server names the lines: the order's rate and discount, the receipt's, and what is above it.
@@ -147,6 +154,8 @@ describe('a receipt priced above its purchase order', SCREEN_TESTS, () => {
       purchaseOrderId: ORDER.id,
       vendorInvoiceNumber: 'INV-77',
       sendForApproval: false,
+      transportAmount: 120.5,
+      transportGstRate: 18,
       rateVarianceReason: 'The supplier raised the price of this batch.',
     });
     expect((asked.lines as { purchaseOrderLineId: string; rate: number }[])[0]).toMatchObject({
@@ -273,16 +282,32 @@ describe('a receipt priced above its purchase order', SCREEN_TESTS, () => {
     await user.type(screen.getByRole('combobox', { name: /that is not on the order/ }), 'Domp');
     await user.click(await screen.findByRole('option', { name: /Domperidone 10 mg tablet/ }, SLOW));
     expect(await screen.findByText('Not on the order')).toBeInTheDocument();
+    // The bill's strips hold 15, not the item master's 10: 7 of them are 105 tablets. An ordered line has no such field.
+    await user.type(screen.getByRole('spinbutton', { name: `Units in one strip or pack of ${extra.name}` }), '15');
+    expect(screen.queryByRole('spinbutton', { name: `Units in one strip or pack of ${FIRST.itemName}` })).toBeNull();
     await user.type(screen.getByRole('spinbutton', { name: `Quantity of ${extra.name}` }), '7');
+    expect(screen.getByText(/^105 into stock at/)).toBeInTheDocument();
     await user.type(screen.getByRole('spinbutton', { name: `Rate of ${extra.name}` }), '33');
     await user.click(screen.getByRole('button', { name: 'Save as draft' }));
 
     await waitFor(() => expect(notify.success).toHaveBeenCalled(), SLOW);
     const sent = server.requests.find((r) => r.method === 'POST' && r.path === '/api/v1/purchase/grns')!.body as {
-      lines: { itemId: string; purchaseOrderLineId: string | null; quantity: number; rate: number }[];
+      lines: {
+        itemId: string;
+        purchaseOrderLineId: string | null;
+        quantity: number;
+        rate: number;
+        unitsPerPack: number | null;
+      }[];
     };
-    expect(sent.lines[0]).toMatchObject({ purchaseOrderLineId: FIRST.id });
-    expect(sent.lines.at(-1)).toMatchObject({ itemId: extra.id, purchaseOrderLineId: null, quantity: 7, rate: 33 });
+    expect(sent.lines[0]).toMatchObject({ purchaseOrderLineId: FIRST.id, unitsPerPack: null });
+    expect(sent.lines.at(-1)).toMatchObject({
+      itemId: extra.id,
+      purchaseOrderLineId: null,
+      quantity: 7,
+      rate: 33,
+      unitsPerPack: 15,
+    });
   });
 
   it('offers only the free goods the order still promises on a later receipt of a scheme line', async () => {

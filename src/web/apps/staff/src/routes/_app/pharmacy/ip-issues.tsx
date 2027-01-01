@@ -157,16 +157,13 @@ function IpIssuesPage() {
           size="small"
           columns={[
             { key: 'when', header: 'Issued', width: 170, render: (i) => formatDateTime(i.issuedAt) },
-            { key: 'no', header: 'Issue', render: (i) => <Text font="monospace">{i.number}</Text> },
+            { key: 'no', header: 'Issue no.', render: (i) => <Text font="monospace">{i.number}</Text> },
             {
               key: 'patient',
               header: 'Patient',
-              render: (i) => (
-                <span>
-                  <Text weight="semibold">{i.patientName}</Text> <Caption1>{i.uhid}</Caption1>
-                </span>
-              ),
+              render: (i) => <Text weight="semibold">{i.patientName}</Text>,
             },
+            { key: 'uhid', header: 'UHID', fitContent: true, render: (i) => <Text font="monospace">{i.uhid}</Text> },
             {
               key: 'source',
               header: 'Against',
@@ -239,9 +236,8 @@ function IssueDrawer({ issueId, onClose }: { issueId: string; onClose: () => voi
               canDecide={canApproveRefund}
             />
             <DetailGrid>
-              <Detail label="Patient">
-                {i.patient.fullName} ({i.patient.uhid})
-              </Detail>
+              <Detail label="Patient">{i.patient.fullName}</Detail>
+              <Detail label="Patient UHID">{i.patient.uhid}</Detail>
               <Detail label="Issued">{formatDateTime(i.issuedAt)}</Detail>
               <Detail label="Issued by">{i.issuedBy}</Detail>
               <Detail label="Charged to the IP account">{formatInr(i.totalAmount)}</Detail>
@@ -510,6 +506,9 @@ function WardReturnDialog({ issue, onClose }: { issue: IpIssueDetail; onClose: (
         <DialogBody>
           <DialogTitle>Take back from the ward</DialogTitle>
           <DialogContent style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+            <Text>
+              <strong>{issue.patient.fullName}</strong>, UHID {issue.patient.uhid}, issue {issue.number}
+            </Text>
             <Caption1>
               Sealed, in-date packs go back on the shelf at once. Opened, damaged or expired ones are credited to the
               patient and written off, which another pharmacist approves first. A whole line returned before billing

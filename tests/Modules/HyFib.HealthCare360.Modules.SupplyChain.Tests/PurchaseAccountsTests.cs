@@ -56,6 +56,49 @@ public sealed class PurchaseAccountsTests
     }
 
     [Fact]
+    public void Transportation_is_added_after_the_gst_and_before_the_round_off_with_no_gst_of_its_own()
+    {
+        var without = Receipt();
+        var receipt = Receipt();
+        receipt.TransportAmount = 120.35m;
+        receipt.Recalculate();
+
+        var before = receipt.TaxableAmount + receipt.CgstAmount + receipt.SgstAmount + 120.35m;
+        receipt.NetAmount.ShouldBe(Math.Round(before, 0, MidpointRounding.AwayFromZero));
+        receipt.RoundOff.ShouldBe(receipt.NetAmount - before);
+        (receipt.TaxableAmount, receipt.CgstAmount, receipt.SgstAmount).ShouldBe((without.TaxableAmount, without.CgstAmount, without.SgstAmount));
+
+        var entry = PurchaseAccountsDayBookSource.Entry(receipt, "Sri Balaji Pharma", "33AABCS1234K1Z5", null, pharmacyStore: true);
+        entry.Transport.ShouldBe(120.35m);
+        entry.Total.ShouldBe(receipt.NetAmount);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void The_gst_charged_on_the_transportation_is_in_the_receipts_gst_and_is_input_gst_of_its_own_rate(bool interState)
+    {
+        var without = Receipt(interState);
+        var receipt = Receipt(interState);
+        (receipt.TransportAmount, receipt.TransportGstRate) = (1_000.50m, 18m);
+        receipt.Recalculate();
+
+        // 18% of 1,000.50 is 180.09: 90.05 and 90.04, or all of it as IGST.
+        var (cgst, sgst, igst) = (receipt.CgstAmount - without.CgstAmount, receipt.SgstAmount - without.SgstAmount, receipt.IgstAmount - without.IgstAmount);
+        (cgst + sgst, igst).ShouldBe(interState ? (0m, 180.09m) : (180.09m, 0m));
+        Math.Abs(cgst - sgst).ShouldBeLessThanOrEqualTo(0.01m);
+        receipt.TaxableAmount.ShouldBe(without.TaxableAmount);
+        var before = receipt.TaxableAmount + receipt.CgstAmount + receipt.SgstAmount + receipt.IgstAmount + 1_000.50m;
+        receipt.NetAmount.ShouldBe(Math.Round(before, 0, MidpointRounding.AwayFromZero));
+
+        var entry = PurchaseAccountsDayBookSource.Entry(receipt, "Sri Balaji Pharma", "33AABCS1234K1Z5", null, pharmacyStore: true);
+        entry.TransportTax.ShouldBe(new SupplierTaxLine(18m, 1_000.50m, cgst, sgst, igst));
+        entry.Tax.ShouldNotContain(t => t.GstRate == 18m);
+        entry.Total.ShouldBe(receipt.NetAmount);
+        PurchaseAccountsDayBookSource.Entry(without, "Sri Balaji Pharma", null, null, pharmacyStore: true).TransportTax.ShouldBeNull();
+    }
+
+    [Fact]
     public void A_supplier_in_another_state_charges_igst()
     {
         var receipt = Receipt(interState: true);

@@ -3,8 +3,8 @@
   "version": 1,
   "totals": {
     "roles": 32,
-    "permissions": 320,
-    "guardedEndpoints": 1938,
+    "permissions": 321,
+    "guardedEndpoints": 1942,
     "approvalKinds": 96
   },
   "security": {
@@ -24,7 +24,7 @@
       "defaultPermissions": [
         "*"
       ],
-      "endpoints": 1938,
+      "endpoints": 1942,
       "mfa": "required-by-role",
       "canBeTurnedOff": false
     },
@@ -265,7 +265,7 @@
         "visits.manage",
         "visits.read"
       ],
-      "endpoints": 1422,
+      "endpoints": 1426,
       "mfa": "required-by-role",
       "canBeTurnedOff": true
     },
@@ -463,7 +463,7 @@
         "visits.manage",
         "visits.read"
       ],
-      "endpoints": 589,
+      "endpoints": 590,
       "mfa": "optional",
       "canBeTurnedOff": true
     },
@@ -638,8 +638,7 @@
         "files.read",
         "files.write",
         "hr.self",
-        "inpatient.admissions.read",
-        "inpatient.bedboard.read",
+        "inpatient.admitted.lookup",
         "integrations.labels.print",
         "inventory.cold_chain.manage",
         "inventory.cold_chain.record",
@@ -670,7 +669,7 @@
         "tasks.work",
         "visits.read"
       ],
-      "endpoints": 275,
+      "endpoints": 261,
       "mfa": "optional",
       "canBeTurnedOff": true
     },
@@ -861,7 +860,7 @@
         "tasks.read",
         "tasks.work"
       ],
-      "endpoints": 207,
+      "endpoints": 211,
       "mfa": "optional",
       "canBeTurnedOff": true
     },
@@ -885,7 +884,7 @@
         "tasks.read",
         "tasks.work"
       ],
-      "endpoints": 175,
+      "endpoints": 178,
       "mfa": "optional",
       "canBeTurnedOff": true
     },
@@ -3220,8 +3219,7 @@
         "HospitalAdmin",
         "InsuranceDesk",
         "MrdOfficer",
-        "Nurse",
-        "Pharmacist"
+        "Nurse"
       ],
       "administrative": false,
       "endpoints": 21
@@ -3240,6 +3238,16 @@
       "endpoints": 6
     },
     {
+      "name": "inpatient.admitted.lookup",
+      "area": "In-patients",
+      "description": "Look up the patients in the hospital to issue medicines to them, and see the discharges in progress",
+      "defaultRoles": [
+        "Pharmacist"
+      ],
+      "administrative": false,
+      "endpoints": 3
+    },
+    {
       "name": "inpatient.bedboard.read",
       "area": "In-patients",
       "description": "View the live bed board: every ward's beds, their state and who is in them",
@@ -3251,8 +3259,7 @@
         "HospitalAdmin",
         "InsuranceDesk",
         "MrdOfficer",
-        "Nurse",
-        "Pharmacist"
+        "Nurse"
       ],
       "administrative": false,
       "endpoints": 1
@@ -3415,7 +3422,7 @@
         "StoreKeeper"
       ],
       "administrative": false,
-      "endpoints": 9
+      "endpoints": 11
     },
     {
       "name": "inventory.cold_chain.record",
@@ -3428,7 +3435,7 @@
         "StoreKeeper"
       ],
       "administrative": false,
-      "endpoints": 5
+      "endpoints": 6
     },
     {
       "name": "inventory.counts",
@@ -3521,7 +3528,7 @@
         "StoreKeeper"
       ],
       "administrative": false,
-      "endpoints": 31
+      "endpoints": 34
     },
     {
       "name": "inventory.transfers",

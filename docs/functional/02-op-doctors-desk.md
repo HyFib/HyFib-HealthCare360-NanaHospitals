@@ -20,12 +20,12 @@ Doctors use most of these screens. Nurses record vitals and read charts; front-o
    - lab, imaging and cardiology tests to Diagnostics (→ see 06-diagnostics.md);
    - surgery to the OT list (→ see 04-operation-theatre.md);
    - physiotherapy and blood to their departments (→ see 05-emergency-and-specialty-care.md).
-7. **Prescription.** The doctor writes the e-prescription, presses **Check safety**, settles any alerts and presses **Sign prescription**. The prescription appears at once in the pharmacy's **Dispensing queue**; for an out-patient its PDF can also go to the patient on WhatsApp.
+7. **Prescription.** The doctor writes the e-prescription, presses **Check safety**, settles any alerts and presses **Sign prescription**. The prescription appears at once in the pharmacy's **Dispensing record**; for an out-patient its PDF can also go to the patient on WhatsApp.
 8. **Follow-up and referral.** The doctor sets the follow-up date and advice, and refers to another department, doctor or hospital if needed.
 9. **Sign.** **Sign encounter** locks the note. Signing books the follow-up reminder (→ see 08-support-and-quality.md, Follow-up calls) and notifies a referred doctor.
 10. **Finish.** Back on the worklist, **Finish** frees the queue for the next patient. Where steps are enforced, **Finish** needs the consultation's outcome: a signed prescription for the visit, or **No medicines prescribed…** recorded on the patient profile (→ see 01-op-front-desk.md, Patient profile).
 11. **Bill.** The cashier opens the visit in **OP billing**, bills the waiting services (consultation, tests, procedures), collects the payment and prints the receipt.
-12. **Medicines.** The pharmacist opens the prescription from the **Dispensing queue**, picks the batches, bills the medicines on the pharmacy's own invoice, takes the payment and hands them over with labels.
+12. **Medicines.** The pharmacist opens the prescription from the **Dispensing record**, picks the batches, bills the medicines on the pharmacy's own invoice, takes the payment and hands them over with labels.
 13. **Tests.** Lab, imaging and cardiology do the work and release the reports (→ see 06-diagnostics.md).
 14. **Results.** Released reports appear under **Results to review** on the worklist and on the home dashboard, critical ones first. The doctor reads each one and presses **Acknowledge**.
 15. **Follow-up.** CRM reminds the patient before the follow-up date (→ see 08-support-and-quality.md, Follow-up calls). At the next visit the consultation's **Previous visit** panel shows what was found and prescribed last time.
@@ -44,7 +44,7 @@ The visit is complete when all its out-patient steps are done (→ see 01-op-fro
 - **Consultation (encounter):** **Not signed** → **Signed** → **Signed, amended**. An amendment by a doctor other than the note's author waits for approval before it applies.
 - **Order:** **Active** → **Completed**, or **Cancelled**. Each line: **Pending** → **In progress** → **Completed**; side exit **Cancelled**.
 - **Prescription:** **Draft** → **Signed** → **Cancelled**. A draft can also be cancelled (discarded). **Repeat** makes a new draft; a refill makes a new signed prescription.
-- **Dispensing queue entry:** **Waiting** → **Partially dispensed** → **Dispensed**. Side exits: closed early (**Dispensed** if anything was given, otherwise **Cancelled**); **Cancelled** when the doctor cancels the prescription.
+- **Dispensing record entry:** **Waiting** → **Partially dispensed** → **Dispensed**. Side exits: closed early (**Dispensed** if anything was given, otherwise **Cancelled**); **Cancelled** when the doctor cancels the prescription.
 - **OP bill:** **Draft** → **Unpaid** → **Partly paid** → **Paid**. Side exits: a draft can be discarded; a final bill can be **Cancelled**, then **Cancelled, refunded** once the money is returned.
 - **Video consultation:** **Scheduled** → **Patient waiting** → **In progress** → **Completed**. Side exits: **Cancelled**; **Missed** (set automatically an hour after the booked end).
 
@@ -465,7 +465,7 @@ The editor appears for doctors (`clinical.prescriptions.write`) and opens the do
   - Only the doctor who wrote the draft can sign it ("Only the prescribing doctor (…) can sign this prescription."); another doctor may edit it. Signing is refused if the doctor's record has no council registration number. There is no co-signature.
   - A change after the check needs a new check: "The prescription changed after the safety check. Check it again before signing." / "The safety check found something new since you reviewed it…"
   - Teleconsultation (Telemedicine Practice Guidelines 2020): medicines on the **Prohibited List** (Schedule X, NDPS) are refused; **List A** medicines are refused in a first teleconsultation that was not by video; **List B**, unlisted and typed medicines are allowed only in a follow-up (the same doctor saw the patient in person within 6 months, for the same ICD-10 category). The refusal names each medicine.
-  - Signing sends the prescription to the pharmacy queue (→ 10. Dispensing queue), writes its H1/X lines into the controlled drug register (→ 7. Controlled drug register), and completes the visit's Consultation step. For an out-patient the PDF goes to the patient on WhatsApp ("prescription shared"); where DSC is required, only after the DSC signature.
+  - Signing sends the prescription to the pharmacy queue (→ 10. Dispensing record), writes its H1/X lines into the controlled drug register (→ 7. Controlled drug register), and completes the visit's Consultation step. For an out-patient the PDF goes to the patient on WhatsApp ("prescription shared"); where DSC is required, only after the DSC signature.
   - A signed prescription cannot be edited: cancel it and write a new one, or **Repeat** it (→ 4. Prescription).
   - Unsaved changes ask before leaving. A draft changed in another window: "Save again to replace the other one."
 
@@ -776,8 +776,8 @@ Shown in the consultation (its signed and cancelled prescriptions; empty "Signed
 - **Open shift**: **Counter** (required) and **Opening cash in the drawer**. As shipped, no counter collection or terminal payment is possible without an open shift. **Close shift** (→ see 07-pharmacy-stores-and-finance.md, Cash shifts).
 - Cash limit (Income-tax Act s.269ST): ₹2,00,000 or more in cash from one patient in a day, on one bill or in one payment is refused. Wallet payments count as cash.
 
-### 10. Dispensing queue
-**Where:** Pharmacy & stores › Pharmacy › Dispensing queue (also the home shortcut **Dispense prescriptions**) · **Route:** `/pharmacy/queue` · **Used by:** Pharmacist (`pharmacy.queue.read`, `pharmacy.dispense` or `pharmacy.ip.issue`)
+### 10. Dispensing record
+**Where:** Pharmacy & stores › Pharmacy › Dispensing record (also the home shortcut **Dispense prescriptions**) · **Route:** `/pharmacy/queue` · **Used by:** Pharmacist (`pharmacy.queue.read`, `pharmacy.dispense` or `pharmacy.ip.issue`)
 
 **Purpose.** The e-prescriptions waiting to be dispensed, oldest first. A prescription arrives here the moment the doctor signs it.
 
@@ -1042,7 +1042,7 @@ Shown in the consultation (its signed and cancelled prescriptions; empty "Signed
 **Quick actions (home page shortcuts)**
 - **My patients** — "Today's queue, results and unsigned work" → My worklist (`clinical.emr.read`).
 - **OP billing** — "Bill a visit and collect payment" → OP billing (`billing.op.create`).
-- **Dispense prescriptions** — "Open the e-prescription queue" → Dispensing queue (`pharmacy.dispense`).
+- **Dispense prescriptions** — "Open the e-prescription queue" → Dispensing record (`pharmacy.dispense`).
 - **Video consultations** — "See who is waiting and join" → Video consultations (`telehealth.consult`; only while video consultations are switched on).
 - The same modules also offer **Collect deposit** (→ see 03-inpatient.md), **Counter sale** (→ see 07-pharmacy-stores-and-finance.md) and **Raise ward indent** (→ see 03-inpatient.md).
 

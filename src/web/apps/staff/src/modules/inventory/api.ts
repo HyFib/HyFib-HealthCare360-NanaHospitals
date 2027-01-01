@@ -1,4 +1,4 @@
-import type { PagedResult } from '@hc360/core';
+import type { DownloadedFile, PagedResult } from '@hc360/core';
 import { keepPreviousData, queryOptions } from '@tanstack/react-query';
 import { api } from '@/lib/api';
 import type { ApprovalRequestDto } from '@/modules/approvals/api';
@@ -296,6 +296,16 @@ export interface LedgerRow {
   counterpartStoreId: string | null;
 }
 
+/** Over every movement the ledger's filters match. Quantities add up only for one item; values, at cost, always do. */
+export interface LedgerTotals {
+  movements: number;
+  items: number;
+  quantityIn: number;
+  quantityOut: number;
+  valueIn: number;
+  valueOut: number;
+}
+
 export interface ReservationRow {
   id: string;
   itemId: string;
@@ -413,7 +423,9 @@ export interface InventorySummary {
   stockValueAtCost: number;
   stockValueAtMrp: number;
   nearExpiryBatches: number;
+  /** At cost. */
   nearExpiryValue: number;
+  nearExpiryValueAtMrp: number;
   expiredBatches: number;
   expiredValue: number;
   itemsBelowReorder: number;
@@ -700,6 +712,10 @@ export interface LedgerFilters {
   desc?: boolean;
 }
 
+/** Every movement the filters match, as a CSV file for Excel; a year at most. */
+export const exportLedger = (filters: Omit<LedgerFilters, 'page' | 'desc'>): Promise<DownloadedFile> =>
+  api.download(`${BASE}/stock/ledger/export`, { query: { ...filters }, timeoutMs: 120_000 });
+
 export const inventoryKeys = {
   all: ['inventory'] as const,
   stores: ['inventory', 'stores'] as const,
@@ -774,6 +790,12 @@ export const inventoryQueries = {
       queryKey: ['inventory', 'stock', 'ledger', filters],
       queryFn: ({ signal }) =>
         api.get<PagedResult<LedgerRow>>(`${BASE}/stock/ledger`, { query: { ...filters, pageSize: 50 }, signal }),
+      placeholderData: keepPreviousData,
+    }),
+  ledgerTotals: (filters: Omit<LedgerFilters, 'page' | 'desc'>) =>
+    queryOptions({
+      queryKey: ['inventory', 'stock', 'ledger', 'totals', filters],
+      queryFn: ({ signal }) => api.get<LedgerTotals>(`${BASE}/stock/ledger/totals`, { query: { ...filters }, signal }),
       placeholderData: keepPreviousData,
     }),
   summary: (storeId?: string | null) =>
