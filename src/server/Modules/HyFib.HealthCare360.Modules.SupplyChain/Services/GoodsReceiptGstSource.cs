@@ -5,7 +5,8 @@ namespace HyFib.HealthCare360.Modules.SupplyChain.Services;
 
 /// <summary>
 /// The stores' posted goods receipts as purchase invoices for GSTR-3B table 4 (input tax credit), by the day the goods
-/// were received (CGST Act s.16(2)(b): credit follows receipt), with the supplier's GSTIN from the vendor master; and the
+/// were received (CGST Act s.16(2)(b): credit follows receipt), with the transportation the supplier charged GST on, and the
+/// supplier's GSTIN from the vendor master; and the
 /// posted debit notes for goods sent back to suppliers, by the day they were posted, as returns that reduce the credit.
 /// </summary>
 internal sealed class GoodsReceiptGstSource(HospitalDbContext db, ISettingsService settings) : IGstPurchaseSource
@@ -14,7 +15,7 @@ internal sealed class GoodsReceiptGstSource(HospitalDbContext db, ISettingsServi
     {
         var receipts = await db.Set<GoodsReceiptNote>().AsNoTracking().IgnoreQueryFilters([HospitalDbContext.FacilityFilter])
             .Where(g => facilityIds.Contains(g.FacilityId) && g.Status == GoodsReceiptStatus.Posted && g.ReceivedOn >= from && g.ReceivedOn <= to)
-            .Select(g => new { g.Id, g.FacilityId, g.StoreId, g.VendorId, g.VendorInvoiceNumber, g.VendorInvoiceDate, g.ReceivedOn, g.TaxableAmount, g.IgstAmount, g.CgstAmount, g.SgstAmount })
+            .Select(g => new { g.Id, g.FacilityId, g.StoreId, g.VendorId, g.VendorInvoiceNumber, g.VendorInvoiceDate, g.ReceivedOn, Taxable = g.TaxableAmount + (g.TransportGstRate > 0 ? g.TransportAmount : 0m), g.IgstAmount, g.CgstAmount, g.SgstAmount })
             .ToListAsync(cancellationToken);
 
         var (start, end) = HospitalClock.Range(from, to);
@@ -57,7 +58,7 @@ internal sealed class GoodsReceiptGstSource(HospitalDbContext db, ISettingsServi
         {
             var vendor = vendors.GetValueOrDefault(g.VendorId);
             purchases.Add(new GstPurchase("grn", g.Id, vendor.Gstin, vendor.Name ?? string.Empty, g.VendorInvoiceNumber, g.VendorInvoiceDate ?? g.ReceivedOn,
-                g.TaxableAmount, g.IgstAmount, g.CgstAmount, g.SgstAmount)
+                g.Taxable, g.IgstAmount, g.CgstAmount, g.SgstAmount)
             {
                 BuyerGstin = await BuyerAsync(g.FacilityId, g.StoreId, g.ReceivedOn),
             });

@@ -354,6 +354,31 @@ public sealed class PharmacyRefundApprovalTests(HospitalServer server)
 
     private static string Detail(ApprovalRequestDto request, string label) => request.Details.Single(d => d.Label == label).Value;
 
+    /// <summary>
+    /// A customer brings medicines back weeks later: the invoice's whole number finds it whatever its date, while the list
+    /// without dates stays today's, and a customer's name still looks within the dates.
+    /// </summary>
+    [Fact]
+    public async Task An_old_invoice_is_found_by_its_whole_number_without_choosing_its_date()
+    {
+        var pharmacist = await server.SignInAsync(HospitalServer.Users.Pharmacist);
+        var medicine = await OwnMedicine.OnTheShelfAsync(server, pharmacist);
+        var sold = await SellAsync(pharmacist, medicine, 1m, PaymentMode.Cash, null);
+        await using (var scope = server.Services.CreateAsyncScope())
+        {
+            var weeksAgo = DateTimeOffset.UtcNow.AddDays(-40);
+            await scope.ServiceProvider.GetRequiredService<HospitalDbContext>().Set<PharmacySale>().IgnoreQueryFilters()
+                .Where(s => s.Id == sold.Id).ExecuteUpdateAsync(u => u.SetProperty(s => s.SoldAt, weeksAgo), Ct);
+        }
+
+        var found = await pharmacist.GetAsync<PagedResult<PharmacySaleListItem>>($"/api/v1/pharmacy/sales?search={sold.InvoiceNumber.ToLowerInvariant()}");
+        found.Items.ShouldHaveSingleItem().Id.ShouldBe(sold.Id);
+        var today = await pharmacist.GetAsync<PagedResult<PharmacySaleListItem>>("/api/v1/pharmacy/sales?pageSize=100");
+        today.Items.ShouldNotContain(s => s.Id == sold.Id);
+        var part = await pharmacist.GetAsync<PagedResult<PharmacySaleListItem>>($"/api/v1/pharmacy/sales?search={sold.InvoiceNumber[..^1]}");
+        part.Items.ShouldNotContain(s => s.Id == sold.Id);
+    }
+
     private static Task<PharmacySaleCreated> SellAsync(ApiClient seller, OwnMedicine medicine, decimal strips, PaymentMode mode, string? reference) =>
         seller.PostAsync<PharmacySaleCreated>("/api/v1/pharmacy/sales/counter", new CounterSaleRequest(
             medicine.StoreId, null, "Walk-in customer", null, null, [new CounterSaleLine(medicine.ItemId, strips, medicine.Batch.BatchId)], 0m,

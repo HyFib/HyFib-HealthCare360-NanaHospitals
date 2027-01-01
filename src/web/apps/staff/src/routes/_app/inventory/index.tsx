@@ -97,10 +97,14 @@ function InventoryOverviewPage() {
             onClick={() => void navigate({ to: '/inventory/reports', search: { tab: 'valuation', ...storeSearch } })}
           />
           <KpiCard
-            label="Expiring in 90 days"
+            label="Expiring in 90 days, at cost"
             value={s ? formatInr(s.nearExpiryValue, { whole: true }) : '…'}
             icon={<CalendarErrorRegular />}
-            hint={s ? `${s.nearExpiryBatches} batches` : undefined}
+            hint={
+              s
+                ? `${s.nearExpiryBatches} batches, ${formatInr(s.nearExpiryValueAtMrp, { whole: true })} at MRP`
+                : undefined
+            }
             onClick={() => void navigate({ to: '/inventory/reports', search: { tab: 'near-expiry', ...storeSearch } })}
           />
           <KpiCard

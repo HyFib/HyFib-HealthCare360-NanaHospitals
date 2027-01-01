@@ -301,6 +301,7 @@ This part covers what every member of staff meets before and around their daily 
 | Dispense prescriptions / Counter sale | Open the e-prescription queue / Sell medicines over the counter | Pharmacist |
 | Raise ward indent | Ask the IP pharmacy for medicines | Nurse, Pharmacist |
 | Raise store indent | Request items from the central store | Nurse, Pharmacist, Store keeper |
+| Stock transfers | Send stock to another store, or receive it | Pharmacist |
 | Collect samples | Draw blood and print tube labels | Nurse, Lab technician |
 | Enter results | Bench worklist and verification | Lab technician, Pathologist |
 | Request blood | Component, units and urgency for a patient | Doctor, Nurse, Blood bank officer |

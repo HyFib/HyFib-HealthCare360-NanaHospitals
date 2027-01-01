@@ -208,8 +208,8 @@ public sealed class InventoryReportService(HospitalDbContext db, TimeProvider ti
             t => t.Status == TransferStatus.InTransit && (storeId == null || t.FromStoreId == storeId || t.ToStoreId == storeId), ct);
 
         return new InventorySummary(
-            Money.Round(atCost), Money.Round(atMrp), nearExpiry.BatchCount, nearExpiry.ValueAtCost, expired.BatchCount, expired.ValueAtCost,
-            reorder.Count, pendingIndents, pendingAdjustments, openOrders, inTransit);
+            Money.Round(atCost), Money.Round(atMrp), nearExpiry.BatchCount, nearExpiry.ValueAtCost, nearExpiry.ValueAtMrp,
+            expired.BatchCount, expired.ValueAtCost, reorder.Count, pendingIndents, pendingAdjustments, openOrders, inTransit);
     }
 
     private static IReadOnlyList<ClassSummary> Summarise(IReadOnlyList<AnalysisRow> rows, Func<AnalysisRow, string> classOf, decimal total) =>

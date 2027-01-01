@@ -293,7 +293,8 @@ export function buildIpIssueSlipHtml(issue: IpIssueDetail, letterhead: Letterhea
     <h2 class="center" style="margin-top:6px">${seller ? 'Tax invoice: ward issue' : 'Ward issue slip'}</h2>
     <table class="meta">
       <tr><td>Issue</td><td><b>${escapeHtml(issue.number)}</b></td><td>Date</td><td>${escapeHtml(formatDateTime(issue.issuedAt))}</td></tr>
-      <tr><td>Patient</td><td>${escapeHtml(issue.patient.fullName)} (${escapeHtml(issue.patient.uhid)})</td><td>${ward?.asRaised ? 'Ward / bed as raised' : 'Ward / bed'}</td><td>${escapeHtml([ward?.wardName, ward?.bedLabel].filter(Boolean).join(' / ') || '—')}</td></tr>
+      <tr><td>Patient</td><td><b>${escapeHtml(issue.patient.fullName)}</b></td><td>UHID</td><td><b>${escapeHtml(issue.patient.uhid)}</b></td></tr>
+      <tr><td>${ward?.asRaised ? 'Ward / bed as raised' : 'Ward / bed'}</td><td>${escapeHtml([ward?.wardName, ward?.bedLabel].filter(Boolean).join(' / ') || '—')}</td><td></td><td></td></tr>
     </table>
     <div class="rule"></div>
     <table class="lines"><tr><th>#</th><th>Medicine</th><th>Batch</th><th>Expiry</th><th class="right">Qty</th><th class="right">MRP</th><th class="right">Rate</th><th class="right">Amount</th></tr>${rows}</table>

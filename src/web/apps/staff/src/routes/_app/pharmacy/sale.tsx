@@ -176,6 +176,7 @@ function CounterSalePage() {
   const [prefs, setPrefs] = useCounterPrefs();
   const canSell = usePermission(P.sales);
   const canReturn = usePermission([P.sales, P.returns]);
+  const canTakeReturns = usePermission(P.returns);
   const working = useWorkingStore('pharmacy-op', { type: 'Pharmacy' });
   const storeId = working.storeId;
   const searchRef = useRef<HTMLInputElement>(null);
@@ -516,7 +517,12 @@ function CounterSalePage() {
           <>
             {working.stores.length > 1 && <WorkingStorePicker working={working} label="Selling from" />}
             {canReturn && (
-              <Button icon={<ReceiptRegular />} onClick={() => void navigate({ to: '/pharmacy/sales' })}>
+              <Button
+                icon={<ReceiptRegular />}
+                onClick={() =>
+                  void navigate({ to: '/pharmacy/sales', search: canTakeReturns ? { forReturn: true } : {} })
+                }
+              >
                 Returns and reprints
               </Button>
             )}

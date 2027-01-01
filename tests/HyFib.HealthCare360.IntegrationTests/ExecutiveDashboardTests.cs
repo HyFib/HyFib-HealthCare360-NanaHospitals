@@ -364,7 +364,7 @@ public sealed class ExecutiveDashboardTests(HospitalServer server)
             result.DrillDown?.ReportId.ShouldBeOneOf([.. catalogue.Reports.Select(r => r.Id)]);
         }
 
-        foreach (var id in new[] { "adverse-discharges", "critical-values", "ot-register", "schedule-h-register", "sales-patient-wise", "claims-deductions", "nothing-like-it" })
+        foreach (var id in new[] { "adverse-discharges", "critical-values", "ot-register", "pharmacy-sales-report", "schedule-h-register", "sales-patient-wise", "claims-deductions", "nothing-like-it" })
         {
             await ShowsAsync(visitor, $"/api/v1/executive/reports/{id}/run", HttpStatusCode.NotFound);
         }

@@ -54,6 +54,9 @@ export default manifest;
 
 * `permission` uses the server permission names (see `docs/modules/<module>.md`); a string or an array means
   "any of". Links a user may not open are hidden. The server enforces permissions again on every call.
+* `audience` (a link, quick action or widget) narrows who sees an item they may open: `pharmacy` and
+  `pharmacy-masters` show it only at a pharmacy login, `others` leaves it out of one, and `not-counter` leaves it out of
+  one that is not a master (`isPharmacyLogin`, `isPharmacyMaster`, `src/lib/modules.ts`). It hides, it does not protect: what someone must not read is a `permission`.
 * Icons: use only names that exist in `@fluentui/react-icons` 2.0.342 (`*Regular`). The full list of valid names is in
   `fluent-icons-regular.txt` in the session scratchpad; when unsure, `grep -x Name` it.
 * A link the server puts on an alert (`NotifyUsersAsync`, `NotifyPermissionHoldersAsync`: "/assets/tickets?id=…") is

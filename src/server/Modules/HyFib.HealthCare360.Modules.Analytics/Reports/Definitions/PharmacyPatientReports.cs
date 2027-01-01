@@ -2,6 +2,7 @@ using HyFib.HealthCare360.Modules.Analytics.Domain;
 using HyFib.HealthCare360.Modules.Patients.Domain;
 using HyFib.HealthCare360.Modules.Pharmacy.Domain;
 using HyFib.HealthCare360.Modules.Pharmacy.Services;
+using HyFib.HealthCare360.Modules.SupplyChain.Domain;
 using HyFib.HealthCare360.Platform.Organization;
 
 namespace HyFib.HealthCare360.Modules.Analytics.Reports.Definitions;
@@ -115,6 +116,91 @@ internal sealed class ScheduleHRegisterReport : ReportDefinition
     }
 
     private static string? NullIfEmpty(string value) => value.Length == 0 ? null : value;
+}
+
+/// <summary>
+/// The pharmacy's sales as the hospital hands them over on paper: a line for each medicine on each bill, with the doctor, the
+/// patient, the batch and expiry, the manufacturer and the drug's schedule, and a line for the pharmacist to sign. Patient-level:
+/// every view and export is audited per patient and the report is never scheduled.
+/// </summary>
+internal sealed class PharmacySalesReport : ReportDefinition
+{
+    public const string NoManufacturer = "Not mentioned";
+
+    public override ReportDescriptor Descriptor { get; } = new(
+        "pharmacy-sales-report",
+        "Pharmacy sales report",
+        ReportCategory.Sales,
+        "Every medicine on every pharmacy bill of the period, newest bill first: bill number and date, doctor, patient, drug, quantity, batch, expiry, manufacturer and schedule, with a line for the pharmacist's signature on the download.",
+        "Lines of the pharmacy bills in the period; cancelled bills and lines returned in full are left out, and quantity is what was kept after returns. Issues to the wards are not bills and are not listed. " +
+        "The schedule (G, H, H1 or X) is the drug's when it was sold; it is empty for what is not a scheduled drug. " +
+        "A restricted patient's name shows as initials unless you may open restricted records. Lists patient identifiers: opening or exporting it is recorded in the audit trail for each patient.",
+        Audience.PharmacyPatients,
+        [P.Period(), P.Facility(), P.Store()],
+        [
+            C.Int("serial", "S.No."),
+            C.Text("bill", "Bill no."),
+            C.Date("date", "Bill date"),
+            C.Text("doctor", "Doctor name"),
+            C.Patient("patient", "Patient name"),
+            C.Text("drug", "Drug name"),
+            C.Dec("quantity", "Qty."),
+            C.Text("batch", "Batch"),
+            C.Date("expiry", "Expiry date"),
+            C.Text("manufacturer", "Manufacturer"),
+            C.Text("schedule", "Schedule"),
+        ],
+        null,
+        DefaultSort: "serial",
+        ContainsPatientIdentifiers: true,
+        PatientPermission: AnalyticsPermissions.PharmacyPatientsRead)
+    {
+        SignedBy = "Pharmacist",
+    };
+
+    public override async Task<ReportData> RunAsync(ReportContext ctx, CancellationToken ct)
+    {
+        var lines = await ctx.ListAsync(
+            from si in ctx.Db.Set<PharmacySaleItem>().AsNoTracking()
+            join s in SalesBooks.Invoices(ctx) on si.PharmacySaleId equals s.Id
+            join i in PurchaseBooks.Items(ctx) on si.ItemId equals i.Id
+            where si.Quantity - si.ReturnedQuantity > 0
+            orderby s.SoldAt descending, s.InvoiceNumber descending, si.ItemName, si.BatchNumber
+            select new LineRow(
+                s.Id, s.InvoiceNumber, s.SoldAt, s.PrescriberName, s.PatientId, s.CustomerName, si.ItemName, si.Quantity - si.ReturnedQuantity, si.BatchNumber, si.ExpiryDate,
+                i.Manufacturer, si.Schedule),
+            ct);
+        var patients = await PharmacyPatient.LoadAsync(ctx, lines.Select(l => l.PatientId), ct);
+        var view = PatientView.Of(ctx);
+        var rows = lines
+            .Select((l, index) =>
+            {
+                var patient = l.PatientId is { } id ? patients.GetValueOrDefault(id) : null;
+                return new object?[]
+                {
+                    index + 1, l.Bill, AnalyticsClock.LocalDate(l.SoldAt), l.Doctor, patient is null ? l.Customer : view.Name(patient.FullName, patient.IsVip), l.Drug, l.Quantity, l.Batch, l.Expiry,
+                    string.IsNullOrWhiteSpace(l.Manufacturer) ? NoManufacturer : l.Manufacturer, Schedule(l.Schedule),
+                };
+            })
+            .ToList();
+
+        return new ReportData(rows)
+        {
+            RowPatientIds = lines.Select(l => l.PatientId).ToList(),
+            Summary =
+            [
+                new("bills", "Bills", lines.Select(l => l.SaleId).Distinct().Count(), ReportValueType.Integer),
+                new("lines", "Medicines on them", lines.Count, ReportValueType.Integer),
+            ],
+        };
+    }
+
+    /// <summary>"H1"; null for what is not a scheduled drug.</summary>
+    internal static string? Schedule(DrugSchedule schedule) => schedule is DrugSchedule.None or DrugSchedule.Otc ? null : schedule.ToString();
+
+    private sealed record LineRow(
+        Guid SaleId, string Bill, DateTimeOffset SoldAt, string? Doctor, Guid? PatientId, string? Customer, string Drug, decimal Quantity, string Batch, DateOnly? Expiry, string? Manufacturer,
+        DrugSchedule Schedule);
 }
 
 /// <summary>RPT-16: what each patient bought from the pharmacy and gave back.</summary>

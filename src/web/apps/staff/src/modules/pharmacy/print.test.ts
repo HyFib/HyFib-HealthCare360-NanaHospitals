@@ -333,6 +333,8 @@ describe('pharmacy prints', () => {
       letterhead,
     );
     expect(own).toContain('Tax invoice: ward issue');
+    // The patient's name and UHID each have a place of their own on the slip.
+    expect(own).toContain('<td>Patient</td><td><b>Ravi Kumar</b></td><td>UHID</td><td><b>NHU27000001</b></td>');
     expect(own).toContain('GSTIN 33AABCP5678G1ZB');
     expect(own).toContain('collected on the IP bill for Test Pharmacy LLP');
     expect(own).toContain('<th>GST rate</th>');

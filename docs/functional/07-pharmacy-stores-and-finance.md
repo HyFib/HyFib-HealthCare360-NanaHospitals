@@ -118,9 +118,10 @@ Payout: **Awaiting approval** → **Approved, to pay** → **Paid**. Accrual: **
 
 **Purpose.** Find pharmacy invoices to reprint, take back items, collect a balance or ask for a cancellation.
 
-**What it shows.** A list for today (or a chosen date range): time, invoice number, customer (or "Walk-in", with the Rx number), type, amount, due, returned and status. Filters: search (invoice number, name or UHID), **From**/**To**, **Pharmacy**, **Type** (prescriptions or counter sales), **Status**, **Only with balance due**. Opening an invoice shows a side panel with patient, prescriber, medicines (batch, expiry, quantity and returned quantity, MRP, GST), MRP value, discount, taxable value, CGST/SGST or IGST, B2B buyer, round-off, paid, balance due, returned and refunded, a **Payments** table and a **Returns** table.
+**What it shows.** A list for today (or a chosen date range): time, invoice number, customer (or "Walk-in", with the Rx number), type, amount, due, returned and status. Filters: search (invoice number, name or UHID), **From**/**To**, **Pharmacy**, **Type** (prescriptions or counter sales), **Status**, **Only with balance due**. A whole invoice number is found whatever its date. Opening an invoice shows a side panel with patient, prescriber, medicines (batch, expiry, quantity and returned quantity, MRP, GST), MRP value, discount, taxable value, CGST/SGST or IGST, B2B buyer, round-off, paid, balance due, returned and refunded, a **Payments** table and a **Returns** table.
 
 **What you can do.**
+- **Take a return** (also **Returns and reprints** on Counter sale) — lists the last 30 days with a **Return items** button on each invoice, which opens the return form.
 - **Print again** — prints a duplicate copy.
 - **Collect ₹…** — records a payment against the balance (**Paid by** cash, card or UPI; reference or terminal; amount up to the balance).
 - **Return items** — pick the quantity per medicine, whether each pack goes **Back on shelf** (expired packs never do), and a **Reason**. A return that pays money back, or writes stock off, becomes **Ask for approval** and waits for someone who approves refunds; one that only reduces the balance due is made at once. The refund first clears any balance due, then goes back the way the sale was paid (a card payment to the card, never cash).
@@ -129,7 +130,7 @@ Payout: **Awaiting approval** → **Approved, to pay** → **Paid**. Accrual: **
 
 **Rules and checks.**
 - Only today's invoices can be cancelled, and not ones that already have returns; after midnight use a return.
-- The person who sold the invoice or took its payment cannot ask for its cancellation or take its returns; another pharmacist must.
+- The person who sold the invoice or took its payment cannot ask for its cancellation or take its returns; another pharmacist must, signed in with their own login. The invoice says so.
 - A return or cancellation already waiting for approval disables a second one.
 
 ### 4. Drug registers
@@ -216,7 +217,7 @@ Payout: **Awaiting approval** → **Approved, to pay** → **Paid**. Accrual: **
 **What it shows.** Camps, newest first, filtered by **State** (Open, Closed, Cancelled) and searched by name, place or number: camp day, camp, place, people seen, value given at cost and at MRP, state. Opening a camp shows its details, each medicine issued, what came back and what was given, and every issue with its batches.
 
 **What you can do.**
-- **New camp** — name, camp day, place, organiser or sponsor, doctor in charge, the pharmacy store the medicines come from, people seen (can wait until it is closed), notes.
+- **New camp** — name, camp day, place, organiser or sponsor, doctor in charge, the pharmacy the medicines come from (the OP pharmacy; the IP pharmacy is not offered), people seen (can wait until it is closed), notes.
 - **Issue medicines** — add medicines and quantities; the batch expiring first goes first, and nothing is billed. Schedule H1, X and narcotic medicines are not issued to camps. When the store has less than asked, the rest goes and the screen says what was short.
 - **Take back unused** — what came home unused goes back into the batch it left, with a reason. A damaged pack is taken back and then written off with a stock adjustment.
 - **Camp visitors** — opens the people recorded at the camp, for an administrator (below). Others see only how many.
@@ -265,12 +266,14 @@ Ask for the Aadhaar number only if the person agrees, and never turn anyone away
 
 ## Stores and inventory
 
+At a pharmacy login this menu is for the pharmacy's masters: those who keep the drug registers (`pharmacy.registers`), the item master (`inventory.items.manage`) or a store (`inventory.indents.issue`). The Pharmacist keeps the registers as delivered; once a hospital unticks them, the counter raises indents and sends stock from the shortcuts on its home. The links are hidden, not blocked. Other roles see the menu as before.
+
 ### 9. Store overview
 **Where:** Pharmacy & stores › Stores and inventory › Store overview · **Route:** `/inventory` · **Used by:** Pharmacist, Store keeper, Purchase officer (`inventory.stock.read`)
 
 **Purpose.** The store manager's dashboard: money in stock, expiry exposure and work waiting.
 
-**What it shows.** Tiles for **Stock value at cost** (and at MRP), **Expiring in 90 days**, **Expired, not written off**, **Items to reorder**, **Indents waiting**, **Adjustments to approve**, **Transfers in transit**, **Open purchase orders**; and the **Near-expiry stock** list. A **Store** picker (default all stores).
+**What it shows.** Tiles for **Stock value at cost** (and at MRP), **Expiring in 90 days, at cost** (with the batches and their value at MRP), **Expired, not written off**, **Items to reorder**, **Indents waiting**, **Adjustments to approve**, **Transfers in transit**, **Open purchase orders**; and the **Near-expiry stock** list. A **Store** picker (default all stores).
 
 **What you can do.** Click a tile to open the matching report, list or tab. **Send stock** (transfers) and **Raise indent** buttons for those who hold the permissions.
 
@@ -294,22 +297,25 @@ Ask for the Aadhaar number only if the person agrees, and never turn anyone away
 
 **Purpose.** Refrigerator and freezer temperatures: read twice a day, and every excursion alerted to the store's in-charge.
 
-**What it shows.** Units with store, allowed range, last reading (with out-of-range flag), **Today's checks** (**Morning** and **Evening**), and whether a data logger is feeding it (last heard). A second list, **Excursions to act on**: unit, when, reading, items stored there, action taken, batches on hold.
+**What it shows.** Units with store, allowed range, last reading (with out-of-range flag), **Today's checks** (**Morning** and **Evening**), and whether a data logger is feeding it (last heard). A second list, **Excursions to act on**: unit, when, reading, items stored there, action taken, batches on hold. A third, **Where each medicine is kept**: every cold-chain medicine in stock with its store, refrigerator, rack and quantity; one without a place says **Not set**.
 
 **What you can do.**
 - **Record** a reading (°C, optional time up to a set number of hours back, note); an out-of-range reading holds the stock in that unit.
 - **Register** — the day's readings for a unit, with alert banners.
 - **Edit** (managers) / **Add unit** — store, code, name, kind, lowest and highest allowed temperature, data logger (issue a new key; shown once), and **Take out of use** with a reason that says where the stock went.
+- **Set rack** / **Change** (managers) — the refrigerator of the store and the rack a medicine is kept on.
 - **Record action** — what was done about the stock (anyone who records); **Decide batches** — for each held batch either **Usable: ask for approval** (with at least a minimum-length piece of evidence, e.g. the manufacturer's stability data) or **Discard**.
 
-**Rules and checks.** A batch is released as usable only with a second person's approval and only once the unit is back in range or taken out of use. Discarding cannot be undone; its free quantity goes to a write-off that an approver must approve. A reading on a unit already out of use is kept but holds nothing.
+**Rules and checks.** The rack only says where to look: an out-of-range reading still holds every cold-chain batch in the store, not only those in that refrigerator. A batch is released as usable only with a second person's approval and only once the unit is back in range or taken out of use. Discarding cannot be undone; its free quantity goes to a write-off that an approver must approve. A reading on a unit already out of use is kept but holds nothing.
 
 ### 12. Stock ledger
 **Where:** Pharmacy & stores › Stores and inventory › Stock ledger · **Route:** `/inventory/ledger` · **Used by:** Pharmacist, Store keeper, Purchase officer (`inventory.stock.read`)
 
 **Purpose.** The stock card: every movement with the running balance, who made it and the document behind it.
 
-**What it shows.** Date and time, item and batch, movement (**Goods receipt**, **Issued**, **Transfer in/out**, **Returned**, **Adjustment**, **Counter sale**, **Dispensed**, **Consumed**, **Expiry write-off**, **Opening balance**), in, out, balance, unit cost, document and the user. Filters: store, item, **From**/**To** (defaults to the last 30 days), **Movement**, **Document or batch**, **Newest first**.
+**What it shows.** Date and time, item and batch, movement (**Goods receipt**, **Issued**, **Transfer in/out**, **Returned**, **Adjustment**, **Counter sale**, **Dispensed**, **Consumed**, **Expiry write-off**, **Opening balance**), in, out, balance, unit cost, document and the user. Filters: store, item, **From**/**To** (defaults to the last 30 days), **Movement**, **Document or batch**, **Newest first**. Above the list, the **total** of every movement the filters match (not only the page): value in and out at cost and, once one item is picked, its quantity in and out. Different items are counted in different units, so their quantities are not added up.
+
+**What you can do.** **Download for Excel** — every movement the filters match, with its store, unit, values and a total line, as a CSV file. A year at most in one file; the download is recorded in the audit trail.
 
 ### 13. Indents
 **Where:** Pharmacy & stores › Stores and inventory › Indents · **Route:** `/inventory/indents` (detail `/inventory/indents/$indentId`) · **Used by:** Nurse, Pharmacist, Store keeper raise (`inventory.indents.raise`); Store keeper approve (`inventory.indents.approve`) and issue (`inventory.indents.issue`)
@@ -447,12 +453,13 @@ Ask for the Aadhaar number only if the person agrees, and never turn anyone away
 **What it shows.** GRN number, received date, vendor, vendor invoice, store, value, status (**Draft**, **Posted**, **Cancelled**). Filters: GRN or invoice number, status, received from/to. The detail shows items with their batch, expiry and MRP under them, quantity (and free), rate, GST rate with its CGST and SGST (or IGST) under it, amount and what goes into stock (unit cost).
 
 **What you can do.**
-- **Receive goods** — vendor (or choose **Against a purchase order**, which fills in pending items; the bill's other items, not on the order, are added to the same entry and marked **Not on the order**), receiving store, invoice number and date, received on, **Invoice total (as printed)** for comparison. For each item: batch number, manufacturing and expiry dates, quantity and free quantity, rate, MRP, discount, GST rate. **Send for approval** or **Save as draft**; the invoice value and the difference from the printed total are shown.
+- **Receive goods** — vendor (or choose **Against a purchase order**, which fills in pending items; the bill's other items, not on the order, are added to the same entry and marked **Not on the order**), receiving store, invoice number and date, received on, **Invoice total (as printed)** for comparison. For each item: batch number, manufacturing and expiry dates, **Strip or pack of** (how many tablets one strip on this bill holds: 10, 15, 20; empty for the item master's), quantity and free quantity in strips, rate and MRP of one strip as printed, discount, GST rate. The amount shows how many tablets go into stock, and the cost and MRP of one. **Transportation**, when the supplier charges it on the bill, is entered under SGST (or IGST) in **Invoice value**, before any GST on it, and is added before the round-off and the total. Choose **Without GST**, or the rate the supplier charged on it: that GST is then added to the CGST and SGST (or IGST) above it. **Send for approval** or **Save as draft**; the invoice value and the difference from the printed total are shown.
 - On a draft: **Send for approval**, **Cancel draft**. On a posted receipt: **Print**, **Print tags**, **Purchase order**.
 
 **Rules and checks.**
 - Nothing goes into stock until someone other than the person who entered the receipt checks it against the supplier's invoice and approves it; once sent it cannot be edited (cancel and re-enter).
 - One supplier bill is one entry, with every item on it. Items that are not on the purchase order are listed to whoever approves the receipt; an item that is on it is entered against its order line, up to what is pending.
+- A strip or pack that differs from the item master's is shown to whoever approves the receipt. An item received against a purchase order comes in the pack it was ordered in; a bill with another pack size is entered without the order, or the item master is corrected first.
 - Duplicate vendor invoice numbers are refused. An expired or missing drug licence blocks medicines. The receipt date cannot be in the future.
 - Short-dated receipts need **Accept short expiry**. Rates above the purchase order's net cost are refused unless a reason is given and a second person accepts the variance. Medicines cannot be received above their NPPA ceiling price.
 
@@ -804,15 +811,15 @@ Ask for the Aadhaar number only if the person agrees, and never turn anyone away
 ## Dashboard tiles and shortcuts
 
 **Quick actions** (home screen shortcuts):
-- Pharmacy: **Dispense prescriptions** (`/pharmacy/queue`, `pharmacy.dispense`), **Counter sale** (`/pharmacy/sale`, `pharmacy.sales`), **Raise ward indent** (`/pharmacy/ward-indents`, `pharmacy.ip.indent`).
-- Stores and inventory: **Raise store indent** (`/inventory/indents`, `inventory.indents.raise`).
+- Pharmacy: **Dispense prescriptions** (`/pharmacy/queue`, `pharmacy.dispense`), **Counter sale** (`/pharmacy/sale`, `pharmacy.sales`), **Raise ward indent** (`/pharmacy/ward-indents`, `pharmacy.ip.indent`), and **Indent report** (`/analytics/reports/indent-report`) at a pharmacy login that keeps the registers (`pharmacy.registers` and `analytics.pharmacy.read`). A pharmacy login sees all its shortcuts in alphabetical order.
+- Stores and inventory: **Raise store indent** (`/inventory/indents`, `inventory.indents.raise`), and at a pharmacy login **Stock transfers** (`/inventory/transfers`, `inventory.transfers`).
 - Purchase: **Receive goods** (`/purchase/grns/new`, `purchase.grn.receive`).
 - Billing: **OP billing** (`/billing/op`, `billing.op.create`), **Collect deposit** (`/billing/deposits`, `billing.deposits`).
 - Insurance and Doctor fees have none.
 
 **Home-dashboard widgets:**
 - **Pharmacy queue** (all pharmacy counter staff): OP and IP prescriptions waiting and average wait, with **Open queue**.
-- **Near-expiry stock** (stock readers and pharmacy counter staff): stock expiring in the next 90 days, opening the Near expiry report.
+- **Near-expiry stock** (stock readers and pharmacy counter staff; headed **Inventory reports** at a pharmacy login): stock expiring in the next 90 days, opening the Near expiry report.
 - **Today's collections** (`billing.payments.collect`): net collection by payment mode, bills finalised and receipts today.
 - **Discounts awaiting approval** (`billing.discounts.approve`): pending discount requests, each opening its approval.
 - **Claims pending** (`insurance.claims.manage`): what insurers owe and how much is over 90 days, opening **Receivables ageing**.

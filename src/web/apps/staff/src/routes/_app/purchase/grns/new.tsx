@@ -110,6 +110,7 @@ const useStyles = makeStyles({
   warn: { color: tokens.colorPaletteMarigoldForeground1 },
   small: { width: '84px' },
   medium: { width: '130px' },
+  transport: { display: 'flex', flexDirection: 'column', gap: '4px', alignItems: 'flex-end' },
   money: { fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap' },
 });
 
@@ -148,6 +149,8 @@ interface GrnLine {
   itemType: ItemType | null;
   purchaseUnit: string | null;
   factor: number | null;
+  /** Units in one strip or pack as typed; empty for the item master's. Absent from a receipt kept before the field existed. */
+  pack?: string;
   poLineId: string | null;
   pending: number | null;
   batchNumber: string;
@@ -164,6 +167,10 @@ interface GrnLine {
 }
 
 interface GrnDraft {
+  /** Absent from an unfinished receipt kept before the field existed. */
+  transport?: string;
+  /** The rate of GST on it; '' = without GST. */
+  transportGst?: string;
   invoiceNumber: string;
   invoiceDate: string;
   receivedOn: string;
@@ -237,6 +244,8 @@ function ReceiveForm({ order }: { order: PurchaseOrderDetail | null }) {
   const [invoiceDate, setInvoiceDate] = useState('');
   const [receivedOn, setReceivedOn] = useState(today);
   const [invoiceTotal, setInvoiceTotal] = useState('');
+  const [transport, setTransport] = useState('');
+  const [transportGst, setTransportGst] = useState('');
   const [remarks, setRemarks] = useState('');
   const [lines, setLines] = useState<GrnLine[]>(() => (order ? linesFromOrder(order) : []));
   const [confirmPost, setConfirmPost] = useState(false);
@@ -262,14 +271,17 @@ function ReceiveForm({ order }: { order: PurchaseOrderDetail | null }) {
   });
   const split = explainGstSplit(vendor?.gstin, facilityGstin ?? null);
 
-  const draftValue: GrnDraft = { invoiceNumber, invoiceDate, receivedOn, remarks, lines };
+  const draftValue: GrnDraft = { transport, transportGst, invoiceNumber, invoiceDate, receivedOn, remarks, lines };
   const draft = useDraft<GrnDraft>(`grn-new:${order?.id ?? 'direct'}`, draftValue, {
     enabled: lines.some((l) => l.batchNumber || l.mrp) || invoiceNumber !== '',
   });
   const [savedDraft, setSavedDraft] = useState(() => draft.restore());
 
   const typeOf = (line: GrnLine): ItemType => line.itemType ?? master.items.get(line.itemId)?.type ?? 'General';
-  const factorOf = (line: GrnLine) => line.factor ?? master.items.get(line.itemId)?.purchaseUnitFactor ?? 1;
+  const masterPack = (line: GrnLine) => line.factor ?? master.items.get(line.itemId)?.purchaseUnitFactor ?? 1;
+  // What the bill says one strip or pack holds; against an order, always the pack the order was made in.
+  const typedPack = (line: GrnLine) => (line.poLineId === null ? parseNumber(line.pack ?? '') : null);
+  const factorOf = (line: GrnLine) => typedPack(line) ?? masterPack(line);
   const gstOf = (line: GrnLine) => parseNumber(line.gstRate) ?? master.items.get(line.itemId)?.gstRate ?? 0;
 
   // One order line can come in several batches: together its rows take no more than it has pending.
@@ -318,9 +330,13 @@ function ReceiveForm({ order }: { order: PurchaseOrderDetail | null }) {
       shortExpiry: isShortExpiry(line.expiryDate || null, receivedOn || today),
     };
   });
+  const transportAmount = parseNumber(transport) ?? 0;
+  const transportGstRate = transportAmount > 0 ? (parseNumber(transportGst) ?? 0) : 0;
   const totals = previewTotals(
     planned.map((p) => ({ quantity: p.quantity, rate: p.rate, discountPercent: p.discount, gstRate: gstOf(p.line) })),
     split.interState,
+    transportAmount,
+    transportGstRate,
   );
   const printedTotal = parseNumber(invoiceTotal);
   const difference = printedTotal === null ? null : toNumber(dec(totals.net) - dec(printedTotal));
@@ -331,6 +347,7 @@ function ReceiveForm({ order }: { order: PurchaseOrderDetail | null }) {
     ...(effectiveStore ? [] : ['Choose the store.']),
     ...(invoiceNumber.trim() ? [] : ["Enter the vendor's invoice number."]),
     ...(receivedOn && receivedOn <= today ? [] : ['The receipt date cannot be in the future.']),
+    ...(transportAmount >= 0 ? [] : ['The transportation cannot be below zero.']),
     ...(lines.length === 0 ? ['Add the items received.'] : []),
     ...planned.filter((p) => p.problem).map((p) => `${p.line.itemName}: ${p.problem}`),
   ];
@@ -407,6 +424,8 @@ function ReceiveForm({ order }: { order: PurchaseOrderDetail | null }) {
     remarks: remarks.trim() || null,
     sendForApproval,
     vendorInvoiceAmount: printedTotal,
+    transportAmount,
+    transportGstRate,
     lines: planned.map((p) => ({
       itemId: p.line.itemId,
       purchaseOrderLineId: p.line.poLineId,
@@ -420,6 +439,7 @@ function ReceiveForm({ order }: { order: PurchaseOrderDetail | null }) {
       discountPercent: p.discount,
       gstRate: parseNumber(p.line.gstRate),
       acceptShortExpiry: p.line.acceptShortExpiry,
+      unitsPerPack: typedPack(p.line),
     })),
   });
 
@@ -455,7 +475,18 @@ function ReceiveForm({ order }: { order: PurchaseOrderDetail | null }) {
 
   // Leaving the screen or closing the window with unsaved changes asks first (SRS UX-08).
   useLeaveGuard({
-    dirty: useValuesChanged({ vendor, storeId, invoiceNumber, invoiceDate, receivedOn, invoiceTotal, remarks, lines }),
+    dirty: useValuesChanged({
+      vendor,
+      storeId,
+      invoiceNumber,
+      invoiceDate,
+      receivedOn,
+      invoiceTotal,
+      transport,
+      transportGst,
+      remarks,
+      lines,
+    }),
     busy: create.isPending,
     leaveQuestion: LEAVE_KEEPING_DRAFT,
   });
@@ -497,6 +528,8 @@ function ReceiveForm({ order }: { order: PurchaseOrderDetail | null }) {
                 setInvoiceNumber(savedDraft.value.invoiceNumber);
                 setInvoiceDate(savedDraft.value.invoiceDate);
                 setReceivedOn(savedDraft.value.receivedOn);
+                setTransport(savedDraft.value.transport ?? '');
+                setTransportGst(savedDraft.value.transportGst ?? '');
                 setRemarks(savedDraft.value.remarks);
                 setLines(savedDraft.value.lines);
                 setSavedDraft(null);
@@ -626,7 +659,7 @@ function ReceiveForm({ order }: { order: PurchaseOrderDetail | null }) {
 
           <Section
             title="Items received"
-            description="Quantities, free goods and rates per purchase unit. MRP as printed on one purchase unit (GST included)."
+            description="Quantity, free goods, rate and MRP as on the bill: for one strip, box or bottle. Strip or pack of: how many tablets one holds on this bill (10, 15, 20). Left empty, it is as the item master says."
             flush
           >
             <div style={{ padding: '0 16px 12px' }}>
@@ -679,11 +712,7 @@ function ReceiveForm({ order }: { order: PurchaseOrderDetail | null }) {
                     <span>
                       <Text weight="semibold">{p.line.itemName}</Text>
                       <Caption1 block className={styles.muted}>
-                        {p.line.purchaseUnit ?? master.items.get(p.line.itemId)?.purchaseUnit ?? ''}
-                        {factorOf(p.line) !== 1
-                          ? ` of ${formatQty(factorOf(p.line), master.items.get(p.line.itemId)?.baseUnit)}`
-                          : ''}
-                        {p.line.pending !== null ? ` · ${formatQty(p.line.pending)} pending on the order` : ''}
+                        {p.line.pending !== null ? `${formatQty(p.line.pending)} pending on the order` : ''}
                       </Caption1>
                       {order && p.line.poLineId === null && (
                         <Caption1 block className={styles.warn}>
@@ -752,6 +781,36 @@ function ReceiveForm({ order }: { order: PurchaseOrderDetail | null }) {
                   ),
                 },
                 {
+                  key: 'pack',
+                  header: 'Strip or pack of',
+                  render: (p) => {
+                    const unit = master.items.get(p.line.itemId)?.baseUnit;
+                    const usual = masterPack(p.line);
+                    // Ordered in the item's own packs, so received in them.
+                    if (p.line.poLineId !== null) {
+                      return <Text>{formatQty(usual, unit)}</Text>;
+                    }
+                    return (
+                      <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+                        <Input
+                          className={styles.small}
+                          type="number"
+                          min={1}
+                          placeholder={String(usual)}
+                          aria-label={`Units in one strip or pack of ${p.line.itemName}`}
+                          value={p.line.pack ?? ''}
+                          onChange={(_, d) => update(p.line.key, { pack: d.value })}
+                        />
+                        <Caption1 className={factorOf(p.line) === usual ? styles.muted : styles.warn}>
+                          {factorOf(p.line) === usual
+                            ? (unit ?? '')
+                            : `${unit ?? ''} (item master ${formatQty(usual)})`.trim()}
+                        </Caption1>
+                      </div>
+                    );
+                  },
+                },
+                {
                   key: 'qty',
                   header: 'Qty + free',
                   render: (p) => (
@@ -773,6 +832,9 @@ function ReceiveForm({ order }: { order: PurchaseOrderDetail | null }) {
                         value={p.line.freeQuantity}
                         onChange={(_, d) => update(p.line.key, { freeQuantity: d.value })}
                       />
+                      <Caption1 className={styles.muted}>
+                        {p.line.purchaseUnit ?? master.items.get(p.line.itemId)?.purchaseUnit ?? ''}
+                      </Caption1>
                     </div>
                   ),
                 },
@@ -854,7 +916,13 @@ function ReceiveForm({ order }: { order: PurchaseOrderDetail | null }) {
                       </Caption1>
                       {p.economics.baseQuantity > 0 && (
                         <Caption1 block className={styles.muted}>
-                          {formatQty(p.economics.baseQuantity)} into stock at {formatInr(p.economics.unitCost)} each
+                          {formatQty(p.economics.baseQuantity, master.items.get(p.line.itemId)?.baseUnit)} into stock at{' '}
+                          {formatInr(p.economics.unitCost)} each
+                        </Caption1>
+                      )}
+                      {p.economics.unitMrp > 0 && (
+                        <Caption1 block className={styles.muted}>
+                          MRP {formatInr(p.economics.unitMrp)} each
                         </Caption1>
                       )}
                     </span>
@@ -892,7 +960,39 @@ function ReceiveForm({ order }: { order: PurchaseOrderDetail | null }) {
         <aside className={styles.aside}>
           {vendor && <GstSplitNote split={split} />}
           <Section title="Invoice value">
-            <PurchaseTotals totals={totals} interState={split.interState} preview />
+            <PurchaseTotals
+              totals={totals}
+              interState={split.interState}
+              preview
+              transportField={
+                <div className={styles.transport}>
+                  <Input
+                    type="number"
+                    size="small"
+                    min={0}
+                    contentBefore="₹"
+                    className={styles.medium}
+                    aria-label="Transportation charged on the invoice"
+                    placeholder="0.00"
+                    value={transport}
+                    onChange={(_, d) => setTransport(d.value)}
+                  />
+                  <Select
+                    size="small"
+                    aria-label="GST charged on the transportation"
+                    value={transportGst}
+                    onChange={(_, d) => setTransportGst(d.value)}
+                  >
+                    <option value="">Without GST</option>
+                    {GST_RATES.filter((r) => r > 0).map((r) => (
+                      <option key={r} value={String(r)}>
+                        With GST {formatPercent(r)}
+                      </option>
+                    ))}
+                  </Select>
+                </div>
+              }
+            />
             {difference !== null && Math.abs(difference) >= 1 && (
               <MessageBar intent="warning" style={{ marginTop: 8 }}>
                 <MessageBarBody>

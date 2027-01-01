@@ -79,6 +79,7 @@ internal sealed class GoodsReceiptNoteConfiguration : IEntityTypeConfiguration<G
         b.Property(x => x.VendorInvoiceNumber).HasMaxLength(40);
         b.Property(x => x.Remarks).HasMaxLength(1000);
         b.Property(x => x.CancelReason).HasMaxLength(300);
+        b.Property(x => x.TransportGstRate).IsPercent();
         b.HasMany(x => x.Lines).WithOne().HasForeignKey(x => x.GoodsReceiptNoteId).OnDelete(DeleteBehavior.Cascade);
         b.HasOne<Vendor>().WithMany().HasForeignKey(x => x.VendorId).OnDelete(DeleteBehavior.Restrict);
         b.HasOne<Store>().WithMany().HasForeignKey(x => x.StoreId).OnDelete(DeleteBehavior.Restrict);

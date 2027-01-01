@@ -489,6 +489,8 @@ export interface SaleFilters {
   status?: SaleStatus;
   type?: SaleType;
   storeId?: string;
+  /** One patient's invoices, of every date unless dates are given. */
+  patientId?: string;
   withDues?: boolean;
   search?: string;
   page?: number;

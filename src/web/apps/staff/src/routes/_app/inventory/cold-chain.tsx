@@ -41,6 +41,7 @@ import {
   isoToLocal,
   localToIso,
   MANUAL_BACKDATE_HOURS,
+  MAX_RACK_LENGTH,
   MIN_EVIDENCE_LENGTH,
   MIN_OUT_OF_USE_REASON_LENGTH,
   rangeWords,
@@ -48,9 +49,11 @@ import {
   type ColdChainExcursionDto,
   type ColdChainHeldBatchDto,
   type ColdChainLoggerKey,
+  type ColdStoragePlaceDto,
   type ColdStorageUnitDto,
   type ColdUnitKind,
 } from '@/modules/inventory/coldChain';
+import { formatQty } from '@/modules/inventory/format';
 import { SUPPLY_PERMISSIONS as S } from '@/modules/inventory/permissions';
 import { ReasonDialog } from '@/modules/inventory/ReasonDialog';
 import { StorePicker } from '@/modules/inventory/StorePicker';
@@ -77,6 +80,8 @@ function ColdChainPage() {
   const stores = useQuery(inventoryQueries.stores());
   const units = useQuery(coldChainQueries.units(storeId || undefined));
   const excursions = useQuery(coldChainQueries.excursions(storeId || undefined, true));
+  const places = useQuery(coldChainQueries.places(storeId || undefined));
+  const [placing, setPlacing] = useState<ColdStoragePlaceDto | null>(null);
   const [recording, setRecording] = useState<ColdStorageUnitDto | null>(null);
   const [register, setRegister] = useState<ColdStorageUnitDto | null>(null);
   const [editing, setEditing] = useState<ColdStorageUnitDto | 'new' | null>(null);
@@ -244,6 +249,77 @@ function ColdChainPage() {
           }
         />
       </Section>
+      <Section
+        title="Where each medicine is kept"
+        description="The cold-chain medicines in stock, with their refrigerator and rack"
+        flush
+      >
+        <DataTable<ColdStoragePlaceDto>
+          ariaLabel="Where each medicine is kept"
+          rows={places.data}
+          loading={places.isLoading}
+          error={places.error}
+          onRetry={() => void places.refetch()}
+          getRowId={(p) => `${p.storeId}-${p.itemId}`}
+          size="small"
+          emptyTitle="No cold-chain medicines in stock"
+          emptyDescription="Medicines marked as cold chain in the item master are listed here once a store with a refrigerator has them."
+          columns={[
+            {
+              key: 'item',
+              header: 'Medicine',
+              wrap: true,
+              render: (p) => (
+                <span>
+                  <Text weight="semibold">{p.itemName}</Text>
+                  <Caption1 block>{p.storeName}</Caption1>
+                </span>
+              ),
+            },
+            {
+              key: 'unit',
+              header: 'Refrigerator',
+              wrap: true,
+              render: (p) =>
+                p.unitName === null ? (
+                  'Not set'
+                ) : (
+                  <span>
+                    {p.unitName}{' '}
+                    {!p.unitInUse && (
+                      <Badge size="small" appearance="tint" color="warning">
+                        Out of use
+                      </Badge>
+                    )}
+                  </span>
+                ),
+            },
+            { key: 'rack', header: 'Rack', wrap: true, render: (p) => p.rack ?? '—' },
+            { key: 'stock', header: 'In stock', align: 'end', render: (p) => formatQty(p.onHand, p.baseUnit) },
+          ]}
+          rowActions={
+            canManage
+              ? (p) => (
+                  <Button
+                    size="small"
+                    appearance="subtle"
+                    aria-label={`Set the rack of ${p.itemName}`}
+                    onClick={() => setPlacing(p)}
+                  >
+                    {p.rack === null ? 'Set rack' : 'Change'}
+                  </Button>
+                )
+              : undefined
+          }
+        />
+      </Section>
+      {placing && (
+        <PlaceDialog
+          place={placing}
+          units={(units.data ?? []).filter((u) => u.storeId === placing.storeId && u.isActive)}
+          onClose={() => setPlacing(null)}
+        />
+      )}
       {recording && <RecordDialog unit={recording} onClose={() => setRecording(null)} />}
       {register && <RegisterDrawer unit={register} onClose={() => setRegister(null)} />}
       {editing && (
@@ -255,6 +331,74 @@ function ColdChainPage() {
       )}
       {acting && <ActionDialog excursion={acting} onClose={() => setActing(null)} />}
     </Page>
+  );
+}
+
+/** In which of the store's refrigerators, and on which rack, a medicine is kept. */
+function PlaceDialog({
+  place,
+  units,
+  onClose,
+}: {
+  place: ColdStoragePlaceDto;
+  units: ColdStorageUnitDto[];
+  onClose: () => void;
+}) {
+  const notify = useNotify();
+  const queryClient = useQueryClient();
+  const kept = units.some((u) => u.id === place.unitId) ? place.unitId : null;
+  const [unitId, setUnitId] = useState(kept ?? (units.length === 1 ? units[0]!.id : ''));
+  const [rack, setRack] = useState(place.rack ?? '');
+  const save = useMutation({
+    mutationFn: () => coldChainApi.savePlace(place, { unitId, rack: rack.trim() }),
+    onSuccess: () => {
+      notify.success(`${place.itemName}: ${units.find((u) => u.id === unitId)?.name ?? ''}, ${rack.trim()}`);
+      void queryClient.invalidateQueries({ queryKey: coldChainKeys.all });
+      onClose();
+    },
+  });
+  return (
+    <Dialog open onOpenChange={(_, d) => !d.open && onClose()}>
+      <DialogSurface>
+        <DialogBody>
+          <DialogTitle>{`Where ${place.itemName} is kept`}</DialogTitle>
+          <DialogContent>
+            <Field
+              label="Refrigerator"
+              required
+              hint={units.length === 0 ? `${place.storeName} has no refrigerator in use.` : place.storeName}
+            >
+              <Select value={unitId} onChange={(_, d) => setUnitId(d.value)}>
+                <option value="">Choose…</option>
+                {units.map((u) => (
+                  <option key={u.id} value={u.id}>
+                    {u.name}
+                  </option>
+                ))}
+              </Select>
+            </Field>
+            <Field label="Rack" required hint="As it is labelled, such as Rack 2. On two racks, name both.">
+              <Input value={rack} maxLength={MAX_RACK_LENGTH} onChange={(_, d) => setRack(d.value)} />
+            </Field>
+            {save.error && (
+              <MessageBar intent="error">
+                <MessageBarBody>{isApiError(save.error) ? save.error.userMessage : 'Not saved.'}</MessageBarBody>
+              </MessageBar>
+            )}
+          </DialogContent>
+          <DialogActions>
+            <Button
+              appearance="primary"
+              disabled={unitId === '' || rack.trim() === '' || save.isPending}
+              onClick={() => save.mutate()}
+            >
+              Save
+            </Button>
+            <Button onClick={onClose}>Cancel</Button>
+          </DialogActions>
+        </DialogBody>
+      </DialogSurface>
+    </Dialog>
   );
 }
 

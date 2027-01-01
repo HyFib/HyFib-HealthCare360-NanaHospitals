@@ -37,6 +37,7 @@ const manifest: ModuleManifest = {
       label: 'Transfer requests',
       to: '/inpatient/transfers',
       permission: ['inpatient.admissions.read', 'nursing.in_charge'],
+      audience: 'others',
       keywords: ['transfer', 'move ward', 'accept transfer', 'step up', 'step down', 'ICU'],
     },
     {
@@ -101,13 +102,16 @@ const manifest: ModuleManifest = {
     {
       id: 'inpatient-occupancy',
       permission: ['inpatient.admissions.read', 'beds.manage'],
+      audience: 'others',
       span: 2,
       order: 30,
       component: WardOccupancyWidget,
     },
     {
+      // At a pharmacy login the pharmacy's manifest shows it: most of them have no in-patient menu to bring it.
       id: 'inpatient-pending-discharges',
       permission: 'inpatient.admissions.read',
+      audience: 'others',
       span: 2,
       order: 31,
       component: PendingDischargesWidget,

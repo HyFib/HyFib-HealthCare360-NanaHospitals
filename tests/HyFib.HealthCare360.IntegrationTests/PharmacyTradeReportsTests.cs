@@ -3,6 +3,7 @@ using System.Text.Json;
 using HyFib.HealthCare360.Modules.Patients.Domain;
 using HyFib.HealthCare360.Modules.Pharmacy.Features.Sales;
 using HyFib.HealthCare360.Modules.SupplyChain.Domain;
+using HyFib.HealthCare360.Modules.SupplyChain.Features.Receipts;
 using HyFib.HealthCare360.Modules.SupplyChain.Features.VendorAccounts;
 using HyFib.HealthCare360.Modules.SupplyChain.Features.Vendors;
 using HyFib.HealthCare360.Platform.Approvals;
@@ -105,6 +106,55 @@ public sealed class PharmacyTradeReportsTests(HospitalServer server)
         purchaseTax.Rows.Count.ShouldBe(3);
         purchaseTax.Total("taxable").ShouldBe(register.Total("taxable") - returns.Total("taxable"));
         purchaseTax.Total("tax").ShouldBe(register.Total("cgst") + register.Total("sgst") + register.Total("igst") - returns.Total("cgst") - returns.Total("sgst") - returns.Total("igst"));
+    }
+
+    [Fact]
+    public async Task Gst_charged_on_the_transportation_is_in_the_receipt_and_in_every_tax_report()
+    {
+        var admin = await server.SignInAsync(HospitalServer.Users.HospitalAdmin);
+        var checker = await server.SignInAsync(HospitalServer.Users.Admin);
+        var store = await SupplyStock.NewStoreAsync(admin, "Transport store");
+        var item = await SupplyStock.NewMedicineAsync(admin, "Cefazolin 1 g");
+        var vendor = await SupplyStock.VendorAsync(admin, "VEN-SBPD");
+
+        // Ten vials at ₹80 with GST at 5% (₹800 and ₹40); ₹200 of transportation with GST at 18% on one bill, without it on the other.
+        CreateGoodsReceiptRequest Bill(decimal gst) => new(
+            vendor, store, null, $"INV-{SupplyStock.Letters(10)}", server.Today, server.Today, null,
+            [new GoodsReceiptLineInput(item, null, $"TR{SupplyStock.Letters(6)}", null, server.Today.AddYears(2), 10m, 0m, 80m, 120m, 0m, 5m, AcceptShortExpiry: false)],
+            SendForApproval: true, TransportAmount: 200m, TransportGstRate: gst);
+        var with = await admin.PostAsync<GoodsReceiptCreated>(GoodsReceipts.Path, Bill(18m));
+        var without = await admin.PostAsync<GoodsReceiptCreated>(GoodsReceipts.Path, Bill(0m));
+        (with.NetAmount, without.NetAmount).ShouldBe((1_076m, 1_040m));
+
+        // Who posts it is told what was charged and at what rate.
+        async Task<string> ToldAsync(GoodsReceiptCreated bill) =>
+            (await checker.GetAsync<ApprovalRequestDto>($"/api/v1/approvals/{bill.ApprovalId}")).Details.Single(d => d.Label == "Transportation, in the total").Value;
+        (await ToldAsync(with)).ShouldContain("GST at 18 %");
+        (await ToldAsync(without)).ShouldContain("without GST");
+        await GoodsReceipts.ApproveAsync(checker, with.ApprovalId.ShouldNotBeNull());
+        await GoodsReceipts.ApproveAsync(checker, without.ApprovalId.ShouldNotBeNull());
+        var saved = await admin.GetAsync<GoodsReceiptDetail>($"{GoodsReceipts.Path}/{with.Id}");
+        (saved.TaxableAmount, saved.CgstAmount + saved.SgstAmount + saved.IgstAmount, saved.TransportAmount, saved.TransportGstRate, saved.TransportGstAmount)
+            .ShouldBe((800m, 76m, 200m, 18m, 36m));
+
+        // The same by invoice, by rate and by HSN code, where it has a row of its own; the one without GST is in none of them.
+        var scope = $"{Period}&storeId={store}";
+        foreach (var view in new[] { "invoice", "rate", "hsn" })
+        {
+            var tax = await RunAsync(admin, "purchase-tax", $"{scope}&groupBy={view}");
+            (tax.Total("taxable"), tax.Total("tax")).ShouldBe((1_800m, 116m), view);
+        }
+
+        var hsn = await RunAsync(admin, "purchase-tax", $"{scope}&groupBy=hsn");
+        var transport = hsn.Rows.Single(r => hsn.Text(r, "hsn") == "Transportation");
+        (hsn.Text(transport, "uqc"), hsn.Money(transport, "rate"), hsn.Money(transport, "taxable"), hsn.Money(transport, "tax")).ShouldBe(("NA", 18m, 200m, 36m));
+        (await RunAsync(admin, "gst-report", scope)).Total("inTax").ShouldBe(116m);
+        var register = await RunAsync(admin, "purchase-register", scope);
+        (register.Total("taxable"), register.Total("transport"), register.Total("total")).ShouldBe((1_600m, 400m, 2_116m));
+
+        // A rate that is no GST rate is refused.
+        using var refused = await admin.SendRawAsync(HttpMethod.Post, GoodsReceipts.Path, Bill(17m));
+        refused.StatusCode.ShouldBe(HttpStatusCode.BadRequest);
     }
 
     [Fact]
@@ -247,6 +297,18 @@ public sealed class PharmacyTradeReportsTests(HospitalServer server)
         var patientRow = byPatient.Rows.ShouldHaveSingleItem();
         (byPatient.Text(patientRow, "uhid"), byPatient.Text(patientRow, "patient"), byPatient.Money(patientRow, "sales")).ShouldBe((patient.Uhid, patient.FullName, sold.NetAmount));
 
+        // The pharmacy sales report, in the form the hospital keeps on paper, lists the bill's medicine with its schedule.
+        var listed = await RunAsync(pharmacist, "pharmacy-sales-report", scope);
+        listed.Columns.Select(c => c.Key).ShouldBe(["serial", "bill", "date", "doctor", "patient", "drug", "quantity", "batch", "expiry", "manufacturer", "schedule"]);
+        var billed = listed.Rows.ShouldHaveSingleItem();
+        (listed.Money(billed, "serial"), listed.Text(billed, "bill"), listed.Text(billed, "doctor"), listed.Text(billed, "patient")).ShouldBe((1m, sold.InvoiceNumber, "Dr. Kavitha Rao", patient.FullName));
+        (listed.Text(billed, "drug"), listed.Money(billed, "quantity"), listed.Text(billed, "batch"), listed.Text(billed, "schedule")).ShouldBe((drugName, 2m, medicine.Batch.BatchNumber, "H"));
+        using (var file = await pharmacist.SendRawAsync(HttpMethod.Get, $"/api/v1/analytics/reports/pharmacy-sales-report/export?format=csv&{scope}"))
+        {
+            file.StatusCode.ShouldBe(HttpStatusCode.OK);
+            (await file.Content.ReadAsStringAsync(Ct)).ShouldContain("Pharmacist sign");
+        }
+
         // Opening them is audited as access to the patient they list.
         await using var scopeAudit = server.Services.CreateAsyncScope();
         var viewed = await scopeAudit.ServiceProvider.GetRequiredService<HospitalDbContext>().Set<AuditEvent>().AsNoTracking()
@@ -255,6 +317,7 @@ public sealed class PharmacyTradeReportsTests(HospitalServer server)
             .ToListAsync(Ct);
         viewed.ShouldContain(s => s!.Contains("Schedule H register", StringComparison.Ordinal));
         viewed.ShouldContain(s => s!.Contains("patient wise", StringComparison.Ordinal));
+        viewed.ShouldContain(s => s!.Contains("Pharmacy sales report", StringComparison.Ordinal));
     }
 
     [Fact]
@@ -263,7 +326,7 @@ public sealed class PharmacyTradeReportsTests(HospitalServer server)
         var all = new[]
         {
             "purchase-register", "purchase-return-register", "consolidated-purchase-list", "supplier-payments", "supplier-ledger", "goods-receipt-register", "detailed-purchase",
-            "sales-register", "sales-return-register", "sales-collection", "sales-by-product", "schedule-h-register", "sales-patient-wise", "detailed-sales",
+            "sales-register", "sales-return-register", "sales-collection", "sales-by-product", "pharmacy-sales-report", "schedule-h-register", "sales-patient-wise", "detailed-sales",
             "pharmacy-sales-margin", "sales-margin-by-product", "purchase-margin-by-invoice", "gst-report", "sales-tax", "purchase-tax",
         };
         // Each of them opens every report and downloads it: across the three of them, every report in Excel, CSV and PDF.
@@ -289,7 +352,8 @@ public sealed class PharmacyTradeReportsTests(HospitalServer server)
         accountantReports.ShouldContain("purchase-register");
         accountantReports.ShouldNotContain("schedule-h-register");
         accountantReports.ShouldNotContain("sales-patient-wise");
-        foreach (var id in new[] { "schedule-h-register", "sales-patient-wise" })
+        accountantReports.ShouldNotContain("pharmacy-sales-report");
+        foreach (var id in new[] { "pharmacy-sales-report", "schedule-h-register", "sales-patient-wise" })
         {
             using var refused = await accountant.SendRawAsync(HttpMethod.Get, $"/api/v1/analytics/reports/{id}/run?{Period}");
             refused.StatusCode.ShouldBeOneOf(HttpStatusCode.Forbidden, HttpStatusCode.NotFound);

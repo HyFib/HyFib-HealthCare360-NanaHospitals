@@ -35,8 +35,14 @@ async function menuUnder(page, module) {
 const offers = (seen, screen, url) => seen.goesTo === url || (seen.screens ?? []).includes(screen);
 
 const screens = [
-  { role: 'frontoffice', url: '/pharmacy/queue', module: 'Pharmacy', screen: 'Dispensing queue', holder: 'pharmacist' },
-  { role: 'lab', url: '/pharmacy/queue', module: 'Pharmacy', screen: 'Dispensing queue', holder: 'pharmacist' },
+  {
+    role: 'frontoffice',
+    url: '/pharmacy/queue',
+    module: 'Pharmacy',
+    screen: 'Dispensing record',
+    holder: 'pharmacist',
+  },
+  { role: 'lab', url: '/pharmacy/queue', module: 'Pharmacy', screen: 'Dispensing record', holder: 'pharmacist' },
   { role: 'billing', url: '/lab', module: 'Laboratory', screen: 'Lab overview', holder: 'lab' },
   { role: 'nurse', url: '/billing', module: 'Billing', screen: 'Cashier desk', holder: 'billing' },
   // The pharmacist keeps the pharmacy's GST e-invoices, under Billing; the cashier's shifts are not theirs.
