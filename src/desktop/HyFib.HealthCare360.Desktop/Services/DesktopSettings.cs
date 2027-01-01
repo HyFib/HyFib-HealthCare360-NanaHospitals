@@ -22,8 +22,8 @@ internal sealed class DesktopSettings
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web) { WriteIndented = true };
     private static readonly byte[] SecretEntropy = Encoding.UTF8.GetBytes("HC360Desktop.DeviceSecret.v1");
 
-    // This HC360 Desktop enrolled, or forgot its enrolment, and has not saved that yet: Save keeps it. Otherwise Save keeps the
-    // enrolment in the file, which HC360 Desktop in another session of this Windows account may have made since this one read it.
+    // This HC360 Desktop enrolled and has not saved that yet: Save keeps it. Otherwise Save keeps the enrolment in the file, which
+    // HC360 Desktop in another session of this Windows account may have made since this one read it (TakeSavedEnrolment).
     private bool _enrolmentChanged;
 
     public string? ServerUrl { get; set; }
@@ -239,16 +239,16 @@ internal sealed class DesktopSettings
         }
     }
 
-    /// <summary>Forgets the enrolment, which belongs to one server, when setup chose another.</summary>
-    public void ForgetEnrolment()
-    {
-        (DeviceId, ProtectedDeviceSecret) = (null, null);
-        _enrolmentChanged = true;
-    }
+    /// <summary>
+    /// Forgets the enrolment, which belongs to one server, when setup chose another. One in the file is another server's then
+    /// too, unless another session of this Windows account made it at the server chosen (<see cref="TakeSavedEnrolment()"/>).
+    /// </summary>
+    public void ForgetEnrolment() => (DeviceId, ProtectedDeviceSecret) = (null, null);
 
     /// <summary>
     /// Takes the enrolment in this Windows account's settings file. HC360 Desktop can run in several sessions of one account at
-    /// once (terminals one computer serves), and the account may have been enrolled in another since this one started.
+    /// once (terminals one computer serves), and the account may have been enrolled in another since this one started. Only an
+    /// enrolment at this server: a session set up for another one has a secret of that server's, which this one must not be sent.
     /// </summary>
     public void TakeSavedEnrolment() => TakeSavedEnrolment(SettingsPath);
 
@@ -261,7 +261,8 @@ internal sealed class DesktopSettings
 
         try
         {
-            if (File.Exists(settingsPath) && JsonSerializer.Deserialize<DesktopSettings>(File.ReadAllText(settingsPath), Json) is { } saved)
+            if (File.Exists(settingsPath) && JsonSerializer.Deserialize<DesktopSettings>(File.ReadAllText(settingsPath), Json) is { } saved
+                && HasCaInCommon(saved))
             {
                 (DeviceId, ProtectedDeviceSecret, DeviceName) = (saved.DeviceId, saved.ProtectedDeviceSecret, saved.DeviceName);
             }
@@ -269,6 +270,37 @@ internal sealed class DesktopSettings
         catch (Exception ex) when (ex is IOException or JsonException or UnauthorizedAccessException)
         {
             Log.Warning(ex, "The settings file could not be read again; the enrolment stays as this HC360 Desktop has it");
+        }
+    }
+
+    /// <summary>
+    /// Whether <paramref name="other"/> is set up for the same server: one of the CAs it trusts is one of these. Each server has
+    /// a private CA of its own, which stays when its address changes; and while the CA is rolled over, a session that took a step
+    /// the other has not still holds the CA they shared.
+    /// </summary>
+    private bool HasCaInCommon(DesktopSettings other) => CaFingerprints().Intersect(other.CaFingerprints(), StringComparer.Ordinal).Any();
+
+    private IEnumerable<string> CaFingerprints()
+    {
+        foreach (var pem in new[] { CaCertificatePem, NextCaCertificatePem, PreviousCaCertificatePem })
+        {
+            string fingerprint;
+            try
+            {
+                if (string.IsNullOrWhiteSpace(pem))
+                {
+                    continue;
+                }
+
+                fingerprint = Fingerprint(pem);
+            }
+            catch (CryptographicException)
+            {
+                // Not a certificate: it vouches for nothing.
+                continue;
+            }
+
+            yield return fingerprint;
         }
     }
 

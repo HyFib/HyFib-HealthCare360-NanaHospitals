@@ -1,4 +1,5 @@
 using System.IO;
+using System.Security.Cryptography.X509Certificates;
 using HyFib.HealthCare360.Desktop.Services;
 
 namespace HyFib.HealthCare360.Desktop.Tests;
@@ -15,23 +16,37 @@ public sealed class EnrolLaterTests : IDisposable
 
     private readonly string _root = Path.Combine(Path.GetTempPath(), "hc360-enrol-" + Guid.NewGuid().ToString("N"));
 
+    // The server's private CA, and another server's.
+    private readonly X509Certificate2 _ca = ServerTrustTests.CreateCa("CN=HC360 CA");
+    private readonly X509Certificate2 _anotherCa = ServerTrustTests.CreateCa("CN=HC360 CA");
+
     public EnrolLaterTests() => Directory.CreateDirectory(_root);
 
     private string SettingsPath => Path.Combine(_root, "settings.json");
 
-    public void Dispose() => Directory.Delete(_root, recursive: true);
+    public void Dispose()
+    {
+        _ca.Dispose();
+        _anotherCa.Dispose();
+        Directory.Delete(_root, recursive: true);
+    }
 
     private DesktopSettings Load() => DesktopSettings.Load(SettingsPath, Path.Combine(_root, "no-policy.json"), File.ReadAllBytes);
 
     /// <summary>An account set up with "Skip for now", as HC360 Desktop opens it again.</summary>
     private DesktopSettings Skipped()
     {
-        new DesktopSettings { ServerUrl = "https://hc360-srv:7360/", CaCertificatePem = "pem", CaFingerprint = "AB12" }.Save(SettingsPath);
+        var setup = new DesktopSettings { ServerUrl = "https://hc360-srv:7360/" };
+        Pin(setup, _ca);
+        setup.Save(SettingsPath);
         var settings = Load();
         settings.IsConfigured.ShouldBeTrue("so its start does not ask for a code again");
         settings.IsEnrolled.ShouldBeFalse();
         return settings;
     }
+
+    private static void Pin(DesktopSettings settings, X509Certificate2 ca) =>
+        (settings.CaCertificatePem, settings.CaFingerprint) = (ca.ExportCertificatePem(), ServerTrust.ComputeFingerprint(ca));
 
     [Fact]
     public void An_account_that_skipped_it_is_enrolled_later_and_stays_so()
@@ -43,7 +58,8 @@ public sealed class EnrolLaterTests : IDisposable
         settings.IsEnrolled.ShouldBeTrue("the sign-in that follows, in the same HC360 Desktop, names the device");
         var reopened = Load();
         (reopened.DeviceId, reopened.DeviceSecret, reopened.DeviceName).ShouldBe(((Guid?)Device, "the-secret", "PC-1 (asha)"));
-        (reopened.ServerUrl, reopened.CaCertificatePem, reopened.CaFingerprint).ShouldBe(("https://hc360-srv:7360/", "pem", "AB12"), "the server stays as set up");
+        reopened.ServerUrl.ShouldBe("https://hc360-srv:7360/", "the server stays as set up");
+        reopened.CaFingerprint.ShouldBe(ServerTrust.ComputeFingerprint(_ca));
         File.ReadAllText(SettingsPath).ShouldNotContain("the-secret");
     }
 
@@ -110,6 +126,41 @@ public sealed class EnrolLaterTests : IDisposable
         (reopened.DeviceId, reopened.DeviceSecret).ShouldBe(((Guid?)Another, "the-new-secret"));
     }
 
+    // Setup in one session chose another server and enrolled there, while another session still uses the first: the second server's
+    // device secret must not reach the first, nor be saved beside its address.
+    [Fact]
+    public void An_enrolment_at_another_server_is_not_taken()
+    {
+        var here = Skipped();
+        here.Enrol(Device, "the-secret", "PC-1", () => here.Save(SettingsPath));
+        var setUpAgain = Load();
+        setUpAgain.ServerUrl = "https://another-srv:7360/";
+        Pin(setUpAgain, _anotherCa);
+        setUpAgain.Enrol(Another, "the-other-servers-secret", "PC-1", () => setUpAgain.Save(SettingsPath));
+
+        here.TakeSavedEnrolment(SettingsPath);
+        here.Save(SettingsPath);
+
+        (here.DeviceId, here.DeviceSecret).ShouldBe(((Guid?)Device, "the-secret"));
+        var reopened = Load();
+        (reopened.ServerUrl, reopened.DeviceSecret).ShouldBe(("https://hc360-srv:7360/", "the-secret"), "the server and its own enrolment");
+    }
+
+    // One session followed the server to its next CA before the other did (CA-ROLLOVER.md): still one server.
+    [Fact]
+    public void An_enrolment_is_taken_while_the_servers_CA_is_rolled_over()
+    {
+        var here = Skipped();
+        var aStepAhead = Load();
+        aStepAhead.PreviousCaCertificatePem = _ca.ExportCertificatePem();
+        Pin(aStepAhead, _anotherCa);
+        aStepAhead.Enrol(Device, "the-secret", "PC-1", () => aStepAhead.Save(SettingsPath));
+
+        here.TakeSavedEnrolment(SettingsPath);
+
+        (here.DeviceId, here.DeviceSecret).ShouldBe(((Guid?)Device, "the-secret"));
+    }
+
     // An enrolment belongs to one server: setup forgets it when it changes the server, and the file must not bring it back.
     [Fact]
     public void Setting_up_another_server_without_a_code_forgets_the_enrolment()
@@ -118,6 +169,7 @@ public sealed class EnrolLaterTests : IDisposable
         settings.Enrol(Device, "the-secret", "PC-1", () => settings.Save(SettingsPath));
 
         settings.ForgetEnrolment();
+        Pin(settings, _anotherCa);
         settings.Save(SettingsPath);
 
         var reopened = Load();
