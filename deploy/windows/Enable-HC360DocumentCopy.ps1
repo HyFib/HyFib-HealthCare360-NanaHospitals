@@ -22,6 +22,11 @@
     .cer, run this again, then remove the old certificate from the app registration. -Remove turns the copy off on this
     machine: its settings, the task and its certificates go; the folder in OneDrive is left as it is.
 
+    A hospital without Microsoft 365 gives -SyncedFolder alone: a folder on this machine, inside the one the OneDrive app
+    syncs for a personal account (DEPLOYMENT.md, "Documents in a personal OneDrive"). HC360 signs in to nothing: it puts each
+    document there, encrypted, and the OneDrive app uploads it. The script lets HC360's account write there, and checks with
+    HC360's own program that OneDrive uploads a file put there and that Windows says when it has.
+
 .PARAMETER TenantId
     The hospital's Microsoft Entra tenant: its ID (Directory (tenant) ID), or a domain of it. Read from the settings when
     left out.
@@ -35,6 +40,14 @@
 
 .PARAMETER Folder
     The folder of that OneDrive the copies go in. HC360 when left out and not set before.
+
+.PARAMETER SyncedFolder
+    Without Microsoft 365: the folder on this machine for the documents' copies, inside the OneDrive app's own folder
+    (C:\Users\...\OneDrive\HC360 documents). It is made when it is not there. Read from the settings when left out.
+
+.PARAMETER StorageGb
+    How many GB that OneDrive account stores, for System health to say in time that the documents fill it: 5, as a free
+    account, when left out and not set before. Give it again once the account has more. 0: say nothing.
 
 .PARAMETER Standby
     This machine is the warm standby: fill its documents folder from OneDrive every minute, rather than copy to it.
@@ -50,6 +63,14 @@
     .\Enable-HC360DocumentCopy.ps1 -TenantId 2f4a… -ClientId 6f0c… -DriveId 'b!x4…'
 
 .EXAMPLE
+    # Without Microsoft 365: through the OneDrive app, signed in to a personal account
+    .\Enable-HC360DocumentCopy.ps1 -SyncedFolder 'C:\Users\hc360\OneDrive\HC360 documents'
+
+.EXAMPLE
+    # That account has 100 GB now
+    .\Enable-HC360DocumentCopy.ps1 -StorageGb 100
+
+.EXAMPLE
     # On the standby, the same way
     .\Enable-HC360DocumentCopy.ps1 -TenantId 2f4a… -ClientId 6f0c… -DriveId 'b!x4…' -Standby
 #>
@@ -59,6 +80,8 @@ param(
     [string] $ClientId,
     [string] $DriveId,
     [string] $Folder,
+    [string] $SyncedFolder,
+    [double] $StorageGb = -1,
     [switch] $Standby,
     [switch] $NewCertificate,
     [switch] $Remove,
@@ -195,6 +218,40 @@ function Get-CheckArguments([string] $Tenant, [string] $Client, [string] $Thumbp
     return , $arguments
 }
 
+# Takes the setting $Key out of $Node, nested or with colons in its name; true when it was there.
+function Remove-Setting($Node, [string] $Key) {
+    if ($Node -isnot [System.Management.Automation.PSCustomObject]) { return $false }
+    foreach ($property in @($Node.PSObject.Properties)) {
+        if ($property.Name -eq $Key) { $Node.PSObject.Properties.Remove($property.Name); return $true }
+        if ($Key.StartsWith($property.Name + ':', [System.StringComparison]::OrdinalIgnoreCase) -and (Remove-Setting $property.Value $Key.Substring($property.Name.Length + 1))) { return $true }
+    }
+    return $false
+}
+
+# The folder the OneDrive app syncs that the copies go through: as given, or as set before unless this run sets up Microsoft
+# 365 ($Graph); $null when the copies go to Microsoft 365.
+function Select-SyncedFolder([string] $Given, $Settings, [bool] $Graph) {
+    if ($Given -and $Graph) { throw 'Give -SyncedFolder, or -TenantId, -ClientId and -DriveId, not both: the documents are copied through the OneDrive app or to Microsoft 365.' }
+    if ($Given) { return $Given.Trim().TrimEnd('\') }
+    $set = Find-Setting $Settings "${Section}:SyncedFolder"
+    if ($set -and "$($set.Value)" -and -not $Graph) { return "$($set.Value)" }
+    return $null
+}
+
+# Why $Path cannot be the OneDrive app's folder; $null when it can: a full path on a drive of this machine, without a quote.
+function Get-SyncedFolderProblem([string] $Path) {
+    if ($Path -match '"') { return "The folder '$Path' holds a quote: no folder's name does." }
+    if ($Path -notmatch '^[A-Za-z]:\\[^\\]') { return "-SyncedFolder is '$Path': give the full path of a folder inside the one the OneDrive app syncs, such as C:\Users\hc360\OneDrive\HC360 documents." }
+    return $null
+}
+
+# Lets $Account write in $Path and in what is made there. Who else may is left as it is: the OneDrive app's own Windows
+# account must read the files to upload them.
+function Grant-FolderModify([string] $Path, [string] $Account) {
+    icacls.exe $Path /grant "$($Account):(OI)(CI)M" /C /Q | Out-Null
+    if ($LASTEXITCODE -ne 0) { throw "$Account could not be given access to $Path (icacls exit code $LASTEXITCODE)." }
+}
+
 # Takes HealthCare360:DocumentCopy out of $Settings; true when it was there.
 function Remove-DocumentCopySettings($Settings) {
     $nested = Find-Setting $Settings 'HealthCare360'
@@ -262,6 +319,54 @@ if ($Remove) {
     return
 }
 
+# ---------------------------------------------------------------- through the OneDrive app's folder
+$synced = Select-SyncedFolder $SyncedFolder $settings ([bool] ($TenantId -or $ClientId -or $DriveId))
+if ($StorageGb -ge 0 -and -not $synced) { throw '-StorageGb is for copies through the OneDrive app: give -SyncedFolder with it.' }
+if ($synced) {
+    if ($Standby) { throw 'The OneDrive app''s folder is on the primary alone: -Standby needs Microsoft 365.' }
+    $problem = Get-SyncedFolderProblem $synced
+    if ($problem) { throw $problem }
+    if ($StorageGb -lt 0) {
+        $set = Find-Setting $settings "${Section}:SyncedStorageGb"
+        $StorageGb = if ($set) { [double] $set.Value } else { 5 }
+    }
+
+    Write-Step "The folder the OneDrive app uploads: $synced"
+    if (-not (Test-Path -LiteralPath $synced -PathType Container)) {
+        $parent = Split-Path -Parent $synced
+        if (-not (Test-Path -LiteralPath $parent -PathType Container)) { throw "There is no folder ${parent}: sign in to OneDrive in its Windows account first, and give a folder inside the one it makes. Nothing has been changed." }
+        New-Item -ItemType Directory -Path $synced | Out-Null
+        Write-Host '    Made it.'
+    }
+    Grant-FolderModify $synced $ServiceAccount
+    Write-Host "    $ServiceAccount may write there."
+
+    Write-Step 'Checking with HC360''s own program that OneDrive uploads what is put there'
+    & $exe documents check --synced-folder $synced
+    if ($LASTEXITCODE -ne 0) {
+        Write-Host ''
+        Write-Host 'The copy is not turned on: HC360''s settings were not changed. Put right what is said above, and run this again.' -ForegroundColor Yellow
+        exit 1
+    }
+
+    Write-Step "Turning the copy on ($Section in $settingsFile)"
+    $changed = @($before.Keys | Where-Object { $_ -like "$Section*" })
+    $null = Remove-DocumentCopySettings $settings
+    $changed += Set-Setting $settings "${Section}:SyncedFolder" $synced -Replace
+    $changed += Set-Setting $settings "${Section}:SyncedStorageGb" $StorageGb -Replace
+    Save-SettingsFile $settings $before $changed $settingsFile
+    $service = Get-Service -Name $ServiceName -ErrorAction SilentlyContinue
+    if ($service -and $service.Status -eq 'Running') {
+        Restart-Service -Name $ServiceName
+        Write-Host '    HC360 started again: it puts each document in the folder as it is saved, and those saved before in the background.'
+    }
+    else { Write-Host '    HC360 puts each document in the folder once it starts.' }
+    Write-Host ''
+    Write-Host 'Done. Keep the Windows account OneDrive is set up in signed in, its screen locked: OneDrive uploads only then.' -ForegroundColor Green
+    Write-Host 'System health says when documents are not uploaded, or fill the account (documents.*).' -ForegroundColor Green
+    return
+}
+
 # ---------------------------------------------------------------- the values
 foreach ($pair in @(@('TenantId', [ref] $TenantId), @('ClientId', [ref] $ClientId), @('DriveId', [ref] $DriveId), @('Folder', [ref] $Folder))) {
     if (-not $pair[1].Value) { $set = Find-Setting $settings "${Section}:$($pair[0])"; if ($set) { $pair[1].Value = "$($set.Value)" } }
@@ -306,6 +411,10 @@ $changed = @()
 foreach ($pair in @(@('TenantId', $TenantId), @('ClientId', $ClientId), @('CertificateThumbprint', $certificate.Thumbprint), @('DriveId', $DriveId), @('Folder', $Folder))) {
     $name = Set-Setting $settings "${Section}:$($pair[0])" $pair[1] -Replace
     if ($name) { $changed += $name }
+}
+# Should the copies have gone through the OneDrive app's folder before, they do no more.
+foreach ($name in 'SyncedFolder', 'SyncedStorageGb') {
+    if (Remove-Setting $settings "${Section}:$name") { $changed += "${Section}:$name" }
 }
 if ($changed) { Save-SettingsFile $settings $before $changed $settingsFile }
 
