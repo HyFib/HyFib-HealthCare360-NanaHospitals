@@ -66,8 +66,7 @@ public sealed class SyncedDocumentFolderTests
         var id = await folder.IdAsync(Ct);
         (await folder.IdAsync(Ct)).ShouldBe(id);
 
-        Directory.Delete(app.Folder, recursive: true);
-        Directory.CreateDirectory(app.Folder);
+        app.SwitchAccount();
         (await folder.IdAsync(Ct)).ShouldNotBe(id);
     }
 

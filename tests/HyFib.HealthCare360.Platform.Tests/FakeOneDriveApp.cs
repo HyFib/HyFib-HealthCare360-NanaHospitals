@@ -27,6 +27,17 @@ internal sealed class FakeOneDriveApp : ISyncedFileStates, IDisposable
         ? [.. Directory.EnumerateFiles(Path.Combine(Folder, "files"), "*", SearchOption.AllDirectories).Select(f => Path.GetRelativePath(Folder, f).Replace('\\', '/'))]
         : [];
 
+    /// <summary>It is signed in to another account: the folder is made anew, with nothing in it, and no file it uploaded before counts.</summary>
+    public void SwitchAccount()
+    {
+        lock (_lock)
+        {
+            _uploaded.Clear();
+            Directory.Delete(Folder, recursive: true);
+            Directory.CreateDirectory(Folder);
+        }
+    }
+
     public bool IsLookedAfter(string folder) => SignedIn;
 
     public CloudFileState StateOf(string path)

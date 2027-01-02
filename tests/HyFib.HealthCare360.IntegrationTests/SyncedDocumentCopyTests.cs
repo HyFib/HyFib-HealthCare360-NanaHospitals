@@ -87,10 +87,10 @@ public sealed class SyncedDocumentCopyTests
 
         // Another account: its OneDrive has a folder of its own, with none of the copies.
         app.Uploads = false;
-        Directory.Delete(app.Folder, recursive: true);
-        Directory.CreateDirectory(app.Folder);
+        app.SwitchAccount();
         await RoundAsync(hospital);
         app.Copies.Count.ShouldBe(1);
+        (await RowAsync(hospital, file.Id)).CopiedAt.ShouldBeNull("the other account's OneDrive does not hold it yet");
 
         // Someone clears the folder before OneDrive has the copy.
         File.Delete(Path.Combine(app.Folder, app.Copies[0]));
