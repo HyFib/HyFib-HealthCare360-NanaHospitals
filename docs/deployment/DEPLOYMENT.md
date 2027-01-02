@@ -2562,6 +2562,59 @@ folder how it went.
 
 `.\Enable-HC360DocumentCopy.ps1 -Remove` turns the copy off on a machine; the folder in OneDrive is left as it is.
 
+### Documents in a personal OneDrive: for a hospital without Microsoft 365
+
+The same copies, through the OneDrive app on the server, signed in to a personal Microsoft account. HC360 puts each
+document in a folder inside the app's own, encrypted with the hospital's keys as above, and the app uploads it. HC360 has
+no sign-in to the account and no way into it, and nothing is registered with Microsoft. A document counts as copied once
+Windows says that OneDrive holds it (the mark behind File Explorer's green tick): until then HC360 counts it as on this
+server alone, and says so when that lasts.
+
+**Settle first:**
+- **Whose account it is.** Its owner alone controls the copies: they can delete them or close the account, and the
+  hospital cannot get them back from Microsoft. They see files named by numbers, which they cannot read. An account kept
+  for HC360 alone is best.
+- **Whether the hospital may use it.** Microsoft's terms for its paid personal plans may bar use by an organization: read
+  them. A personal account's data is not promised to stay in India, and HC360's privacy record says that no
+  personal data is transferred outside India (docs/modules/privacy.md): have the hospital's legal adviser
+  agree before a real patient's document is copied.
+- **Room.** A free account holds 5 GB, which its other files and its Outlook.com mail use too. The hardware plan's
+  quarter of a gigabyte a day fills that in about three weeks. Over its storage for months, Microsoft may delete its files.
+
+**On the server:**
+1. Sign in to the Windows account that is to keep OneDrive running, and sign in to OneDrive there with the personal
+   account. Leave **Files On-Demand** on (OneDrive › Settings › Sync and backup › Advanced settings): without it Windows
+   cannot say what OneDrive holds.
+2. Lock the screen (Windows key + L). **Never sign out**: OneDrive uploads only while its Windows account is signed in.
+   After a restart, sign in to that account again and lock the screen.
+3. In an elevated PowerShell in the `deploy` folder:
+
+   ```powershell
+   .\Enable-HC360DocumentCopy.ps1 -SyncedFolder 'C:\Users\<account>\OneDrive\HC360 documents'
+   ```
+
+   It makes the folder, lets HC360's account write there, and puts a file in it: when OneDrive has uploaded it within five
+   minutes, and Windows says so, it turns the copy on and starts HC360 again. Otherwise it says what to look at, and
+   changes no setting. The documents saved before are put in the folder in the background, the newest first.
+
+**When the account has more storage**, tell HC360, which cannot see it: `.\Enable-HC360DocumentCopy.ps1 -StorageGb 100`.
+OneDrive uploads what waited by itself. **With another account**, sign in to it in the OneDrive app and run the script with
+its folder: HC360 sees that the folder is another, and copies every document there.
+
+**Never change, move or delete anything in the folder.** OneDrive passes a deletion on. A copy deleted after OneDrive held it
+is not made again. The folder is no backup: keep the backups as above.
+
+**After the server is lost**, with its keys and database restored from a backup, the documents saved since are in the
+account's OneDrive, in `HC360 documents\files`, by year and month. With HC360 stopped, copy from there into `files` in
+HC360's data folder what is not there. A standby is not filled from this folder: do the same before HC360 starts on it.
+
+**System health says** (and `documents.copy_failing`, `documents.copy_stuck` and `documents.copy_off` as above):
+- `documents.onedrive_not_uploading` (critical): documents wait in the folder, and OneDrive has uploaded none for half an
+  hour: it is signed out, paused, full or without internet, or its Windows account was signed out.
+- `documents.copy_backlog`: OneDrive is uploading, and some documents have waited for more than half an hour.
+- `documents.onedrive_storage_low`: by HC360's own count its documents fill the account within a month, or (critical)
+  within a week, or have filled it.
+
 ### Backups in the hospital's OneDrive folder
 
 Nana Hospitals has no USB disk or NAS for the backups: "There is no external hard drive for the backup, we will be having
