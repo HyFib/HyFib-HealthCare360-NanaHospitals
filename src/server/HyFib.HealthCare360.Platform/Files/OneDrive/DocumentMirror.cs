@@ -19,7 +19,7 @@ public static class DocumentMirrorCommand
         ArgumentNullException.ThrowIfNull(output);
         ArgumentNullException.ThrowIfNull(error);
         if (!(services.GetService(typeof(Microsoft.Extensions.Options.IOptions<PlatformOptions>)) is Microsoft.Extensions.Options.IOptions<PlatformOptions> options
-            && options.Value.DocumentCopy.Enabled))
+            && options.Value.DocumentCopy.UsesGraph))
         {
             await error.WriteLineAsync($"The copy of documents to OneDrive is not set up on this server ({DocumentCopyOptions.Section}): run Enable-HC360DocumentCopy.ps1 -Standby.");
             return 1;

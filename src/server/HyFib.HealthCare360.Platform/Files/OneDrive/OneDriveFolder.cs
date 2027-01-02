@@ -89,7 +89,7 @@ internal sealed class OneDriveFolder(IOptions<PlatformOptions> options, GraphTok
     /// <summary>The drive and folder <see cref="At"/> gave; null for the document copy's own.</summary>
     private (string DriveId, string Folder)? _at;
 
-    public bool Enabled => options.Value.DocumentCopy.Enabled;
+    public bool Enabled => options.Value.DocumentCopy.UsesGraph;
 
     /// <summary>The drive asked about: the document copy's (<see cref="DocumentCopyOptions.DriveId"/>), or the one <see cref="At"/> gave.</summary>
     private string DriveId => _at?.DriveId ?? options.Value.DocumentCopy.DriveId!;

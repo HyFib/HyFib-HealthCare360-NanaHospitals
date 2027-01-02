@@ -426,6 +426,10 @@ public static class PlatformServiceCollectionExtensions
         services.AddSingleton<DocumentCopyHealth>();
         services.AddScoped<IHealthWarningSource, DocumentCopyWarnings>();
         services.AddSingleton<DocumentCopier>();
+        // Or, for a hospital without Microsoft 365, through a folder on this server that the OneDrive app uploads.
+        services.AddSingleton<ISyncedFileStates, WindowsSyncedFileStates>();
+        services.AddSingleton<SyncedDocumentFolder>();
+        services.AddSingleton<DocumentCopyTarget>();
         services.AddSingleton<DocumentMirror>();
         services.AddHostedService<DocumentCopyJob>();
         services.AddHttpClient(OneDriveFolder.HttpClientName, client =>

@@ -1,5 +1,6 @@
 using HyFib.HealthCare360.Platform.Hosting;
 using HyFib.HealthCare360.Platform.Persistence;
+using HyFib.HealthCare360.WindowsInterop;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
@@ -20,6 +21,8 @@ internal sealed record DocumentCopyRun(int Copied, int Failed, OneDriveFailure? 
 /// would fail the same way; the rounds after one that would pass by itself (the internet) wait longer each time, up to
 /// five minutes, and those after one that needs IT, five minutes. On the node that runs the jobs. Its writes are bookkeeping (<see cref="HospitalDbContext.CommitLocally"/>):
 /// documents are copied while saving is paused for the standby too, which is when the copy matters most.
+/// With the copies going through the OneDrive app's folder (<see cref="SyncedDocumentFolder"/>), it puts there those a save
+/// could not, and dates each copy once Windows says that OneDrive holds it (<see cref="ConfirmUploadsAsync"/>).
 /// </summary>
 internal sealed class DocumentCopyJob(
     IServiceScopeFactory scopes,
@@ -27,6 +30,8 @@ internal sealed class DocumentCopyJob(
     DocumentCopySignal signal,
     DocumentCopyHealth health,
     DocumentMirror mirror,
+    SyncedDocumentFolder synced,
+    DocumentCopyTarget target,
     DataDirectories directories,
     IOptions<PlatformOptions> options,
     JobHeartbeats heartbeats,
@@ -38,6 +43,12 @@ internal sealed class DocumentCopyJob(
 
     /// <summary>Documents read per round, newest first.</summary>
     internal const int Batch = 50;
+
+    /// <summary>Documents waiting in the OneDrive app's folder that are looked at per round: a look reads no content.</summary>
+    internal const int ConfirmBatch = 1000;
+
+    /// <summary>The last document looked at in the OneDrive app's folder; the next round goes on after it, and round again.</summary>
+    private Guid _lookedAt = Guid.Empty;
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
@@ -81,7 +92,7 @@ internal sealed class DocumentCopyJob(
     internal async Task<DocumentCopyRun> RunOnceAsync(CancellationToken ct)
     {
         // Every five minutes, what the standbys say of their documents folders, for System health.
-        if (health.DueForStandbyLook())
+        if (!copier.IsSynced && health.DueForStandbyLook())
         {
             try
             {
@@ -96,13 +107,44 @@ internal sealed class DocumentCopyJob(
         await using var scope = scopes.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<HospitalDbContext>();
         using var bookkeeping = db.CommitLocally();
+        try
+        {
+            await target.CopyAgainWhenItChangedAsync(db, ct);
+        }
+        catch (OneDriveException e)
+        {
+            health.Failed(e.Failure, e.Message);
+            return new DocumentCopyRun(0, 0, e.Failure);
+        }
 
+        var run = await CopyDueAsync(db, ct);
+        if (copier.IsSynced)
+        {
+            if (run.StoppedBy is null)
+            {
+                await ConfirmUploadsAsync(db, ct);
+            }
+
+            if (health.DueForSizes())
+            {
+                health.SawSizes(await SizesAsync(db, ct));
+            }
+        }
+
+        return run;
+    }
+
+    /// <summary>Copies up to <see cref="Batch"/> of the documents that have no copy, newest first.</summary>
+    private async Task<DocumentCopyRun> CopyDueAsync(HospitalDbContext db, CancellationToken ct)
+    {
         // Every document, those of every facility and those deleted (kept for retention) too; the newest first. One tried
         // DocumentCopyWarnings.StuckAfter times and more without a copy (its file missing, say: a failure of its own does
         // not end the round) goes after all the others, the least tried first, so that a batch's worth of them, failing every
         // round, holds back none of the rest, and each is still tried in its turn.
+        // Those in the OneDrive app's folder already (they have a hash) only wait for it to upload them.
+        var inFolder = copier.IsSynced;
         var due = await Documents(db).AsNoTracking()
-            .Where(f => f.CopiedAt == null)
+            .Where(f => f.CopiedAt == null && (!inFolder || f.CopyHash == null))
             .OrderBy(f => f.CopyAttempts < DocumentCopyWarnings.StuckAfter ? 0 : f.CopyAttempts)
             .ThenByDescending(f => f.CreatedAt)
             .Take(Batch)
@@ -137,14 +179,15 @@ internal sealed class DocumentCopyJob(
             }
 
             var result = await copier.CopyAsync(file.StoragePath, content, budget: null, ct);
-            if (result.Copied)
+            if (result.Hash is not null)
             {
-                // Only while the content is still what was read: one re-encrypted meanwhile is copied again.
-                var now = time.GetUtcNow();
+                // Only while the content is still what was read: one re-encrypted meanwhile is copied again. One in the OneDrive
+                // app's folder is dated once OneDrive holds it.
+                DateTimeOffset? copiedAt = result.Copied ? time.GetUtcNow() : null;
                 await Documents(db)
                     .Where(f => f.Id == file.Id && f.CopiedAt == null && f.EncryptionKeyId == file.EncryptionKeyId)
                     .ExecuteUpdateAsync(set => set
-                        .SetProperty(f => f.CopiedAt, now)
+                        .SetProperty(f => f.CopiedAt, copiedAt)
                         .SetProperty(f => f.CopyHash, result.Hash)
                         .SetProperty(f => f.CopyAttempts, 0)
                         .SetProperty(f => f.CopyError, (string?)null), ct);
@@ -163,6 +206,61 @@ internal sealed class DocumentCopyJob(
         }
 
         return new DocumentCopyRun(copied, failed, null);
+    }
+
+    /// <summary>
+    /// Looks at the documents waiting in the OneDrive app's folder, up to <see cref="ConfirmBatch"/> a round: each that Windows
+    /// says OneDrive holds is dated as copied, and one that is no longer in the folder is put there again.
+    /// </summary>
+    private async Task ConfirmUploadsAsync(HospitalDbContext db, CancellationToken ct)
+    {
+        var waiting = Documents(db).Where(f => f.CopiedAt == null && f.CopyHash != null);
+        var look = await waiting.AsNoTracking().Where(f => f.Id > _lookedAt).OrderBy(f => f.Id).Take(ConfirmBatch)
+            .Select(f => new { f.Id, f.StoragePath }).ToListAsync(ct);
+        _lookedAt = look.Count == ConfirmBatch ? look[^1].Id : Guid.Empty;
+        var (uploaded, gone) = (new List<Guid>(), new List<Guid>());
+        foreach (var file in look)
+        {
+            try
+            {
+                switch (synced.StateOf(DocumentCopier.PathOf(file.StoragePath)))
+                {
+                    case CloudFileState.InSync:
+                        uploaded.Add(file.Id);
+                        break;
+                    case CloudFileState.NotThere:
+                        gone.Add(file.Id);
+                        break;
+                }
+            }
+            catch (IOException e)
+            {
+                logger.LogWarning("Whether OneDrive holds a document could not be seen: {Error}", e.Message);
+            }
+        }
+
+        if (uploaded.Count > 0)
+        {
+            var now = time.GetUtcNow();
+            await waiting.Where(f => uploaded.Contains(f.Id)).ExecuteUpdateAsync(set => set.SetProperty(f => f.CopiedAt, now), ct);
+        }
+
+        if (gone.Count > 0)
+        {
+            logger.LogWarning("{Count} documents are no longer in the OneDrive app's folder, and OneDrive had not been seen to hold them: they are put there again", gone.Count);
+            await waiting.Where(f => gone.Contains(f.Id)).ExecuteUpdateAsync(set => set.SetProperty(f => f.CopyHash, (string?)null), ct);
+        }
+
+        health.SawUploads(uploaded.Count, await waiting.AnyAsync(ct));
+    }
+
+    /// <summary>What every document takes, deleted ones too, as their copies stay, and those saved in the last week.</summary>
+    private async Task<DocumentSizes> SizesAsync(HospitalDbContext db, CancellationToken ct)
+    {
+        var week = time.GetUtcNow().AddDays(-7);
+        var all = await Documents(db).SumAsync(f => (long?)f.SizeBytes, ct) ?? 0;
+        var lastWeek = await Documents(db).Where(f => f.CreatedAt >= week).SumAsync(f => (long?)f.SizeBytes, ct) ?? 0;
+        return new DocumentSizes(all, lastWeek);
     }
 
     private static IQueryable<StoredFile> Documents(HospitalDbContext db) =>

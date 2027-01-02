@@ -32,6 +32,9 @@ internal sealed class DocumentCopyHealth(TimeProvider time)
     private DateTimeOffset? _lastTried;
     private IReadOnlyList<DocumentMirrorStatus>? _standbys;
     private DateTimeOffset? _standbysAt;
+    private DateTimeOffset? _noUploadSince;
+    private DocumentSizes? _sizes;
+    private DateTimeOffset? _sizesAt;
 
     /// <summary>Copies fail since <see cref="Since"/>, the last for <see cref="Error"/>.</summary>
     internal sealed record Failing(DateTimeOffset Since, OneDriveFailure Failure, string Error);
@@ -116,6 +119,65 @@ internal sealed class DocumentCopyHealth(TimeProvider time)
         }
     }
 
+    /// <summary>
+    /// Since when the OneDrive app has uploaded none of the documents that wait for it, as far as this server saw: since the
+    /// last it did, or since they were first seen to wait. Null while none wait.
+    /// </summary>
+    public DateTimeOffset? NoUploadSince
+    {
+        get
+        {
+            lock (_lock)
+            {
+                return _noUploadSince;
+            }
+        }
+    }
+
+    /// <summary>A look at the OneDrive app's folder: how many documents it had uploaded since the last, and whether any still wait.</summary>
+    public void SawUploads(int uploaded, bool anyWait)
+    {
+        lock (_lock)
+        {
+            if (!anyWait)
+            {
+                _noUploadSince = null;
+            }
+            else if (uploaded > 0 || _noUploadSince is null)
+            {
+                _noUploadSince = time.GetUtcNow();
+            }
+        }
+    }
+
+    /// <summary>What HC360's documents take, when last added up; null before.</summary>
+    public DocumentSizes? Sizes
+    {
+        get
+        {
+            lock (_lock)
+            {
+                return _sizes;
+            }
+        }
+    }
+
+    public void SawSizes(DocumentSizes sizes)
+    {
+        lock (_lock)
+        {
+            (_sizes, _sizesAt) = (sizes, time.GetUtcNow());
+        }
+    }
+
+    public bool DueForSizes()
+    {
+        lock (_lock)
+        {
+            return _sizesAt is not { } at || time.GetUtcNow() - at >= SyncedFolderStorage.LookEvery;
+        }
+    }
+
     public bool DueForStandbyLook()
     {
         lock (_lock)
@@ -141,6 +203,15 @@ internal sealed record DocumentCopyCounts(int Waiting, int NotYetTried, int Stuc
 }
 
 /// <summary>
+/// The documents OneDrive does not hold, with the copies going through the OneDrive app's folder: all of them, those saved
+/// more than half an hour ago, and those HC360 could not put in the folder in three tries and more.
+/// </summary>
+internal sealed record SyncedCopyCounts(int Waiting, int Late, int Stuck, string? StuckError)
+{
+    public static readonly SyncedCopyCounts None = new(0, 0, 0, null);
+}
+
+/// <summary>
 /// System health's warnings for the copy of every document to OneDrive (gap review D2):
 /// <list type="bullet">
 /// <item><c>documents.copy_failing</c>, critical, which pages IT on-call: copies have failed for ten minutes with
@@ -151,6 +222,9 @@ internal sealed record DocumentCopyCounts(int Waiting, int NotYetTried, int Stuc
 /// <item><c>documents.copy_backlog</c>: documents saved before the copy was set up, still being copied;</item>
 /// <item><c>documents.copy_certificate</c>: the certificate HC360 signs in with expires within 30 days (critical once
 /// expired, or missing);</item>
+/// <item><c>documents.onedrive_not_uploading</c>, critical, with the copies going through the OneDrive app's folder
+/// (<see cref="SyncedDocumentFolder"/>): documents wait there, and the app has uploaded none for half an hour;</item>
+/// <item><c>documents.onedrive_storage_low</c>: HC360's documents fill the account's storage (critical when full or nearly);</item>
 /// <item><c>documents.copy_off</c>: a live server whose documents are not copied at all;</item>
 /// <item><c>documents.standby_unfilled</c> and <c>documents.standby_behind</c>: the standby streams the database but
 /// does not fill its documents folder from OneDrive, or has not for 15 minutes, or could not fetch some.</item>
@@ -170,6 +244,8 @@ internal sealed class DocumentCopyWarnings(
     public const string BacklogCode = "documents.copy_backlog";
     public const string CertificateCode = "documents.copy_certificate";
     public const string OffCode = "documents.copy_off";
+    public const string NotUploadingCode = "documents.onedrive_not_uploading";
+    public const string StorageLowCode = "documents.onedrive_storage_low";
     public const string StandbyUnfilledCode = "documents.standby_unfilled";
     public const string StandbyBehindCode = "documents.standby_behind";
 
@@ -181,6 +257,9 @@ internal sealed class DocumentCopyWarnings(
 
     /// <summary>How long before the certificate expires System health says so.</summary>
     public static readonly TimeSpan CertificateWarnsFor = TimeSpan.FromDays(30);
+
+    /// <summary>How long the OneDrive app may upload none of the documents that wait for it before IT on-call is paged.</summary>
+    public static readonly TimeSpan NotUploadingFor = TimeSpan.FromMinutes(30);
 
     /// <summary>The tries after which a document that still has no copy is named.</summary>
     public const int StuckAfter = 3;
@@ -195,6 +274,25 @@ internal sealed class DocumentCopyWarnings(
                     "Documents saved since the last nightly backup are on this server alone: copying each to the hospital's OneDrive folder " +
                     "(HealthCare360:DocumentCopy) is not set up, and the standby has no documents. Run Enable-HC360DocumentCopy.ps1 " +
                     "(DEPLOYMENT.md, \"Documents in OneDrive\").")];
+        }
+
+        if (copier.IsSynced)
+        {
+            var copy = options.Value.DocumentCopy;
+            var at = time.GetUtcNow();
+            var warnings = new List<HealthWarning>(
+                SyncedWarnings(await CountSyncedAsync(at, cancellationToken), health.Current, health.NoUploadSince, copy.SyncedFolder!.Trim(), at));
+            if (SyncedFolderStorage.Warning(health.Sizes, copy.SyncedStorageGb) is { } fills)
+            {
+                warnings.Add(fills);
+            }
+
+            if (standbyMode.State?.Streaming == true)
+            {
+                warnings.Add(SyncedStandbyWarning);
+            }
+
+            return warnings;
         }
 
         var counts = await CountAsync(cancellationToken);
@@ -249,6 +347,50 @@ internal sealed class DocumentCopyWarnings(
                 warnings.Add(new HealthWarning(StandbyBehindCode, "warning",
                     $"The standby {status.Server} could not fetch {status.Failed} document(s) from OneDrive ({status.Error}): it tries again every minute."));
             }
+        }
+
+        return warnings;
+    }
+
+    /// <summary>A standby is not filled from the OneDrive app's folder, which is on the primary.</summary>
+    private static HealthWarning SyncedStandbyWarning => new(StandbyUnfilledCode, "warning",
+        "The standby streams the database, but nothing fills its documents folder while the copies go through the OneDrive app's folder: after a failover, " +
+        "put the documents on it from OneDrive before HC360 starts there (DEPLOYMENT.md, \"Documents in a personal OneDrive\").");
+
+    /// <summary>
+    /// The warnings for copies through the OneDrive app's folder (<paramref name="folder"/>): HC360 cannot put them there
+    /// (<paramref name="failing"/>), or can, and the app uploads none (<paramref name="noUploadSince"/>), or is behind.
+    /// </summary>
+    internal static IReadOnlyList<HealthWarning> SyncedWarnings(
+        SyncedCopyCounts counts, DocumentCopyHealth.Failing? failing, DateTimeOffset? noUploadSince, string folder, DateTimeOffset now)
+    {
+        var warnings = new List<HealthWarning>();
+        if (failing is { } failed && now - failed.Since >= FailingFor)
+        {
+            var alone = counts.Waiting > 0 ? $"{counts.Waiting} document(s) are on this server alone" : "The next document saved would be on this server alone";
+            warnings.Add(new HealthWarning(FailingCode, "critical",
+                $"{alone}: HC360 has not been able to use the OneDrive app's folder since {SystemHealthService.Since(failed.Since, now)}. ({failed.Error}) {SyncedAdvice(failed.Failure)} Saving goes on meanwhile."));
+            return warnings;
+        }
+
+        if (counts.Waiting > 0 && noUploadSince is { } since && now - since >= NotUploadingFor)
+        {
+            warnings.Add(new HealthWarning(NotUploadingCode, "critical",
+                $"{counts.Waiting} document(s) are on this server alone: the OneDrive app has uploaded none of them since {SystemHealthService.Since(since, now)}. They are in {folder}. " +
+                "On this server, sign in to the Windows account OneDrive is set up in and look at OneDrive's icon beside the clock: it says whether it is signed out, paused, " +
+                "full or without internet. OneDrive uploads only while that Windows account is signed in. Saving goes on meanwhile, and OneDrive uploads what waits once it can."));
+        }
+        else if (counts.Late > 0)
+        {
+            warnings.Add(new HealthWarning(BacklogCode, "warning",
+                $"{counts.Late} document(s) saved more than half an hour ago are not in OneDrive yet: the OneDrive app is still uploading. Meanwhile they are on this server and in its backups alone."));
+        }
+
+        if (counts.Stuck > 0)
+        {
+            warnings.Add(new HealthWarning(StuckCode, "warning",
+                string.Create(CultureInfo.InvariantCulture,
+                    $"{counts.Stuck} document(s) are on this server alone: each could not be put in the OneDrive app's folder in {StuckAfter} tries or more, the latest because: {counts.StuckError} HC360 keeps trying.")));
         }
 
         return warnings;
@@ -317,8 +459,40 @@ internal sealed class DocumentCopyWarnings(
         return new DocumentCopyCounts(all, notYetTried, stuckCount, stuckError);
     }
 
+    private async Task<SyncedCopyCounts> CountSyncedAsync(DateTimeOffset now, CancellationToken ct)
+    {
+        var waiting = Documents().Where(f => f.CopiedAt == null);
+        var all = await waiting.CountAsync(ct);
+        if (all == 0)
+        {
+            return SyncedCopyCounts.None;
+        }
+
+        var late = now - NotUploadingFor;
+        var stuck = waiting.Where(f => f.CopyHash == null && f.CopyAttempts >= StuckAfter);
+        return new SyncedCopyCounts(
+            all,
+            await waiting.CountAsync(f => f.CreatedAt < late && f.CopyAttempts < StuckAfter, ct),
+            await stuck.CountAsync(ct),
+            await stuck.OrderByDescending(f => f.CreatedAt).Select(f => f.CopyError).FirstOrDefaultAsync(ct));
+    }
+
     private IQueryable<StoredFile> Documents() =>
         db.Set<StoredFile>().IgnoreQueryFilters([HospitalDbContext.SoftDeleteFilter, HospitalDbContext.FacilityFilter]).AsNoTracking();
+
+    /// <summary>What to do about the OneDrive app's folder when HC360 cannot use it for <paramref name="failure"/>.</summary>
+    private static string SyncedAdvice(OneDriveFailure failure) => failure switch
+    {
+        OneDriveFailure.NotFound =>
+            "Sign in to the Windows account OneDrive is set up in, see that the folder is there, or run Enable-HC360DocumentCopy.ps1 -SyncedFolder with the one to use.",
+        OneDriveFailure.Credentials =>
+            "OneDrive was signed out, or its folder was moved: sign in to the Windows account it was set up in, sign in to OneDrive there again with the same folder, " +
+            "or run Enable-HC360DocumentCopy.ps1 -SyncedFolder with the one to use.",
+        OneDriveFailure.Refused =>
+            "HC360's Windows account may not write there: run Enable-HC360DocumentCopy.ps1 again on this server, which lets it.",
+        OneDriveFailure.Full => "The disk the folder is on is full: free space on it.",
+        _ => "HC360's log says more.",
+    };
 
     private static string Advice(OneDriveFailure failure) => failure switch
     {

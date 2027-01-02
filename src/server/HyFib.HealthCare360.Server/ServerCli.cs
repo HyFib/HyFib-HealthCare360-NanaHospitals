@@ -90,6 +90,11 @@ internal static class ServerCli
               it sent, and deletes it. Enable-HC360DocumentCopy.ps1 runs it before it turns the copy on. Each step that fails
               says what to put right; exit code 2 then, 1 when the values cannot work.
 
+          documents check --synced-folder <folder>
+              For a hospital without Microsoft 365: puts a file in the folder the OneDrive app syncs on this server, waits
+              until Windows says that OneDrive holds it (5 minutes at most), and deletes it. HC360 signs in to nothing.
+              Enable-HC360DocumentCopy.ps1 -SyncedFolder runs it before it turns the copy on. Exit codes as above.
+
           documents mirror
               On the warm standby: fills its documents folder from the hospital's OneDrive folder, which every document is
               copied to before its row commits (HealthCare360:DocumentCopy). It fetches what changed there since its last
@@ -1003,8 +1008,9 @@ internal static class ServerCli
     }
 
     /// <summary>Checks that the OneDrive folder takes HC360's copies, with the values given (DocumentCopyCheckCommand).</summary>
-    private static Task<int> CheckDocumentCopyAsync(IReadOnlyDictionary<string, string> options) =>
-        HyFib.HealthCare360.Platform.Files.OneDrive.DocumentCopyCheckCommand.RunAsync(
+    private static Task<int> CheckDocumentCopyAsync(IReadOnlyDictionary<string, string> options) => options.TryGetValue("synced-folder", out var folder)
+        ? HyFib.HealthCare360.Platform.Files.OneDrive.SyncedFolderCheckCommand.RunAsync(folder, Console.Out, Console.Error, CancellationToken.None)
+        : HyFib.HealthCare360.Platform.Files.OneDrive.DocumentCopyCheckCommand.RunAsync(
             new HyFib.HealthCare360.Platform.Files.OneDrive.DocumentCopyOptions
             {
                 TenantId = options.GetValueOrDefault("tenant"),

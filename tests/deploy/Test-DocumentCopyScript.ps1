@@ -71,6 +71,26 @@ Assert (($arguments -join ' ') -ceq 'documents check --tenant nanahospitals.onmi
 Assert ((Get-CheckArguments 'a' 'b' 'c' 'd' 'HC360 Copies')[-1] -ceq 'HC360 Copies') 'a folder with a space is one argument, which PowerShell quotes'
 Assert (Test-Throws { Get-CheckArguments 'a' 'b' 'c' 'd' 'HC360" --drive other' } 'holds a quote') 'a value with a quote is refused, not split'
 
+Write-Host 'The folder the OneDrive app syncs'
+$none = '{ "HealthCare360": { } }' | ConvertFrom-Json
+$app = '{ "HealthCare360": { "DocumentCopy": { "SyncedFolder": "C:\\Users\\hc360\\OneDrive\\HC360 documents", "SyncedStorageGb": 5 } } }' | ConvertFrom-Json
+Assert ((Select-SyncedFolder ' C:\OneDrive\HC360 ' $none $false) -ceq 'C:\OneDrive\HC360') 'as given'
+Assert ($null -eq (Select-SyncedFolder '' $none $false)) 'none: the copies go to Microsoft 365'
+Assert ((Select-SyncedFolder '' $app $false) -ceq 'C:\Users\hc360\OneDrive\HC360 documents') 'as set before, with -StorageGb alone'
+Assert ($null -eq (Select-SyncedFolder '' $app $true)) 'not with Microsoft 365 given in its place'
+Assert (Test-Throws { Select-SyncedFolder 'C:\OneDrive\HC360' $none $true } 'not both') 'one or the other'
+Assert ((Remove-Setting $app "${Section}:SyncedFolder") -and -not (Find-Setting $app "${Section}:SyncedFolder") -and (Find-Setting $app "${Section}:SyncedStorageGb")) 'taken out alone, once Microsoft 365 takes its place'
+Assert (-not (Remove-Setting $app "${Section}:SyncedFolder")) 'nothing to take out the second time'
+Assert ($null -eq (Get-SyncedFolderProblem 'C:\Users\hc360\OneDrive\HC360 documents')) 'a full path is taken'
+foreach ($wrong in '\\nas\documents', 'OneDrive\HC360', 'C:\', 'C:OneDrive', 'C:\One"Drive') { Assert ([bool] (Get-SyncedFolderProblem $wrong)) "$wrong is not" }
+$before = ConvertTo-SettingTable $app
+$changed = @($before.Keys | Where-Object { $_ -like "$Section*" })
+$null = Remove-DocumentCopySettings $app
+$changed += Set-Setting $app "${Section}:SyncedFolder" 'D:\OneDrive\HC360' -Replace
+$changed += Set-Setting $app "${Section}:SyncedStorageGb" ([double] 100) -Replace
+$written = ConvertTo-SettingTable (ConvertTo-SettingsJson $app $before $changed | ConvertFrom-Json)
+Assert ($written["${Section}:SyncedFolder"] -ceq 'D:\OneDrive\HC360' -and [double] $written["${Section}:SyncedStorageGb"] -eq 100) 'written in place of what was set'
+
 if ($script:failures) {
     Write-Host "$($script:failures) check(s) failed." -ForegroundColor Red
     exit 1
