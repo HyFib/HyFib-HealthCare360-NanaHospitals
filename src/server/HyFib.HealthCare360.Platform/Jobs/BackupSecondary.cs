@@ -246,7 +246,7 @@ public static class BackupSecondary
                 problems.Add($"{SyncedFolderOptions.Section}:CloudPath is '{synced.CloudPath}': {path}");
             }
 
-            if (!options.DocumentCopy.Enabled)
+            if (!options.DocumentCopy.UsesGraph)
             {
                 problems.Add($"{SyncedFolderOptions.Section}:CloudPath is set, but HC360 has no app registration to ask Microsoft Graph with: set up the document copy " +
                              "(Enable-HC360DocumentCopy.ps1), or clear CloudPath and rely on the lab PC's witness.");

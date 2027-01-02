@@ -38,7 +38,10 @@ public sealed class StoredFile : AuditableEntity
     /// </summary>
     public DateTimeOffset? CopiedAt { get; set; }
 
-    /// <summary>The QuickXorHash of the content the copy holds, as Microsoft Graph gave it back.</summary>
+    /// <summary>
+    /// The QuickXorHash of the content the copy holds: as Microsoft Graph gave it back or, for a copy in the folder the
+    /// OneDrive app uploads, as HC360 put it there, which <see cref="CopiedAt"/> follows once OneDrive holds it.
+    /// </summary>
     public string? CopyHash { get; set; }
 
     /// <summary>The copies tried and failed since the content was last copied.</summary>
@@ -152,9 +155,12 @@ internal sealed class EncryptedFileStore(
         if (copier is { Enabled: true })
         {
             var copy = await copier.CopyAsync(file.StoragePath, encrypted, copier.SaveBudget, cancellationToken);
-            if (copy.Copied)
+            if (copy.Hash is not null)
             {
-                (file.CopiedAt, file.CopyHash) = (time.GetUtcNow(), copy.Hash);
+                // In the folder the OneDrive app uploads, it is on this server alone until OneDrive holds it: the background
+                // copy dates it then.
+                file.CopyHash = copy.Hash;
+                file.CopiedAt = copy.Copied ? time.GetUtcNow() : null;
             }
             else
             {
@@ -205,7 +211,7 @@ internal sealed class EncryptedFileStore(
         var copied = new List<string>();
         foreach (var file in files)
         {
-            if (file.CopiedAt is not null)
+            if (file.CopyHash is not null)
             {
                 copied.Add(file.StoragePath);
             }

@@ -42,7 +42,7 @@ internal sealed class BackupCloudCheck(
         ArgumentNullException.ThrowIfNull(options);
         var backup = options.Backup;
         return backup.SecondaryKind == BackupSecondaryKind.SyncedFolder && !string.IsNullOrWhiteSpace(backup.SecondaryDirectory)
-               && !string.IsNullOrWhiteSpace(backup.SyncedFolder.CloudPath) && options.DocumentCopy.Enabled
+               && !string.IsNullOrWhiteSpace(backup.SyncedFolder.CloudPath) && options.DocumentCopy.UsesGraph
                && !string.IsNullOrWhiteSpace(backup.SyncedFolder.CloudDriveId ?? options.DocumentCopy.DriveId);
     }
 

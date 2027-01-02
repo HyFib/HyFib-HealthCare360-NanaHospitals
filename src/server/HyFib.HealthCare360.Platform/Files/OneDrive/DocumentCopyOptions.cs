@@ -1,4 +1,6 @@
 using HyFib.HealthCare360.Platform.Hosting;
+using HyFib.HealthCare360.Platform.Jobs;
+using HyFib.HealthCare360.Platform.Networking;
 
 namespace HyFib.HealthCare360.Platform.Files.OneDrive;
 
@@ -7,11 +9,26 @@ namespace HyFib.HealthCare360.Platform.Files.OneDrive;
 /// 1 December 2026): made, and checked by its QuickXorHash, before the document's row commits, so that a document is on
 /// two machines before anyone sees it saved; the standby's documents folder is filled from it. HC360 signs in to
 /// Microsoft Graph as an app registration of the hospital's Microsoft 365, with a certificate of this server's
-/// (<c>Enable-HC360DocumentCopy.ps1</c> sets it all up). Off while <see cref="ClientId"/> is empty.
+/// (<c>Enable-HC360DocumentCopy.ps1</c> sets it all up).
+/// A hospital without Microsoft 365 gives <see cref="SyncedFolder"/> instead: a folder on this server that the OneDrive app
+/// uploads to a personal account. HC360 then signs in to nothing, and a document counts as copied once Windows says that
+/// OneDrive holds it. Off while neither is set.
 /// </summary>
 public sealed class DocumentCopyOptions
 {
     public const string Section = PlatformOptions.SectionName + ":DocumentCopy";
+
+    /// <summary>
+    /// The folder on this server that the OneDrive app uploads (<see cref="SyncedDocumentFolder"/>), in place of the hospital's
+    /// Microsoft 365: <c>C:\Users\…\OneDrive\HC360 documents</c>.
+    /// </summary>
+    public string? SyncedFolder { get; set; }
+
+    /// <summary>
+    /// How much the account of <see cref="SyncedFolder"/> stores, in GB (a free one 5), which HC360 cannot see: System health
+    /// says in time that the documents fill it. 0 when nobody need be told.
+    /// </summary>
+    public double SyncedStorageGb { get; set; } = 5;
 
     /// <summary>The hospital's Microsoft Entra tenant: its ID, or a domain of it (nanahospitals.onmicrosoft.com).</summary>
     public string? TenantId { get; set; }
@@ -43,7 +60,13 @@ public sealed class DocumentCopyOptions
     /// <summary>Microsoft Graph's global endpoint, unless the tenant is in a national cloud.</summary>
     public string GraphHost { get; set; } = "https://graph.microsoft.com";
 
-    public bool Enabled => !string.IsNullOrWhiteSpace(ClientId);
+    public bool Enabled => UsesGraph || IsSyncedFolder;
+
+    /// <summary>The copies go through the OneDrive app's folder on this server.</summary>
+    public bool IsSyncedFolder => !string.IsNullOrWhiteSpace(SyncedFolder);
+
+    /// <summary>The copies go to the hospital's Microsoft 365, through Microsoft Graph.</summary>
+    public bool UsesGraph => !string.IsNullOrWhiteSpace(ClientId) && !IsSyncedFolder;
 
     /// <summary>Problems with these settings, each a sentence; none while the copy is off.</summary>
     public IReadOnlyList<string> Problems()
@@ -51,6 +74,11 @@ public sealed class DocumentCopyOptions
         if (!Enabled)
         {
             return [];
+        }
+
+        if (IsSyncedFolder)
+        {
+            return SyncedFolderProblems();
         }
 
         var problems = new List<string>();
@@ -91,6 +119,62 @@ public sealed class DocumentCopyOptions
             {
                 problems.Add($"{Section}:{name} is '{value}'; it must be an https address with no path.");
             }
+        }
+
+        return problems;
+    }
+
+    /// <summary>
+    /// Problems with the synced folder among the server's other settings, each a sentence: OneDrive uploads whatever is in it,
+    /// so HC360's keys, its data and its backups must be elsewhere; and it is on one server, so several cannot share it.
+    /// </summary>
+    public static IReadOnlyList<string> SyncedFolderProblems(PlatformOptions options)
+    {
+        ArgumentNullException.ThrowIfNull(options);
+        var copy = options.DocumentCopy;
+        if (!copy.IsSyncedFolder || copy.SyncedFolderProblems().Count > 0)
+        {
+            return [];
+        }
+
+        var problems = new List<string>();
+        if (options.Cluster.IsShared)
+        {
+            problems.Add($"{Section}:SyncedFolder is set, but HC360 runs on several servers here: the OneDrive app's folder is on one of them alone. Use the hospital's Microsoft 365 instead.");
+        }
+
+        var folder = Path.GetFullPath(Environment.ExpandEnvironmentVariables(copy.SyncedFolder!.Trim()));
+        var directories = new DataDirectories(options);
+        foreach (var (name, path) in new[]
+                 {
+                     ("data directory", directories.Root), ("backup folder", directories.Backups), ("backups' second copy", options.Backup.SecondaryDirectory),
+                 })
+        {
+            if (!string.IsNullOrWhiteSpace(path) && BackupSecondary.Overlap(folder, Path.GetFullPath(Environment.ExpandEnvironmentVariables(path.Trim()))))
+            {
+                problems.Add($"{Section}:SyncedFolder ('{folder}') and the server's {name} ('{path}') overlap: OneDrive would upload what is there. Give the documents a folder of their own in the OneDrive.");
+            }
+        }
+
+        return problems;
+    }
+
+    private List<string> SyncedFolderProblems()
+    {
+        var problems = new List<string>();
+        if (!string.IsNullOrWhiteSpace(ClientId))
+        {
+            problems.Add($"{Section}:SyncedFolder and {Section}:ClientId are both set: the documents are copied through the OneDrive app's folder or to the hospital's Microsoft 365, not both.");
+        }
+
+        if (SystemHealthBackups.VolumeRoot(SyncedFolder!.Trim(), out var host) is null || host is not null)
+        {
+            problems.Add($"{Section}:SyncedFolder is '{SyncedFolder}'; it must be a full path on this server's own disk, in the folder the OneDrive app syncs (C:\\Users\\…\\OneDrive\\HC360 documents).");
+        }
+
+        if (!(SyncedStorageGb is >= 0 and <= 1_000_000))
+        {
+            problems.Add($"{Section}:SyncedStorageGb is {SyncedStorageGb}; it must be how many GB the OneDrive account stores, or 0.");
         }
 
         return problems;

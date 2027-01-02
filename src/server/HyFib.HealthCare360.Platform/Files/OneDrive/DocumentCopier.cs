@@ -4,10 +4,13 @@ using Microsoft.Extensions.Options;
 
 namespace HyFib.HealthCare360.Platform.Files.OneDrive;
 
-/// <summary>What became of one copy: the QuickXorHash the copy holds, or why there is none.</summary>
-internal sealed record DocumentCopyResult(string? Hash, string? Error, OneDriveFailure? Failure)
+/// <summary>
+/// What became of one copy: the QuickXorHash the copy holds, or why there is none. One in the folder the OneDrive app uploads
+/// is not on a second machine until OneDrive holds it (<paramref name="AwaitsUpload"/>).
+/// </summary>
+internal sealed record DocumentCopyResult(string? Hash, string? Error, OneDriveFailure? Failure, bool AwaitsUpload = false)
 {
-    public bool Copied => Hash is not null;
+    public bool Copied => Hash is not null && !AwaitsUpload;
 }
 
 /// <summary>
@@ -16,17 +19,23 @@ internal sealed record DocumentCopyResult(string? Hash, string? Error, OneDriveF
 /// <see cref="DocumentCopyOptions.UploadSeconds"/>; those that could not be copied then, and those whose content changed
 /// since (a key rotation re-encrypts them), in the background (<see cref="DocumentCopyJob"/>). A document's copy is at
 /// <c>files/yyyy/MM/&lt;id&gt;.bin</c> in the folder, as in HC360's documents folder, encrypted with the hospital's keys,
-/// which never leave the server: Microsoft holds only what it cannot read.
+/// which never leave the server: Microsoft holds only what it cannot read. Without Microsoft 365 the copy goes in the folder
+/// the OneDrive app uploads instead (<see cref="SyncedDocumentFolder"/>), under the same path, and counts as made once
+/// OneDrive holds it, which the background copy sees.
 /// </summary>
 internal sealed class DocumentCopier(
-    OneDriveFolder folder, DocumentCopySignal signal, DocumentCopyHealth health, IOptions<PlatformOptions> options, ILogger<DocumentCopier> logger)
+    OneDriveFolder folder, DocumentCopySignal signal, DocumentCopyHealth health, IOptions<PlatformOptions> options, ILogger<DocumentCopier> logger,
+    SyncedDocumentFolder? synced = null)
 {
     public const int ErrorLength = 500;
 
     /// <summary>How long a document that had to go may take to go from OneDrive too.</summary>
     private static readonly TimeSpan DeleteTimeout = TimeSpan.FromSeconds(30);
 
-    public bool Enabled => folder.Enabled;
+    public bool Enabled => folder.Enabled || IsSynced;
+
+    /// <summary>The copies go through the OneDrive app's folder on this server.</summary>
+    public bool IsSynced => synced is { Enabled: true };
 
     /// <summary>How long a save waits for its document's copy.</summary>
     public TimeSpan SaveBudget => TimeSpan.FromSeconds(options.Value.DocumentCopy.UploadSeconds);
@@ -42,6 +51,11 @@ internal sealed class DocumentCopier(
     /// </summary>
     public async Task<DocumentCopyResult> CopyAsync(string storagePath, ReadOnlyMemory<byte> encrypted, TimeSpan? budget, CancellationToken ct)
     {
+        if (IsSynced)
+        {
+            return await PlaceAsync(storagePath, encrypted, ct);
+        }
+
         if (budget is not null && !health.SaveMayCopy())
         {
             return new DocumentCopyResult(null,
@@ -102,6 +116,34 @@ internal sealed class DocumentCopier(
     }
 
     /// <summary>
+    /// Puts a document's copy in the folder the OneDrive app uploads: on this server's disk, so a save does not wait for the
+    /// internet. Whether OneDrive holds it is seen later (<see cref="DocumentCopyJob"/>).
+    /// </summary>
+    private async Task<DocumentCopyResult> PlaceAsync(string storagePath, ReadOnlyMemory<byte> encrypted, CancellationToken ct)
+    {
+        try
+        {
+            await synced!.PutAsync(PathOf(storagePath), encrypted, ct);
+            health.Reached();
+            return new DocumentCopyResult(QuickXorHash.Of(encrypted.Span), null, null, AwaitsUpload: true);
+        }
+        catch (OneDriveException e)
+        {
+            if (e.Failure is not OneDriveFailure.Other)
+            {
+                health.Failed(e.Failure, Clip(e.Message));
+            }
+
+            return new DocumentCopyResult(null, Clip(e.Message), e.Failure);
+        }
+        catch (Exception e) when (e is not OperationCanceledException)
+        {
+            logger.LogError(e, "The copy of {Path} to the OneDrive folder failed for a reason HC360 does not know", storagePath);
+            return new DocumentCopyResult(null, Clip($"The copy failed: {e.Message}"), OneDriveFailure.Other);
+        }
+    }
+
+    /// <summary>
     /// Checks, with nothing to copy, that OneDrive still takes HC360's copies (the sign-in, the folder's access), so that a
     /// copy that would fail is put right before a document needs it (<see cref="DocumentCopyWarnings"/>).
     /// </summary>
@@ -109,7 +151,15 @@ internal sealed class DocumentCopier(
     {
         try
         {
-            await folder.GetAsync("files", ct);
+            if (IsSynced)
+            {
+                synced!.Check();
+            }
+            else
+            {
+                await folder.GetAsync("files", ct);
+            }
+
             health.Reached();
         }
         catch (OneDriveException e)
@@ -140,7 +190,14 @@ internal sealed class DocumentCopier(
                 using var limit = new CancellationTokenSource(DeleteTimeout);
                 try
                 {
-                    await folder.DeleteAsync(PathOf(storagePath), limit.Token);
+                    if (IsSynced)
+                    {
+                        await synced!.DeleteAsync(PathOf(storagePath), limit.Token);
+                    }
+                    else
+                    {
+                        await folder.DeleteAsync(PathOf(storagePath), limit.Token);
+                    }
                 }
                 catch (Exception e) when (e is OneDriveException or OperationCanceledException)
                 {
