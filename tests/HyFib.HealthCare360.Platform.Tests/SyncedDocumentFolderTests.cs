@@ -75,7 +75,7 @@ public sealed class SyncedDocumentFolderTests
     {
         using var app = new FakeOneDriveApp();
         (await CheckAsync(app)).Code.ShouldBe(0);
-        Directory.EnumerateFiles(app.Folder, "*", SearchOption.AllDirectories).ShouldBeEmpty("its file is deleted again");
+        Directory.EnumerateFileSystemEntries(app.Folder).ShouldBeEmpty("its file is deleted again, and no folder stays behind");
 
         app.Uploads = false;
         var (code, error) = await CheckAsync(app);

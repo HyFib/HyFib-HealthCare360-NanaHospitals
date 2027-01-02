@@ -38,7 +38,8 @@ public static class SyncedFolderCheckCommand
         }
 
         var synced = new SyncedDocumentFolder(Options.Create(new PlatformOptions { DocumentCopy = copy }), states);
-        var path = $"check/{Environment.MachineName}-{Guid.NewGuid():N}.bin";
+        // In the folder itself: one made for it would stay behind, as OneDrive marks folders read-only, which bars their deletion.
+        var path = $"HC360-check-{Guid.NewGuid():N}.bin";
         try
         {
             await output.WriteLineAsync($"Putting a file in {synced.Root}, and waiting for the OneDrive app to upload it ({uploadWithin.TotalMinutes.ToString("0.#", CultureInfo.InvariantCulture)} minutes at most)");
