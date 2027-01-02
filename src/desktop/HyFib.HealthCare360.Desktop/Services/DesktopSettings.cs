@@ -22,6 +22,10 @@ internal sealed class DesktopSettings
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web) { WriteIndented = true };
     private static readonly byte[] SecretEntropy = Encoding.UTF8.GetBytes("HC360Desktop.DeviceSecret.v1");
 
+    // This HC360 Desktop enrolled and has not saved that yet: Save keeps it. Otherwise Save keeps the enrolment in the file, which
+    // HC360 Desktop in another session of this Windows account may have made since this one read it (TakeSavedEnrolment).
+    private bool _enrolmentChanged;
+
     public string? ServerUrl { get; set; }
 
     /// <summary>
@@ -117,6 +121,13 @@ internal sealed class DesktopSettings
             : Convert.ToBase64String(ProtectedData.Protect(Encoding.UTF8.GetBytes(value), SecretEntropy, DataProtectionScope.CurrentUser));
     }
 
+    /// <summary>
+    /// This Windows account holds an enrolment it can use. Not one whose secret Windows cannot decrypt (the settings came
+    /// from another account or computer, say), which signs in as a computer that is not enrolled does.
+    /// </summary>
+    [JsonIgnore]
+    public bool IsEnrolled => DeviceId is not null && DeviceSecret is not null;
+
     public static string AppDataDirectory { get; } =
         Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "HyFib", "HC360Desktop");
 
@@ -167,7 +178,7 @@ internal sealed class DesktopSettings
     }
 
     /// <summary>
-    /// Takes <paramref name="step"/> of the hospital CA's rollover and saves it with <paramref name="save"/> (<see cref="Save"/>):
+    /// Takes <paramref name="step"/> of the hospital CA's rollover and saves it with <paramref name="save"/> (<see cref="Save()"/>):
     /// holds the next CA the server prepared, or pins it once the server switched to it, keeping the CA it replaced. When the
     /// settings cannot be saved they stay as they were, and the exception is thrown: the next check takes the step again.
     /// </summary>
@@ -201,6 +212,98 @@ internal sealed class DesktopSettings
         }
     }
 
+    /// <summary>Takes the enrolment the server gave this computer, in place of any it had; <see cref="Save()"/> keeps it.</summary>
+    public void Enrol(Guid deviceId, string deviceSecret, string deviceName)
+    {
+        (DeviceId, DeviceSecret, DeviceName) = (deviceId, deviceSecret, deviceName);
+        _enrolmentChanged = true;
+    }
+
+    /// <summary>
+    /// <see cref="Enrol(Guid, string, string)"/>, saved with <paramref name="save"/> (<see cref="Save()"/>). When the settings
+    /// cannot be saved the enrolment stays as it was, and the exception is thrown.
+    /// </summary>
+    public void Enrol(Guid deviceId, string deviceSecret, string deviceName, Action save)
+    {
+        ArgumentNullException.ThrowIfNull(save);
+        var before = (DeviceId, ProtectedDeviceSecret, DeviceName, _enrolmentChanged);
+        Enrol(deviceId, deviceSecret, deviceName);
+        try
+        {
+            save();
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            (DeviceId, ProtectedDeviceSecret, DeviceName, _enrolmentChanged) = before;
+            throw;
+        }
+    }
+
+    /// <summary>
+    /// Forgets the enrolment, which belongs to one server, when setup chose another. One in the file is another server's then
+    /// too, unless another session of this Windows account made it at the server chosen (<see cref="TakeSavedEnrolment()"/>).
+    /// </summary>
+    public void ForgetEnrolment() => (DeviceId, ProtectedDeviceSecret) = (null, null);
+
+    /// <summary>
+    /// Takes the enrolment in this Windows account's settings file. HC360 Desktop can run in several sessions of one account at
+    /// once (terminals one computer serves), and the account may have been enrolled in another since this one started. Only an
+    /// enrolment at this server: a session set up for another one has a secret of that server's, which this one must not be sent.
+    /// </summary>
+    public void TakeSavedEnrolment() => TakeSavedEnrolment(SettingsPath);
+
+    internal void TakeSavedEnrolment(string settingsPath)
+    {
+        if (_enrolmentChanged)
+        {
+            return;
+        }
+
+        try
+        {
+            if (File.Exists(settingsPath) && JsonSerializer.Deserialize<DesktopSettings>(File.ReadAllText(settingsPath), Json) is { } saved
+                && HasCaInCommon(saved))
+            {
+                (DeviceId, ProtectedDeviceSecret, DeviceName) = (saved.DeviceId, saved.ProtectedDeviceSecret, saved.DeviceName);
+            }
+        }
+        catch (Exception ex) when (ex is IOException or JsonException or UnauthorizedAccessException)
+        {
+            Log.Warning(ex, "The settings file could not be read again; the enrolment stays as this HC360 Desktop has it");
+        }
+    }
+
+    /// <summary>
+    /// Whether <paramref name="other"/> is set up for the same server: one of the CAs it trusts is one of these. Each server has
+    /// a private CA of its own, which stays when its address changes; and while the CA is rolled over, a session that took a step
+    /// the other has not still holds the CA they shared.
+    /// </summary>
+    private bool HasCaInCommon(DesktopSettings other) => CaFingerprints().Intersect(other.CaFingerprints(), StringComparer.Ordinal).Any();
+
+    private IEnumerable<string> CaFingerprints()
+    {
+        foreach (var pem in new[] { CaCertificatePem, NextCaCertificatePem, PreviousCaCertificatePem })
+        {
+            string fingerprint;
+            try
+            {
+                if (string.IsNullOrWhiteSpace(pem))
+                {
+                    continue;
+                }
+
+                fingerprint = Fingerprint(pem);
+            }
+            catch (CryptographicException)
+            {
+                // Not a certificate: it vouches for nothing.
+                continue;
+            }
+
+            yield return fingerprint;
+        }
+    }
+
     /// <summary>Forgets the CA pinned and every second pin: trust in the server must be established again.</summary>
     public void ForgetCa()
     {
@@ -218,9 +321,16 @@ internal sealed class DesktopSettings
     public void Save()
     {
         Directory.CreateDirectory(AppDataDirectory);
-        var temp = SettingsPath + ".tmp";
+        Save(SettingsPath);
+    }
+
+    internal void Save(string settingsPath)
+    {
+        TakeSavedEnrolment(settingsPath);
+        var temp = settingsPath + ".tmp";
         File.WriteAllText(temp, JsonSerializer.Serialize(this, Json));
-        File.Move(temp, SettingsPath, overwrite: true);
+        File.Move(temp, settingsPath, overwrite: true);
+        _enrolmentChanged = false;
     }
 
     private void ApplyPolicy(string policyPath, Func<string, byte[]?> readItsPolicy)

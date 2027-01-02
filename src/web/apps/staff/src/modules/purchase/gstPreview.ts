@@ -1,7 +1,8 @@
 import { dec, divRound, mul, toNumber, type Dec } from '@/modules/inventory/decimal';
-import { addDays } from '@/modules/inventory/format';
+import { addDays, formatPercent, formatQty } from '@/modules/inventory/format';
 import {
   exclusiveTotals,
+  gstOnExclusive,
   gstStateName,
   isInterState,
   priceExclusive,
@@ -28,8 +29,24 @@ export function previewLine(line: PurchaseLineDraft, interState: boolean): Price
   return priceExclusive(line.quantity ?? 0, line.rate ?? 0, line.discountPercent ?? 0, line.gstRate ?? 0, interState);
 }
 
-export function previewTotals(lines: readonly PurchaseLineDraft[], interState: boolean): DocumentTotals {
-  return exclusiveTotals(lines.map((line) => previewLine(line, interState)));
+export function previewTotals(
+  lines: readonly PurchaseLineDraft[],
+  interState: boolean,
+  transport?: number,
+  transportGstRate = 0,
+): DocumentTotals {
+  const priced = lines.map((line) => previewLine(line, interState));
+  return transport !== undefined && transportGstRate > 0
+    ? {
+        ...exclusiveTotals(priced, transport, gstOnExclusive(transport, transportGstRate, interState)),
+        transportGstRate,
+      }
+    : exclusiveTotals(priced, transport);
+}
+
+/** Under the transportation when the supplier charged GST on it: "18% GST on it, in the CGST and SGST above". */
+export function transportGstText(rate: number, interState: boolean): string {
+  return `${formatPercent(rate)} GST on it, in the ${interState ? 'IGST' : 'CGST and SGST'} above`;
 }
 
 export interface GstSplit {
@@ -111,6 +128,9 @@ export function grnLineProblem(line: GrnLineDraft, receivedOn: string): string |
   if (quantity < 0 || free < 0 || quantity + free <= 0) {
     return 'Enter the received quantity.';
   }
+  if (!(line.unitsPerPurchaseUnit > 0)) {
+    return 'Enter how many units one strip or pack has.';
+  }
   const needsBatch = tracksExpiry(line.itemType);
   if (needsBatch && !line.batchNumber.trim()) {
     return 'Enter the batch number printed on the pack.';
@@ -141,6 +161,17 @@ export function grnLineProblem(line: GrnLineDraft, receivedOn: string): string |
 /** True when the expiry falls within the short-expiry window (acceptance needed). */
 export function isShortExpiry(expiryDate: string | null, receivedOn: string): boolean {
   return Boolean(expiryDate && expiryDate > receivedOn && expiryDate < addDays(receivedOn, SHORT_EXPIRY_DAYS));
+}
+
+/** What one purchase unit of a received line holds: "STRIP of 15 TAB"; empty when it is the unit itself. */
+export function packText(line: {
+  unitsPerPack?: number;
+  purchaseUnit?: string | null;
+  baseUnit?: string | null;
+}): string {
+  return line.unitsPerPack && line.unitsPerPack !== 1
+    ? `${line.purchaseUnit ?? 'pack'} of ${formatQty(line.unitsPerPack, line.baseUnit)}`
+    : '';
 }
 
 export interface GrnUnitEconomics {

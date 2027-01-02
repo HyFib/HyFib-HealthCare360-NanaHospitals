@@ -42,6 +42,12 @@ public sealed record LedgerRow(
     string? UserName,
     Guid? CounterpartStoreId);
 
+/// <summary>
+/// The totals of a stock ledger over every movement its filters match. Quantities are in base units, so they add up only
+/// for one item (<paramref name="Items"/>); the values, at cost, always do.
+/// </summary>
+public sealed record LedgerTotals(int Movements, int Items, decimal QuantityIn, decimal QuantityOut, decimal ValueIn, decimal ValueOut);
+
 public sealed record ReservationRow(
     Guid Id,
     Guid ItemId,

@@ -2,9 +2,13 @@ import {
   CartRegular,
   ClipboardTaskListLtrRegular,
   DocumentArrowRightRegular,
+  DocumentTableRegular,
   PillRegular,
 } from '@fluentui/react-icons';
 import type { ModuleManifest } from '@/lib/modules';
+import { ANALYTICS_PERMISSIONS } from '@/modules/analytics/labels';
+import { ADMITTED_READERS } from '@/modules/inpatient/permissions';
+import { PendingDischargesWidget } from '@/modules/inpatient/widgets';
 import { SUPPLY_PERMISSIONS } from '@/modules/inventory/permissions';
 import { COUNTER_STAFF, IP_READERS, PHARMACY_PERMISSIONS as P, QUEUE_READERS, SALE_READERS } from './permissions';
 import { PharmacyQueueWidget } from './widgets';
@@ -23,10 +27,10 @@ const manifest: ModuleManifest = {
       keywords: ['pharmacist', 'dashboard', 'takings'],
     },
     {
-      label: 'Dispensing queue',
+      label: 'Dispensing record',
       to: '/pharmacy/queue',
       permission: QUEUE_READERS,
-      keywords: ['e-prescription', 'rx', 'dispense', 'op pharmacy'],
+      keywords: ['dispensing queue', 'e-prescription', 'rx', 'dispense', 'op pharmacy'],
     },
     {
       label: 'Counter sale',
@@ -141,8 +145,27 @@ const manifest: ModuleManifest = {
       description: "Pick an order and enter the supplier's bill against it",
       keywords: ['purchase entry', 'convert', 'po'],
     },
+    {
+      label: 'Indent report',
+      to: '/analytics/reports/indent-report',
+      permission: ANALYTICS_PERMISSIONS.pharmacyRead,
+      audience: 'pharmacy-masters',
+      icon: DocumentTableRegular,
+      description: 'What each store asked for, what was issued and what is pending',
+      keywords: ['indent', 'central store', 'requisition'],
+    },
   ],
-  widgets: [{ id: 'pharmacy-queue', permission: COUNTER_STAFF, span: 2, order: 40, component: PharmacyQueueWidget }],
+  widgets: [
+    {
+      id: 'pharmacy-pending-discharges',
+      permission: ADMITTED_READERS,
+      audience: 'pharmacy',
+      span: 2,
+      order: 31,
+      component: PendingDischargesWidget,
+    },
+    { id: 'pharmacy-queue', permission: COUNTER_STAFF, span: 2, order: 40, component: PharmacyQueueWidget },
+  ],
 };
 
 export default manifest;

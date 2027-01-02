@@ -20,7 +20,7 @@ import { AddRegular } from '@fluentui/react-icons';
 import { formatDateTime, formatInr, todayIso } from '@hc360/core';
 import { useNotify, useUnsavedChanges, useValuesChanged } from '@hc360/ui';
 import { useMutation, useQuery } from '@tanstack/react-query';
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { useDepartments, usePractitioners } from '@/lib/lookups';
 import { billingApi, quotePrice, type ServiceItemDto } from './api';
 import { useCanManageCharges, useRefreshBilling } from './hooks';
@@ -52,6 +52,7 @@ function serviceDateOf(date: string): string | null {
 /**
  * Manual charge from the billing desk (MB-01, billing.charges.manage): a service given but not ordered electronically,
  * posted against the patient's visit or admission. It waits unbilled like any other service until the bill takes it.
+ * "Add and pick another" keeps the dialog, and the service date, for the next one.
  */
 export function AddChargeDialog({
   target,
@@ -72,17 +73,24 @@ export function AddChargeDialog({
   const [departmentId, setDepartmentId] = useState('');
   const [doctorId, setDoctorId] = useState('');
   const [date, setDate] = useState(todayIso());
+  /** Services added since the dialog opened. */
+  const [added, setAdded] = useState(0);
+  const serviceRef = useRef<HTMLInputElement>(null);
   const [wasOpen, setWasOpen] = useState(open);
+  const clearService = () => {
+    setItem(null);
+    setQuantity('1');
+    setPrice('');
+    setDescription('');
+    setDepartmentId('');
+    setDoctorId('');
+  };
   if (open !== wasOpen) {
     setWasOpen(open);
     if (open) {
-      setItem(null);
-      setQuantity('1');
-      setPrice('');
-      setDescription('');
-      setDepartmentId('');
-      setDoctorId('');
+      clearService();
       setDate(todayIso());
+      setAdded(0);
     }
   }
 
@@ -113,7 +121,7 @@ export function AddChargeDialog({
   const valid = item !== null && qty !== null && (override === null || override.ok) && !futureDate;
 
   const post = useMutation({
-    mutationFn: () =>
+    mutationFn: (_next: 'close' | 'another') =>
       billingApi.postCharge({
         patientId: target.patientId,
         visitId: target.visitId,
@@ -126,16 +134,25 @@ export function AddChargeDialog({
         departmentId: departmentId || null,
         serviceDate: serviceDateOf(date),
       }),
-    onSuccess: (charge) => {
+    onSuccess: (charge, next) => {
       notify.success('Charge added', `${charge.description} · ${formatInr(charge.netAmount)}`);
       void refresh();
-      onClose();
+      if (next === 'close') {
+        onClose();
+        return;
+      }
+      setAdded((count) => count + 1);
+      clearService();
+      serviceRef.current?.focus();
     },
     onError: (error) => notify.error(error, 'The charge was not added'),
   });
 
+  const serviceTyped = useValuesChanged({ item: item?.id, quantity, price, description, departmentId, doctorId }, open);
+  const datePicked = useValuesChanged(date, open);
   const guard = useUnsavedChanges({
-    dirty: useValuesChanged({ item: item?.id, quantity, price, description, departmentId, doctorId, date }, open),
+    // The date kept for the next service is nothing to lose once one was added with it.
+    dirty: serviceTyped || (datePicked && added === 0),
     busy: post.isPending,
     open,
     onClose,
@@ -148,7 +165,7 @@ export function AddChargeDialog({
           onSubmit={(event) => {
             event.preventDefault();
             if (valid && !post.isPending) {
-              post.mutate();
+              post.mutate('close');
             }
           }}
         >
@@ -159,6 +176,7 @@ export function AddChargeDialog({
               <ServiceSearchField
                 label="Service"
                 required
+                inputRef={serviceRef}
                 value={item}
                 enabled={open}
                 onChange={(picked) => {
@@ -240,10 +258,22 @@ export function AddChargeDialog({
                       : 'The price could not be checked. The server prices the charge from the tariff.'}
                 </Caption1>
               )}
+              {added > 0 && (
+                <Caption1 role="status">
+                  {added === 1 ? '1 service added.' : `${added} services added.`} Pick the next one, or close.
+                </Caption1>
+              )}
             </DialogContent>
             <DialogActions>
               <Button onClick={guard.requestClose} disabled={post.isPending}>
-                Cancel
+                {added > 0 ? 'Close' : 'Cancel'}
+              </Button>
+              <Button
+                disabled={!valid || post.isPending}
+                disabledFocusable={post.isPending}
+                onClick={() => post.mutate('another')}
+              >
+                Add and pick another
               </Button>
               <Button
                 type="submit"
@@ -264,13 +294,15 @@ export function AddChargeDialog({
   );
 }
 
-/** "Add charge" with its dialog; nothing for a user without billing.charges.manage. */
+/** "Add charge" (or `label`) with its dialog; nothing for a user without billing.charges.manage. */
 export function AddChargeButton({
   target,
   appearance = 'secondary',
+  label = 'Add charge',
 }: {
   target: ChargeTarget;
-  appearance?: 'secondary' | 'subtle' | 'transparent';
+  appearance?: 'primary' | 'secondary' | 'subtle' | 'transparent';
+  label?: string;
 }) {
   const allowed = useCanManageCharges();
   const [open, setOpen] = useState(false);
@@ -280,7 +312,7 @@ export function AddChargeButton({
   return (
     <>
       <Button appearance={appearance} icon={<AddRegular />} onClick={() => setOpen(true)}>
-        Add charge
+        {label}
       </Button>
       {open && <AddChargeDialog target={target} open onClose={() => setOpen(false)} />}
     </>

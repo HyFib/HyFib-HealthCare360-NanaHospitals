@@ -372,9 +372,8 @@ public sealed class DispensingService(
             return numbered.Error!;
         }
 
-        // The prescription says how long the medicine is taken; the pharmacist does where it does not.
         var stockLines = planned.Select(p => (p.Item, Line: new CounterStockLine(
-            p.Key, p.Request.Quantity, p.Request.BatchId, p.Line.DurationDays > 0 ? p.Line.DurationDays : p.Request.CourseDays, p.Request.ShortExpiryReason,
+            p.Key, p.Request.Quantity, p.Request.BatchId, p.Request.ShortExpiryReason,
             Math.Min(p.Line.DurationDays, PaperMaxShelfLifeDays)))).ToList();
         var shelfLife = await CounterShelfLifeAsync(sale, stockLines, ct);
         if (shelfLife.IsFailure)
@@ -648,7 +647,7 @@ public sealed class DispensingService(
 
         var demands = request.Lines.Select(l => (Key: Guid.CreateVersion7(), Request: l)).ToList();
         var stockLines = demands.Select(d => (items[d.Request.ItemId], Line: new CounterStockLine(
-            d.Key, d.Request.Quantity, d.Request.BatchId, d.Request.CourseDays, d.Request.ShortExpiryReason))).ToList();
+            d.Key, d.Request.Quantity, d.Request.BatchId, d.Request.ShortExpiryReason))).ToList();
         var shelfLife = await CounterShelfLifeAsync(sale, stockLines, ct);
         if (shelfLife.IsFailure)
         {
@@ -730,8 +729,8 @@ public sealed class DispensingService(
 
     /// <summary>
     /// The days each line's batches must last (<see cref="ShortDatedSales"/>), by line: a batch expiring within 90 days is not
-    /// sold at the counter, but with a reason when the store has nothing longer-dated and it lasts the course. The refusal
-    /// says every item it holds for. A sale entered from paper is judged on the day written on it.
+    /// sold at the counter. The refusal says every item it holds for. A sale entered from paper is judged on the day written
+    /// on it, and needs the reason.
     /// </summary>
     private async Task<Result<IReadOnlyDictionary<Guid, int>>> CounterShelfLifeAsync(
         PharmacySale sale, IReadOnlyList<(ItemSummary Item, CounterStockLine Line)> lines, CancellationToken ct)
@@ -768,7 +767,7 @@ public sealed class DispensingService(
             : Error.Rule(ShortDatedSales.RefusalCode, string.Join(" ", refusals.Select(r => r.Message))) with { Data = new { items = refusals.Select(r => r.Item) } };
     }
 
-    /// <summary>Records what a sale handed over short-dated, with the pharmacist's reason; nothing when it handed over none.</summary>
+    /// <summary>Records what a sale entered from paper had handed over short-dated, with the reason; nothing when it handed over none.</summary>
     private void AuditShortDated(PharmacySale sale, IEnumerable<StockMovement> movements, IReadOnlyList<(ItemSummary Item, CounterStockLine Line)> lines)
     {
         var saleDay = HospitalClock.ToLocalDate(sale.SoldAt);
@@ -782,7 +781,7 @@ public sealed class DispensingService(
 
         var what = string.Join("; ", sold.Select(s =>
             $"{s.Moved.ItemName} × {StockErrors.Format(s.Moved.Quantity)}, batch {s.Moved.BatchNumber} expiring {DocumentFormat.Date(s.Moved.ExpiryDate)}"
-            + $"{(s.Line.CourseDays is { } course ? $", for {course} day{(course == 1 ? string.Empty : "s")}" : string.Empty)}. Reason: {s.Line.Reason?.Trim()}"));
+            + $". Reason: {s.Line.Reason?.Trim()}"));
         var summary = $"{sale.InvoiceNumber} sold short-dated stock (within {ShortDatedSales.ShortDatedDays} days of expiry): {what}";
         audit.Add(new AuditEntry(AuditCategories.Data, "pharmacy.short_dated_sold", summary.Length <= 1000 ? summary : summary[..999] + "…")
         {
@@ -793,7 +792,7 @@ public sealed class DispensingService(
             Details = new
             {
                 sale.InvoiceNumber,
-                lines = sold.Select(s => new { s.Moved.ItemName, s.Moved.BatchNumber, s.Moved.ExpiryDate, s.Moved.Quantity, s.Line.CourseDays, reason = s.Line.Reason?.Trim() }),
+                lines = sold.Select(s => new { s.Moved.ItemName, s.Moved.BatchNumber, s.Moved.ExpiryDate, s.Moved.Quantity, reason = s.Line.Reason?.Trim() }),
             },
         });
     }

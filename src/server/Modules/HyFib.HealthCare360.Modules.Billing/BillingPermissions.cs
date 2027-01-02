@@ -36,8 +36,8 @@ public static class BillingPermissions
     public const string EInvoice = "billing.einvoice";
 
     /// <summary>
-    /// Check the receipts of in-patient advances and send them to patients on WhatsApp, or hold them back. Whoever took an
-    /// advance does not check it.
+    /// Check the receipts of in-patient advances and send them to patients on WhatsApp, or hold them back. The hospital's
+    /// administrators only (Nana Hospitals, 28 Dec 2026). Whoever took an advance does not check it.
     /// </summary>
     public const string AdvancesSend = "billing.advances.send";
 
@@ -77,7 +77,8 @@ public static class BillingPermissions
             [SystemRoles.Cashier, SystemRoles.Billing, SystemRoles.HospitalAdmin]),
         new(RefundsApprove, "Billing", "Approve refunds (the pharmacy's invoice cancellations and returns paying money out or writing stock off included), credit notes, write-offs, reversals of money that did not move, and card and UPI settlement reports withdrawn as imported in error, someone else asked for", Approvers),
         new(Deposits, "Billing", "Collect in-patient advances (deposits)", [SystemRoles.Cashier, SystemRoles.Billing, SystemRoles.HospitalAdmin]),
-        new(AdvancesSend, "Billing", "Check the receipts of in-patient advances someone else took, and send them to patients on WhatsApp or hold them back", Approvers),
+        new(AdvancesSend, "Billing", "Check the receipts of in-patient advances someone else took, and send them to patients on WhatsApp or hold them back",
+            [SystemRoles.HospitalAdmin]),
         new(Shifts, "Billing", "Open and close cashier shifts; day-end collection report",
             [SystemRoles.Cashier, SystemRoles.Billing, SystemRoles.FrontOffice, SystemRoles.Accountant, SystemRoles.HospitalAdmin]),
         new(TariffsManage, "Billing", "Maintain tariff plans, prices and packages", [SystemRoles.Billing, SystemRoles.HospitalAdmin]),

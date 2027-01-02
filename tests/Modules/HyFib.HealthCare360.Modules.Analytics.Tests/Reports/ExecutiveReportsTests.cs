@@ -42,7 +42,7 @@ public sealed class ExecutiveReportsTests
 
         var kept = Catalog.All.Select(r => r.Descriptor).Except(ExecutiveReports.VisibleTo(Catalog, everything)).Select(r => r.Id);
 
-        kept.ShouldBe(["adverse-discharges", "critical-values", "ot-register", "schedule-h-register", "sales-patient-wise", "claims-deductions"], ignoreOrder: true);
+        kept.ShouldBe(["adverse-discharges", "critical-values", "ot-register", "pharmacy-sales-report", "schedule-h-register", "sales-patient-wise", "claims-deductions"], ignoreOrder: true);
         ExecutiveReports.VisibleTo(Catalog, everything).Select(ExecutiveReports.Item).ShouldAllBe(r => r.Columns.All(c => !c.IsNote && !c.IsPatientIdentifier));
     }
 

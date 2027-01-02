@@ -7,6 +7,7 @@ using HyFib.HealthCare360.Modules.SupplyChain.Features.Receipts;
 using HyFib.HealthCare360.Modules.SupplyChain.Features.Reports;
 using HyFib.HealthCare360.Modules.SupplyChain.Features.Stock;
 using HyFib.HealthCare360.Modules.SupplyChain.Features.Stores;
+using HyFib.HealthCare360.Modules.SupplyChain.Features.Transfers;
 using HyFib.HealthCare360.Modules.SupplyChain.Features.Vendors;
 using HyFib.HealthCare360.Modules.SupplyChain.Services;
 using HyFib.HealthCare360.SharedKernel;
@@ -97,6 +98,11 @@ public sealed class PharmacyStockReportTests(HospitalServer server)
         var nearExpiryDefault = await pharmacist.GetAsync<ExpiryReport>($"{Reports}/near-expiry?storeId={store}");
         nearExpiryDefault.WithinDays.ShouldBe(InventoryReportService.DefaultNearExpiryDays);
         nearExpiryDefault.Batches.Select(b => b.BatchNumber).ShouldBe([$"VT{suffix}", $"CN{suffix}", $"CE{suffix}", $"CL{suffix}"]);
+
+        // The store overview's card has the same 90 days, at cost and at MRP.
+        var overview = await pharmacist.GetAsync<InventorySummary>($"{Reports}/summary?storeId={store}");
+        (overview.NearExpiryBatches, overview.NearExpiryValue, overview.NearExpiryValueAtMrp).ShouldBe((4, 2460m, 3290m));
+
         var nearExpiryNarrowest = await pharmacist.GetAsync<ExpiryReport>($"{Reports}/near-expiry?storeId={store}&days=0");
         nearExpiryNarrowest.WithinDays.ShouldBe(1);
         nearExpiryNarrowest.Batches.Select(b => b.BatchNumber).ShouldBe([$"VT{suffix}"]);
@@ -184,6 +190,51 @@ public sealed class PharmacyStockReportTests(HospitalServer server)
         var requisition = await storeKeeper.PostAsync<DocumentCreated>($"/api/v1/purchase/requisitions/from-reorder?storeId={store}");
         var lines = (await storeKeeper.GetAsync<RequisitionDetail>($"/api/v1/purchase/requisitions/{requisition.Id}")).Lines;
         lines.Where(l => ours.Contains(l.ItemId)).Select(l => (l.ItemId, l.Quantity)).ToArray().ShouldBe([(adrenaline, 17m), (vitamin, 42m)], ignoreOrder: true);
+    }
+
+    [Fact]
+    public async Task The_stock_ledger_adds_up_everything_its_filters_match_and_downloads_the_same_movements()
+    {
+        const string ledger = "/api/v1/inventory/stock/ledger";
+        var storeKeeper = await server.SignInAsync(HospitalServer.Users.HospitalAdmin);
+        var pharmacist = await server.SignInAsync(HospitalServer.Users.Pharmacist);
+        var today = server.Today;
+        var suffix = Letters(6);
+        var store = await StoreAsync(storeKeeper, $"PL{suffix}", $"Ledger pharmacy {suffix}");
+        var ward = await StoreAsync(storeKeeper, $"PW{suffix}", $"Ward stock {suffix}");
+        var vitamin = await MedicineAsync(storeKeeper, $"Vitamin C tablet {suffix}", VedClass.Desirable, "TAB", "STRIP", reorderLevel: 0, reorderQuantity: 0, maximum: 0);
+        var antacid = await MedicineAsync(storeKeeper, $"Antacid tablet {suffix}", VedClass.Desirable, "TAB", "STRIP", reorderLevel: 0, reorderQuantity: 0, maximum: 0);
+        var vendor = (await storeKeeper.GetAsync<PagedResult<VendorListItem>>("/api/v1/purchase/vendors?pageSize=100")).Items.Single(v => v.Code == "VEN-SBPD");
+        await ReceiveAsync(storeKeeper, vendor.Id, store, today,
+            Line(vitamin, $"LA{suffix}", today.AddDays(200), packs: 3, rate: 20m, mrp: 60m),
+            Line(vitamin, $"LB{suffix}", today.AddDays(400), packs: 2, rate: 40m, mrp: 60m),
+            Line(antacid, $"LC{suffix}", today.AddDays(400), packs: 1, rate: 10m, mrp: 30m));
+        await storeKeeper.PostAsync("/api/v1/inventory/transfers", new DispatchTransferRequest(store, ward, null, [new TransferLineInput(vitamin, 10m, null)]));
+
+        // One item: 30 tablets at 2.00 and 20 at 4.00 came in, and 10 of the first went to the ward.
+        var one = await pharmacist.GetAsync<LedgerTotals>($"{ledger}/totals?storeId={store}&itemId={vitamin}");
+        one.ShouldBe(new LedgerTotals(3, 1, 50m, 10m, 140m, 20m));
+
+        // The whole store, one batch, one kind of movement, and a day with none.
+        (await pharmacist.GetAsync<LedgerTotals>($"{ledger}/totals?storeId={store}")).ShouldBe(new LedgerTotals(4, 2, 60m, 10m, 150m, 20m));
+        (await pharmacist.GetAsync<LedgerTotals>($"{ledger}/totals?storeId={store}&search=lb{suffix}")).ShouldBe(new LedgerTotals(1, 1, 20m, 0m, 80m, 0m));
+        (await pharmacist.GetAsync<LedgerTotals>($"{ledger}/totals?storeId={store}&movement=TransferOut")).ShouldBe(new LedgerTotals(1, 1, 0m, 10m, 0m, 20m));
+        var before = today.AddDays(-3).ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture);
+        (await pharmacist.GetAsync<LedgerTotals>($"{ledger}/totals?storeId={store}&from={before}&to={before}")).ShouldBe(new LedgerTotals(0, 0, 0m, 0m, 0m, 0m));
+
+        // The file has every movement of the item and the same totals.
+        using var file = await pharmacist.SendRawAsync(HttpMethod.Get, $"{ledger}/export?storeId={store}&itemId={vitamin}");
+        file.StatusCode.ShouldBe(HttpStatusCode.OK);
+        file.Content.Headers.ContentType?.MediaType.ShouldBe("text/csv");
+        var lines = (await file.Content.ReadAsStringAsync(TestContext.Current.CancellationToken)).Split("\r\n", StringSplitOptions.RemoveEmptyEntries);
+        lines.Length.ShouldBe(5);
+        lines[^2].ShouldContain($"LA{suffix}");
+        lines[^2].ShouldContain($"Transfer out,Ward stock {suffix},,10,40,2.00,,20.00,");
+        lines[^1].ShouldBe("Total,,,,,,,,,50,10,,,140.00,20.00,,,");
+
+        // A year at a time.
+        using var tooLong = await pharmacist.SendRawAsync(HttpMethod.Get, $"{ledger}/export?from=2024-01-01&to=2026-01-01");
+        tooLong.StatusCode.ShouldBe(HttpStatusCode.BadRequest);
     }
 
     // ---------------------------------------------------------------------- steps

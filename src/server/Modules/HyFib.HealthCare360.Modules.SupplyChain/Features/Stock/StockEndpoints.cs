@@ -1,3 +1,4 @@
+using System.Globalization;
 using HyFib.HealthCare360.Modules.SupplyChain.Domain;
 using HyFib.HealthCare360.Modules.SupplyChain.Services;
 using HyFib.HealthCare360.Platform.Identity;
@@ -7,6 +8,9 @@ namespace HyFib.HealthCare360.Modules.SupplyChain.Features.Stock;
 /// <summary>/api/v1/inventory/stock — stock position, batches, stock card (ledger), reservations and batch holds (INV-04).</summary>
 internal static class StockEndpoints
 {
+    /// <summary>The longest period one download of the stock ledger covers, in days.</summary>
+    private const int MaxExportDays = 366;
+
     private static readonly string[] BatchReaders =
     [
         SupplyChainPermissions.StockRead, SupplyChainPermissions.IndentsIssue, SupplyChainPermissions.Transfers,
@@ -20,6 +24,8 @@ internal static class StockEndpoints
         group.MapGet("/", Summary).RequirePermission(SupplyChainPermissions.StockRead);
         group.MapGet("/batches", Batches).RequireAnyPermission(BatchReaders);
         group.MapGet("/ledger", Ledger).RequirePermission(SupplyChainPermissions.StockRead);
+        group.MapGet("/ledger/totals", LedgerTotal).RequirePermission(SupplyChainPermissions.StockRead);
+        group.MapGet("/ledger/export", LedgerExport).RequirePermission(SupplyChainPermissions.StockRead);
         group.MapGet("/reservations", Reservations).RequireAnyPermission(BatchReaders);
         group.MapPost("/batches/{id:guid}/block", Block)
             .RequireAnyPermission(SupplyChainPermissions.ItemsManage, SupplyChainPermissions.AdjustmentsApprove)
@@ -109,8 +115,93 @@ internal static class StockEndpoints
         CancellationToken ct)
     {
         var page = query.ToRequest();
+        var entries = Movements(db, Period(from, to, time), storeId, itemId, movement, page.SearchTerm);
+        var ordered = page.Desc ? entries.OrderByDescending(e => e.OccurredAt).ThenByDescending(e => e.Id) : entries.OrderBy(e => e.OccurredAt).ThenBy(e => e.Id);
+        var result = await ordered
+            .Select(e => new LedgerRow(
+                e.Id, e.OccurredAt, e.MovementType, e.ItemId,
+                db.Set<Item>().Where(i => i.Id == e.ItemId).Select(i => i.Name).FirstOrDefault() ?? string.Empty,
+                e.BatchId, e.BatchNumber, e.ExpiryDate, e.Quantity > 0 ? e.Quantity : 0m, e.Quantity < 0 ? -e.Quantity : 0m, e.BalanceAfter,
+                e.BatchBalanceAfter, e.UnitCost, e.ReferenceModule, e.ReferenceId, e.ReferenceNumber, e.Remarks,
+                db.Set<User>().Where(u => u.Id == e.UserId).Select(u => u.DisplayName).FirstOrDefault(),
+                e.CounterpartStoreId))
+            .ToPagedResultAsync(page, ct);
+        return TypedResults.Ok(result);
+    }
+
+    /// <summary>What came in and went out over every movement the ledger's filters match, not only the page on screen.</summary>
+    private static async Task<IResult> LedgerTotal(
+        Guid? storeId, Guid? itemId, DateOnly? from, DateOnly? to, StockMovementType? movement, string? search,
+        HospitalDbContext db, TimeProvider time, CancellationToken ct)
+    {
+        var entries = Movements(db, Period(from, to, time), storeId, itemId, movement, search);
+        var items = await entries.Select(e => e.ItemId).Distinct().CountAsync(ct);
+        var sums = await entries
+            .GroupBy(_ => 1)
+            .Select(g => new
+            {
+                Movements = g.Count(),
+                In = g.Sum(e => e.Quantity > 0 ? e.Quantity : 0m),
+                Out = g.Sum(e => e.Quantity < 0 ? -e.Quantity : 0m),
+                ValueIn = g.Sum(e => e.Quantity > 0 ? e.Quantity * e.UnitCost : 0m),
+                ValueOut = g.Sum(e => e.Quantity < 0 ? -e.Quantity * e.UnitCost : 0m),
+            })
+            .FirstOrDefaultAsync(ct);
+        return TypedResults.Ok(sums is null
+            ? new LedgerTotals(0, 0, 0m, 0m, 0m, 0m)
+            : new LedgerTotals(sums.Movements, items, sums.In, sums.Out, Money.Round(sums.ValueIn), Money.Round(sums.ValueOut)));
+    }
+
+    /// <summary>
+    /// The ledger as a file for Excel (CSV), oldest first with its totals: every movement the filters match, a year at most.
+    /// Names no patient (the document's number does not either); the download is written in the audit trail.
+    /// </summary>
+    private static async Task<IResult> LedgerExport(
+        Guid? storeId, Guid? itemId, DateOnly? from, DateOnly? to, StockMovementType? movement, string? search,
+        HospitalDbContext db, IAuditLogger audit, TimeProvider time, CancellationToken ct)
+    {
+        var period = Period(from, to, time);
+        if (period.To.DayNumber - period.From.DayNumber > MaxExportDays)
+        {
+            return Error.Field("from", "Download at most one year at a time.").ToProblem();
+        }
+
+        var lines = await Movements(db, period, storeId, itemId, movement, search)
+            .OrderBy(e => e.OccurredAt).ThenBy(e => e.Id)
+            .Select(e => new StockLedgerFile.Line(
+                e.OccurredAt,
+                db.Set<Store>().Where(s => s.Id == e.StoreId).Select(s => s.Name).FirstOrDefault(),
+                db.Set<Item>().Where(i => i.Id == e.ItemId).Select(i => i.Code).FirstOrDefault(),
+                db.Set<Item>().Where(i => i.Id == e.ItemId).Select(i => i.Name).FirstOrDefault(),
+                db.Set<Item>().Where(i => i.Id == e.ItemId).Select(i => i.BaseUnit).FirstOrDefault(),
+                e.BatchNumber, e.ExpiryDate, e.MovementType,
+                db.Set<Store>().Where(s => s.Id == e.CounterpartStoreId).Select(s => s.Name).FirstOrDefault(),
+                e.Quantity, e.BalanceAfter, e.UnitCost, e.ReferenceNumber,
+                db.Set<User>().Where(u => u.Id == e.UserId).Select(u => u.DisplayName).FirstOrDefault(),
+                e.Remarks))
+            .ToListAsync(ct);
+        await audit.WriteAsync(new AuditEntry(AuditCategories.Data, "stock_ledger.exported",
+            string.Create(CultureInfo.InvariantCulture, $"Stock ledger downloaded ({period.From:yyyy-MM-dd} to {period.To:yyyy-MM-dd}, {lines.Count} movements)"))
+        {
+            Details = new { storeId, itemId, movement, search },
+        }, ct);
+        return TypedResults.File(
+            StockLedgerFile.Build(lines), "text/csv; charset=utf-8",
+            string.Create(CultureInfo.InvariantCulture, $"stock-ledger-{period.From:yyyyMMdd}-{period.To:yyyyMMdd}.csv"));
+    }
+
+    // The last 30 days when no dates are given.
+    private static (DateOnly From, DateOnly To) Period(DateOnly? from, DateOnly? to, TimeProvider time)
+    {
         var today = HospitalClock.Today(time);
-        var (start, end) = HospitalClock.Range(from ?? today.AddDays(-30), to ?? today);
+        return (from ?? today.AddDays(-30), to ?? today);
+    }
+
+    /// <summary>The movements of the period the ledger's filters match; the search is a whole document or batch number.</summary>
+    private static IQueryable<StockLedgerEntry> Movements(
+        HospitalDbContext db, (DateOnly From, DateOnly To) period, Guid? storeId, Guid? itemId, StockMovementType? movement, string? search)
+    {
+        var (start, end) = HospitalClock.Range(period.From, period.To);
         var entries = db.Set<StockLedgerEntry>().AsNoTracking().Where(e => e.OccurredAt >= start && e.OccurredAt < end);
         if (storeId is not null)
         {
@@ -127,23 +218,13 @@ internal static class StockEndpoints
             entries = entries.Where(e => e.MovementType == movement);
         }
 
-        if (page.SearchTerm is { } term)
+        if (!string.IsNullOrWhiteSpace(search))
         {
-            var upper = term.ToUpperInvariant();
+            var upper = search.Trim().ToUpperInvariant();
             entries = entries.Where(e => e.ReferenceNumber == upper || e.BatchNumber == upper);
         }
 
-        var ordered = page.Desc ? entries.OrderByDescending(e => e.OccurredAt).ThenByDescending(e => e.Id) : entries.OrderBy(e => e.OccurredAt).ThenBy(e => e.Id);
-        var result = await ordered
-            .Select(e => new LedgerRow(
-                e.Id, e.OccurredAt, e.MovementType, e.ItemId,
-                db.Set<Item>().Where(i => i.Id == e.ItemId).Select(i => i.Name).FirstOrDefault() ?? string.Empty,
-                e.BatchId, e.BatchNumber, e.ExpiryDate, e.Quantity > 0 ? e.Quantity : 0m, e.Quantity < 0 ? -e.Quantity : 0m, e.BalanceAfter,
-                e.BatchBalanceAfter, e.UnitCost, e.ReferenceModule, e.ReferenceId, e.ReferenceNumber, e.Remarks,
-                db.Set<User>().Where(u => u.Id == e.UserId).Select(u => u.DisplayName).FirstOrDefault(),
-                e.CounterpartStoreId))
-            .ToPagedResultAsync(page, ct);
-        return TypedResults.Ok(result);
+        return entries;
     }
 
     private static async Task<IResult> Reservations(Guid storeId, Guid? itemId, HospitalDbContext db, CancellationToken ct)

@@ -74,7 +74,7 @@ import { OutpatientStepStatus } from '@/modules/front-office/OutpatientStepStatu
 import { outpatientStepKeys } from '@/modules/front-office/outpatientSteps';
 import { sumNumbers } from '@/modules/inventory/decimal';
 import type { BatchStock } from '@/modules/inventory/api';
-import { dispensingShelfLifeDays, usableQuantity } from '@/modules/inventory/fefo';
+import { dispensingShelfLifeDays, NEAR_EXPIRY_DAYS, usableQuantity } from '@/modules/inventory/fefo';
 import { addDays, formatQty, parseNumber } from '@/modules/inventory/format';
 import { workflowTone, type DrugSchedule } from '@/modules/inventory/labels';
 import { LineTable } from '@/modules/inventory/LineTable';
@@ -124,14 +124,12 @@ import { MedicineSearch } from '@/modules/pharmacy/MedicineSearch';
 import {
   counterExpiryText,
   counterUsableQuantity,
-  courseDaysOf,
   daysSincePaper,
   planCounterIssue,
   SHORT_DATED,
   shortDatedProblem,
   shortDatedRequest,
   type CounterIssuePlan,
-  type ShortDatedEntry,
 } from '@/modules/pharmacy/shortDated';
 import { ShortDatedReview } from '@/modules/pharmacy/ShortDatedReview';
 import { PaymentPanel } from '@/modules/pharmacy/PaymentPanel';
@@ -386,8 +384,8 @@ function EntryScreen({
   // Batches the server refused because one of the medicine that expires earlier has stock, and the reasons given for them.
   const [laterBatches, setLaterBatches] = useState<ExpiryOrderRefusals>({});
   const [laterReasons, setLaterReasons] = useState<Record<string, string>>({});
-  // The reason (and the days, where the prescription has none) for a line with only short-dated stock, by line.
-  const [shortEntries, setShortEntries] = useState<Record<string, ShortDatedEntry>>({});
+  // The reason a dispensing entered from paper had given a medicine short-dated, by line.
+  const [shortReasons, setShortReasons] = useState<Record<string, string>>({});
 
   const open = entry.status === 'Pending' || entry.status === 'PartiallyDispensed';
   const openLines = entry.lines.filter((l) => l.status === 'Pending' || l.status === 'PartiallyDispensed');
@@ -420,13 +418,12 @@ function EntryScreen({
         ? wardShelfLifeDays(line.durationDays, line.requestedQuantity, issued)
         : dispensingShelfLifeDays(line.durationDays);
     const batches = item ? stock.batches.get(item.itemId) : undefined;
-    const courseDays = line.durationDays > 0 ? line.durationDays : courseDaysOf(shortEntries[line.id]);
     const usable = batches
       ? entry.isInpatient
         ? wardUsableQuantity(batches, daysFor(line.remainingQuantity), line.remainingQuantity)
         : paperSale.onPaper
           ? usableQuantity(batches, daysFor(line.remainingQuantity))
-          : counterUsableQuantity(batches, courseDays)
+          : counterUsableQuantity(batches)
       : null;
     const suggested = usable === null ? line.remainingQuantity : suggestedQuantity(line.remainingQuantity, usable);
     const quantityText = choice.quantity ?? String(suggested);
@@ -449,7 +446,6 @@ function EntryScreen({
         ? planCounterIssue(
             {
               ...wanted,
-              courseDays,
               paper: paperSale.onPaper ? { daysAgo: paperDaysAgo, shelfLifeDays: minDays } : null,
             },
             batches,
@@ -530,15 +526,10 @@ function EntryScreen({
   const shortDated: { itemName: string; batch: ShortDatedBatch }[] = active.flatMap((p) =>
     (p.plan?.shortDated ?? []).map((batch) => ({ itemName: p.item?.name ?? p.line.drugName, batch })),
   );
-  // At the counter, a line with only short-dated stock goes with the pharmacist's reason, or not at all.
+  // A dispensing entered from paper that took short-dated stock waits for the reason; one made now is refused such stock.
   const counterShort = active.filter((p) => (p.counter?.shortDated.length ?? 0) > 0);
   const counterShortWaiting = counterShort.some(
-    (p) =>
-      shortDatedProblem(
-        p.item?.name ?? p.line.drugName,
-        shortEntries[p.line.id],
-        !paperSale.onPaper && !(p.line.durationDays > 0),
-      ) !== null,
+    (p) => shortDatedProblem(p.item?.name ?? p.line.drugName, shortReasons[p.line.id]) !== null,
   );
   const totals = saleTotals(active.flatMap((p) => p.priced));
   const ipTotal = sumNumbers(active.map((p) => p.amount));
@@ -708,7 +699,7 @@ function EntryScreen({
           prescriberConsent: p.kind === 'substitution' && Boolean(p.choice.consent),
           ...(p.formMismatch ? { formOverrideReason: reasonToSend(true, p.choice.formReason ?? '') } : {}),
           laterBatchReason: laterBatchReasonFor(laterBatches, laterReasons, p.item!.itemId, a.batchId),
-          ...shortDatedRequest(p.counter, shortEntries[p.line.id]),
+          ...shortDatedRequest(p.counter, shortReasons[p.line.id]),
         })),
       );
       const sale = await pharmacyApi.dispense(entry.id, {
@@ -1022,7 +1013,9 @@ function EntryScreen({
                                   {p.usable > 0
                                     ? `${formatQty(p.usable)} in stock`
                                     : !entry.isInpatient && p.batches && usableQuantity(p.batches) > 0
-                                      ? 'What is in stock expires before the course ends'
+                                      ? paperSale.onPaper
+                                        ? 'What is in stock expires before the course ends'
+                                        : `What is in stock expires within ${NEAR_EXPIRY_DAYS} days: not sold at the counter`
                                       : 'Out of stock'}
                                 </Caption1>
                               )}
@@ -1324,11 +1317,9 @@ function EntryScreen({
                     key: p.line.id,
                     itemName: p.item?.name ?? p.line.drugName,
                     batches: p.counter?.shortDated ?? [],
-                    courseDays: p.line.durationDays > 0 ? p.line.durationDays : null,
                   }))}
-                  entries={shortEntries}
-                  onChange={(key, entered) => setShortEntries((known) => ({ ...known, [key]: entered }))}
-                  fromPaper={paperSale.onPaper}
+                  reasons={shortReasons}
+                  onReasonChange={(key, reason) => setShortReasons((known) => ({ ...known, [key]: reason }))}
                   disabled={!canDispense || submit.isPending}
                 />
                 {safetyLines.length > 0 && safetyCheck.isError && (

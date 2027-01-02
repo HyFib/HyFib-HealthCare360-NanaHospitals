@@ -55,6 +55,7 @@ public sealed class PharmacyRestrictedNameTests(HospitalServer server)
             ("issues to the ward", $"/api/v1/pharmacy/ip-issues?patientId={vip.Id}", e => Name(e, "patientName")),
             ("refill requests", $"/api/v1/pharmacy/refills?search={seeded.RefillNumber}", e => Name(e, "patientName")),
             ("invoices", $"/api/v1/pharmacy/sales?search={lastName}", e => Name(e, "customerName")),
+            ("the patient's invoices", $"/api/v1/pharmacy/sales?patientId={vip.Id}", e => Name(e, "customerName")),
         };
         foreach (var (what, path, name) in lists)
         {

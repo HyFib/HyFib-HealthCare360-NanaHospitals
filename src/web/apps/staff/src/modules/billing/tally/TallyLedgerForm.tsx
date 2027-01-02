@@ -445,6 +445,13 @@ export function TallyLedgerForm({ map, canEdit }: { map: TallyLedgerMap; canEdit
             hint="One for each GST rate when the setting below is on."
             disabled={disabled}
           />
+          <Ledger
+            control={control}
+            name="transportation"
+            label="Transportation on purchases"
+            hint="What a supplier charges for transport on its invoice."
+            disabled={disabled}
+          />
           <SwitchField
             control={control}
             name="ledgerPerVendor"

@@ -176,12 +176,10 @@ export interface DispenseLineRequest {
    */
   laterBatchReason?: string | null;
   /**
-   * The reason (at least 10 characters) for selling a batch that expires within 90 days, taken only while the store has
-   * nothing longer-dated and it lasts the course (`pharmacy.short_dated`, modules/pharmacy/shortDated.ts). Audited.
+   * The reason (at least 10 characters) a sale entered from paper had sold a batch within 90 days of its expiry; a sale made
+   * now is refused one (`pharmacy.short_dated`, modules/pharmacy/shortDated.ts). Audited.
    */
   shortExpiryReason?: string;
-  /** With `shortExpiryReason`, the days the medicine will be taken, where the prescription does not say. */
-  courseDays?: number;
 }
 
 export interface DispenseRequest {
@@ -270,14 +268,13 @@ export interface CounterSaleRequest {
   customerName: string | null;
   customerPhone: string | null;
   prescription: ExternalPrescription | null;
-  /** `laterBatchReason`, `shortExpiryReason` and `courseDays`: as on a dispensing line. */
+  /** `laterBatchReason` and `shortExpiryReason`: as on a dispensing line. */
   lines: {
     itemId: string;
     quantity: number;
     batchId: string | null;
     laterBatchReason?: string | null;
     shortExpiryReason?: string;
-    courseDays?: number;
   }[];
   discountPercent: number;
   payments: SalePayment[];
@@ -492,6 +489,8 @@ export interface SaleFilters {
   status?: SaleStatus;
   type?: SaleType;
   storeId?: string;
+  /** One patient's invoices, of every date unless dates are given. */
+  patientId?: string;
   withDues?: boolean;
   search?: string;
   page?: number;

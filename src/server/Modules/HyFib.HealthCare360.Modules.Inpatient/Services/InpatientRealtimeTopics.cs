@@ -9,7 +9,7 @@ internal static class InpatientRealtimeTopics
     private static readonly string[] WardStaff =
     [
         InpatientPermissions.AdmissionsRead, InpatientPermissions.BedsManage, InpatientPermissions.BedsHousekeeping,
-        InpatientPermissions.NursingChart, InpatientPermissions.NursingMar,
+        InpatientPermissions.NursingChart, InpatientPermissions.NursingMar, InpatientPermissions.AdmittedLookup,
     ];
 
     public static void Register(IServiceCollection services)

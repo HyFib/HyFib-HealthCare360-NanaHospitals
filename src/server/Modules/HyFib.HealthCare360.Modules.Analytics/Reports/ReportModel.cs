@@ -158,6 +158,9 @@ public sealed record ReportDescriptor(
     /// <summary>Reports that list patients are never e-mailed; they are opened in HC360, where every view is audited.</summary>
     public bool CanSchedule => !ContainsPatientIdentifiers;
 
+    /// <summary>Who signs a printed copy, such as "Pharmacist": the downloads carry a line for the signature. Null when nobody does.</summary>
+    public string? SignedBy { get; init; }
+
     public bool HasPeriod => Parameters.Any(p => p.Kind == ReportParameterKind.Period);
 
     public int ColumnIndex(string key)

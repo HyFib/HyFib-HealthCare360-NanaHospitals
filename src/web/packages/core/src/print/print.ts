@@ -166,7 +166,9 @@ const DOCUMENT_MARGIN_MM = 12;
 const PAGE_CSS: Record<PageSize, { size: string; margin: string; fontSize: string }> = {
   A4: { size: 'A4', margin: `${DOCUMENT_MARGIN_MM}mm`, fontSize: '12px' },
   A5: { size: 'A5', margin: `${DOCUMENT_MARGIN_MM}mm`, fontSize: '12px' },
-  Receipt80: { size: '80mm auto', margin: '2mm', fontSize: '11px' },
+  // The slips are 72 mm wide, the most an 80 mm printer prints, so 4 mm at each side centres them on the roll and keeps them
+  // off the edge that an office printer cannot print.
+  Receipt80: { size: '80mm auto', margin: '2mm 4mm', fontSize: '11px' },
   Label50x25: { size: '50mm 25mm', margin: '2mm', fontSize: '12px' },
   Wristband: { size: '25.4mm 279.4mm', margin: '0', fontSize: '12px' },
 };

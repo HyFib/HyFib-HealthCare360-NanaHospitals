@@ -140,7 +140,7 @@ internal sealed class ReportPresenter(HospitalDbContext db, IOptions<PlatformOpt
             execution.Facility.IsConsolidated ? platform.Value.DefaultFacilityName : execution.Facility.Letterhead,
             execution.Report.Title,
             execution.Report.Definition,
-            filters,
+            Signed(execution.Report, filters),
             generatedBy,
             execution.GeneratedAt,
             execution.DataSource,
@@ -155,6 +155,10 @@ internal sealed class ReportPresenter(HospitalDbContext db, IOptions<PlatformOpt
             RowPatientIds = data.RowPatientIds is { } ids && ids.Count == data.Rows.Count ? order.Select(i => ids[i]).ToList() : null,
         };
     }
+
+    /// <summary>The inputs that head a download, with a line for the signature of whoever signs the report (<see cref="ReportDescriptor.SignedBy"/>).</summary>
+    internal static IReadOnlyList<ReportFilterDto> Signed(ReportDescriptor report, IReadOnlyList<ReportFilterDto> filters) =>
+        report.SignedBy is { } role ? [.. filters, new ReportFilterDto($"{role} sign", new string('_', 24))] : filters;
 
     /// <summary>Patients listed anywhere in the report (exports are audited for all of them).</summary>
     public static IReadOnlyList<Guid> AllPatients(ReportExecution execution) =>

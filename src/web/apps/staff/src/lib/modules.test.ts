@@ -1,7 +1,7 @@
 import type { AuthUser } from '@hc360/core';
 import { describe, expect, it } from 'vitest';
 import { featureSwitches, isFeatureOn } from './featureSwitches';
-import { matchLink, visibleModules, type ModuleManifest } from './modules';
+import { matchLink, menuModules, visibleModules, type ModuleManifest } from './modules';
 import { safeRedirect } from './redirect';
 
 const Icon = (() => null) as unknown as ModuleManifest['icon'];
@@ -91,6 +91,31 @@ describe('visibleModules quick actions', () => {
       (m) => m.id === 'admin',
     );
     expect(admin?.quickActions?.map((a) => a.label)).toEqual(['Add user']);
+  });
+});
+
+describe('visibleModules at a login that a menu is not for', () => {
+  const stores: ModuleManifest = {
+    id: 'stores',
+    title: 'Stores',
+    section: 'pharmacy',
+    icon: Icon,
+    links: [{ label: 'Transfers', to: '/transfers', permission: 'inventory.transfers', audience: 'not-counter' }],
+    quickActions: [{ label: 'Send stock', to: '/transfers', permission: 'inventory.transfers', icon: Icon }],
+    widgets: [{ id: 'near-expiry', permission: 'inventory.transfers', component: () => null }],
+  };
+
+  it('keeps its quick actions and widgets for the home, and leaves it out of the menu', () => {
+    const counter = visibleModules(user(['pharmacy.sales', 'inventory.transfers']), [stores]);
+    expect(counter.flatMap((m) => m.quickActions ?? []).map((a) => a.label)).toEqual(['Send stock']);
+    expect(counter.flatMap((m) => m.widgets ?? []).map((w) => w.id)).toEqual(['near-expiry']);
+    expect(counter.flatMap((m) => m.links)).toEqual([]);
+    expect(menuModules(counter)).toEqual([]);
+  });
+
+  it('is in the menu of everyone else, and gone without the permission', () => {
+    expect(menuModules(visibleModules(user(['inventory.transfers']), [stores]))).toHaveLength(1);
+    expect(visibleModules(user(['pharmacy.sales']), [stores])).toEqual([]);
   });
 });
 

@@ -1,6 +1,8 @@
 import type { PagedResult } from '@hc360/core';
 import { keepPreviousData, queryOptions } from '@tanstack/react-query';
 import { api } from '@/lib/api';
+import type { StoreDto } from '@/modules/inventory/api';
+import { PREFERRED_STORES } from '@/modules/inventory/stores';
 
 // Medical camps: medicines given free of cost at a camp, from a pharmacy store (docs/modules/pharmacy.md, "Medical camps").
 
@@ -170,6 +172,17 @@ export const campApi = {
   takeBack: (id: string, issueId: string, lines: { campIssueLineId: string; quantity: number }[], reason: string) =>
     api.post<void>(`${BASE}/${id}/issues/${issueId}/returns`, { lines, reason }),
 };
+
+/**
+ * The pharmacies a camp's medicines come from: not the IP pharmacy, whose stock is for the wards (Nana Hospitals, Dec
+ * 2026), unless the camp was planned from it or the hospital has no other.
+ */
+export function campStores(stores: readonly StoreDto[], chosen?: string | null): StoreDto[] {
+  const others = stores.filter(
+    (s) => s.id === chosen || !PREFERRED_STORES['pharmacy-ip'].includes(s.code.toUpperCase()),
+  );
+  return others.length > 0 ? others : [...stores];
+}
 
 /** What a camp line has still at the camp after what came back, never below nothing. */
 export function stillOut(line: Pick<CampIssueLineDto, 'quantity' | 'returnedQuantity'>): number {

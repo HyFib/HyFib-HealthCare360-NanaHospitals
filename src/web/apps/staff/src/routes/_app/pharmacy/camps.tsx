@@ -67,6 +67,7 @@ import {
   campKeys,
   campQueries,
   campReportSearch,
+  campStores,
   campStatusLabel,
   stillOut,
   type CampIssueDto,
@@ -461,7 +462,8 @@ function CampFormDialog({
     notes: camp?.notes ?? '',
   });
   const set = (patch: Partial<typeof form>) => setForm((prev) => ({ ...prev, ...patch }));
-  const storeId = form.storeId || stores.data?.find((s) => s.isActive)?.id || '';
+  const offered = campStores(stores.data ?? [], camp?.storeId);
+  const storeId = form.storeId || offered.find((s) => s.isActive)?.id || '';
   const people = form.peopleSeen.trim() ? parseNumber(form.peopleSeen) : null;
   const valid =
     form.name.trim().length >= 3 &&
@@ -528,7 +530,7 @@ function CampFormDialog({
               <Input value={form.doctorName} maxLength={120} onChange={(_, d) => set({ doctorName: d.value })} />
             </Field>
             <StorePicker
-              stores={stores.data ?? []}
+              stores={offered}
               value={storeId}
               onChange={(id) => set({ storeId: id ?? '' })}
               label="Medicines from"
@@ -618,7 +620,7 @@ function IssueDialog({ camp, onClose }: { camp: MedicalCampDetail; onClose: () =
               cost. Schedule H1, X and narcotic medicines are not issued to camps.
             </Caption1>
             <StorePicker
-              stores={stores.data ?? []}
+              stores={campStores(stores.data ?? [], camp.storeId)}
               value={storeId}
               onChange={(id) => {
                 setStoreId(id ?? camp.storeId);
