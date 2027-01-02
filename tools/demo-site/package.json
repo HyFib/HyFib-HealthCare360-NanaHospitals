@@ -3,7 +3,7 @@
   "private": true,
   "description": "Wrangler, which the Demo site workflow runs to deploy the demo to Cloudflare, pinned with its whole tree in package-lock.json. ws is held at 8.23.4, past GHSA-rx28-c24h-x234, GHSA-w7p6-25gg-jppr, GHSA-8862-65x6-997w and GHSA-25qv-j4h4-x525 (8.23.3 and earlier, 30 and 31 December 2026), until miniflare takes the fix itself (its newest release pins 8.23.1). Install with: npm ci --prefix tools/demo-site --ignore-scripts --no-audit --no-fund",
   "dependencies": {
-    "wrangler": "4.173.1"
+    "wrangler": "4.177.0"
   },
   "overrides": {
     "ws": "8.23.4"
