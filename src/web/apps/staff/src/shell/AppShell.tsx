@@ -25,6 +25,7 @@ import { matchLink, menuModules, NAV_SECTIONS, visibleModules } from '@/lib/modu
 import { AssistantButton } from './assistant/AssistantButton';
 import { BackButton } from './BackButton';
 import { BrandMark } from './BrandMark';
+import { AdministrationElsewhere } from './AdministrationElsewhere';
 import { CommandPalette } from './CommandPalette';
 import { ConnectionIndicator, DegradedBanner, OfflineBanner, SavingPausedBanner } from './ConnectionIndicator';
 import { NotificationsButton } from './NotificationsButton';
@@ -82,7 +83,6 @@ const useStyles = makeStyles({
   actions: { display: 'flex', alignItems: 'center', gap: '2px' },
   body: { display: 'flex', minHeight: 0 },
   nav: { height: '100%' },
-  navNote: { display: 'block', padding: '4px 12px 8px', color: tokens.colorNeutralForeground3 },
   main: { flex: 1, minWidth: 0, overflowY: 'auto', display: 'flex', flexDirection: 'column', outline: 'none' },
   skip: {
     position: 'absolute',
@@ -252,12 +252,7 @@ export function AppShell({ children }: { children: ReactNode }) {
                     </NavCategory>
                   );
                 })}
-                {section.id === 'admin' && administrationElsewhere && (
-                  <Caption1 className={styles.navNote}>
-                    Users, roles, settings, devices, backups, integrations and the audit log open in HC360 Desktop on a
-                    computer IT has enrolled.
-                  </Caption1>
-                )}
+                {section.id === 'admin' && administrationElsewhere && <AdministrationElsewhere />}
               </div>
             ))}
           </NavDrawerBody>

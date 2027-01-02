@@ -64,8 +64,8 @@
       <TextBox x:Name="DeviceName" />
       <TextBlock Text="Enrolment code" Margin="0,12,0,4" />
       <TextBox x:Name="EnrolmentCode" FontFamily="Consolas" FontSize="18" CharacterCasing="Upper" MaxLength="9" />
-      <TextBlock Opacity="0.7" Margin="0,8,0,0" TextWrapping="Wrap"
-                 Text="You can skip this. Some roles (for example billing counters) can only sign in on enrolled computers." />
+      <TextBlock x:Name="SkipNote" Opacity="0.7" Margin="0,8,0,0" TextWrapping="Wrap"
+                 Text="You can skip this, and enrol later from the HC360 icon beside the Windows clock. Administration (users, roles, settings) opens only on an enrolled computer, and some roles may be able to sign in only on one." />
     </StackPanel>
 
     <StackPanel Grid.Row="2" Margin="0,16,0,0">
