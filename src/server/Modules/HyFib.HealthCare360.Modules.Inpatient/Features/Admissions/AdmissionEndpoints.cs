@@ -13,8 +13,8 @@ internal static class AdmissionEndpoints
     {
         var group = app.MapGroup("/api/v1/inpatient/admissions").WithTags("Admissions");
 
-        group.MapGet("/", List).RequirePermission(InpatientPermissions.AdmissionsRead);
-        group.MapGet("/{id:guid}", Get).RequirePermission(InpatientPermissions.AdmissionsRead);
+        group.MapGet("/", List).RequireAnyPermission(InpatientPermissions.AdmittedReaders);
+        group.MapGet("/{id:guid}", Get).RequireAnyPermission(InpatientPermissions.AdmittedReaders);
         group.MapPost("/", async (AdmitPatientRequest r, AdmissionService admissions, CancellationToken ct) =>
                 (await admissions.AdmitAsync(r, ct)).ToCreated(a => $"/api/v1/inpatient/admissions/{a.Id}"))
             .RequirePermission(InpatientPermissions.Admit).WithValidation<AdmitPatientRequest>();

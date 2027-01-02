@@ -35,7 +35,7 @@ import { PrintTagsDialog } from '@/modules/pharmacy/PrintTagsDialog';
 import type { PharmacyTag } from '@/modules/pharmacy/tags';
 import { purchaseApi, purchaseKeys, purchaseQueries, type GoodsReceiptLineDto } from '@/modules/purchase/api';
 import { GstSplitNote, PurchaseTotals } from '@/modules/purchase/GstSplitNote';
-import { explainGstSplit, type GstSplit } from '@/modules/purchase/gstPreview';
+import { explainGstSplit, packText, type GstSplit } from '@/modules/purchase/gstPreview';
 import { useFacilityGstin } from '@/modules/purchase/hooks';
 import { printGoodsReceipt } from '@/modules/purchase/print';
 
@@ -251,6 +251,7 @@ function GrnPage() {
                       </Caption1>
                       <Caption1 block className={styles.muted}>
                         MRP {formatInr(l.mrp)}
+                        {packText(l) && ` for a ${packText(l)}`}
                       </Caption1>
                     </span>
                   ),
@@ -305,7 +306,7 @@ function GrnPage() {
                   priority: 'low',
                   render: (l) => (
                     <span>
-                      {formatQty(l.baseQuantity)}
+                      {formatQty(l.baseQuantity, l.baseUnit)}
                       <Caption1 block>at {formatInr(l.unitCost)} each</Caption1>
                     </span>
                   ),
@@ -325,6 +326,9 @@ function GrnPage() {
                 cgst: g.cgstAmount,
                 sgst: g.sgstAmount,
                 igst: g.igstAmount,
+                transport: g.transportAmount,
+                transportGstRate: g.transportGstRate,
+                transportGst: g.transportGstAmount,
                 roundOff: g.roundOff,
                 net: g.netAmount,
               }}

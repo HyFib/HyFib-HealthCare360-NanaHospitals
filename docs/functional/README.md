@@ -69,7 +69,7 @@ Five common paths through the hospital, step by step, with the screen used at ea
 | Record vital signs. As shipped, the consultation cannot start without them, or a recorded reason they were not taken. | Nurse | [Patient chart](02-op-doctors-desk.md#2-patient-chart) (**Record vitals**) |
 | Call the token, start the consultation, write the note, order tests, then sign both the e-prescription and the note. | Doctor | [My worklist](02-op-doctors-desk.md#1-my-worklist), [Consultation](02-op-doctors-desk.md#3-consultation-encounter) |
 | Bill the consultation and the tests, and take the payment. | Cashier, Billing | [OP billing](02-op-doctors-desk.md#9-op-billing) |
-| Dispense the medicines and bill them on the pharmacy's invoice. | Pharmacist | [Dispensing queue](02-op-doctors-desk.md#10-dispensing-queue), [Dispense a prescription](02-op-doctors-desk.md#11-dispense-a-prescription) |
+| Dispense the medicines and bill them on the pharmacy's invoice. | Pharmacist | [Dispensing record](02-op-doctors-desk.md#10-dispensing-record), [Dispense a prescription](02-op-doctors-desk.md#11-dispense-a-prescription) |
 | Collect samples and run the tests; scan and report any imaging. | Lab, radiology | Journey 5 below |
 | Read and acknowledge the results. | Doctor | [My worklist](02-op-doctors-desk.md#1-my-worklist) (**Results to review**) |
 | Remind the patient before the follow-up date. | CRM executive | [Follow-up calls](08-support-and-quality.md#20-follow-up-calls) |

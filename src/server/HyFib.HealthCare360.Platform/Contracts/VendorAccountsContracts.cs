@@ -71,7 +71,16 @@ public sealed record PurchaseEntry(
     DateOnly? SupplierInvoiceDate, bool PharmacyStore, IReadOnlyList<SupplierTaxLine> Tax, decimal RoundOff)
 {
     /// <summary>What the hospital owes the supplier for it: the invoice's total.</summary>
-    public decimal Total => Tax.Sum(t => t.Total) + RoundOff;
+    public decimal Total => Tax.Sum(t => t.Total) + (TransportTax?.Total ?? Transport) + RoundOff;
+
+    /// <summary>The transportation the supplier charged on the invoice, before any GST on it.</summary>
+    public decimal Transport { get; init; }
+
+    /// <summary>
+    /// The GST the supplier charged on <see cref="Transport"/>, with it as the taxable value: input GST like that on the goods.
+    /// Null when it charged none.
+    /// </summary>
+    public SupplierTaxLine? TransportTax { get; init; }
 
     /// <summary>
     /// The pharmacy's own GSTIN when the goods went into a pharmacy store on or after the day its registration applies

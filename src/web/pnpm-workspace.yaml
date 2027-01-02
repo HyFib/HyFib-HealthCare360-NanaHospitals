@@ -10,11 +10,16 @@ onlyBuiltDependencies:
 # asks for ^10.2.6, so its copy is overridden; 11 keeps 10's exports and Node versions. Remove once ESLint's range takes
 # in 11.0.1. The copy is 11.0.10, as the rest of the tree has: 11.0.3 to 11.0.7 have GHSA-cf2h-pxjq-68xw,
 # GHSA-c859-jr93-m5j4 and GHSA-hqmv-qgp3-jx75 (1 December 2026), fixed in 11.0.8; 11.0.6 to 11.0.9 have GHSA-3924-r96c-gp9w
-# (a proto key bypassing the shared matcher cache's weighting, 5 December 2026), fixed in 11.0.10.
+# (a proto key bypassing the shared matcher cache's weighting, 5 December 2026), fixed in 11.0.10. It is 11.0.31 since
+# 1 January 2027: 11.0.24 and earlier have GHSA-p9q2-3w37-w9wr and five others (30 and 31 December 2026), fixed by 11.0.25.
+# ws below 7.5.16 has GHSA-rx28-c24h-x234, GHSA-w7p6-25gg-jppr, GHSA-8862-65x6-997w and GHSA-25qv-j4h4-x525 (30 and 31
+# December 2026): a server that a client can exhaust. SignalR's client (11.0.0) asks for ^7.5.10 and uses it in Node only,
+# never in a browser; remove once the lockfile resolution takes in 7.5.16 by itself.
 # cross-spawn below 7.1.0 has GHSA-ghv9-86vm-4v8m: command injection on Windows when it spawns a batch file. ESLint asks
 # for ^7.0.6, which 7.1.2 meets; remove once ESLint's lockfile resolution takes in 7.1.0 by itself.
 overrides:
-  "minimatch@<11.0.10": 11.0.10
+  "minimatch@<11.0.25": 11.0.31
+  "ws@>=7.0.0 <7.5.16": 7.5.16
   "cross-spawn@>=7.0.0 <7.1.0": 7.1.2
 
 # Fluent's MessageBar always points aria-labelledby at its MessageBarTitle's id, so a bar without a title (443 of the

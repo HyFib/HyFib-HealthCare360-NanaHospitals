@@ -179,13 +179,15 @@ Opened from **Check in** on the patient profile and from **Check in now** after 
   - "Merged record" with **Open the surviving record**: this UHID was merged into another.
   - "Change waiting for approval": an identity change, the deceased status or a lifted restriction is waiting for a second person. It says who decides. The record keeps its present values until then.
   - Merge requests waiting for approval.
-- **Journey** card (`visits.read`)
+- **Journey** card (`visits.read`; not at a pharmacy login)
   - The current out-patient visit, casualty visit or in-patient stay as a row of stages (In progress / Completed / Cancelled).
   - Lines for operations and lab orders.
   - It refreshes every minute.
-- **Out-patient steps** card (`visits.read`, while an OP visit is open)
+- **Out-patient steps** card (`visits.read`, while an OP visit is open; not at a pharmacy login)
   - Check-in, Vital signs, Consultation, Pharmacy, Consultation bill, Pharmacy bill.
   - Each step shows Pending, Done, Overridden or Not needed, and the current step is marked.
+- **Pharmacy bills** card (a pharmacy login only, in place of the two above)
+  - The pharmacy's own invoices for the patient, of every date, and what was issued to them in the wards. A row opens it.
 
 **What you can do.**
 - **Check in** (Doctor, Nurse, Front office — `visits.manage`; not offered for a deceased patient) opens the check-in dialog (screen 2).

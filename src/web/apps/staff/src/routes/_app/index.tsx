@@ -5,7 +5,7 @@ import { createFileRoute, Link } from '@tanstack/react-router';
 import { Suspense, useMemo } from 'react';
 import { useFeatureSwitches } from '@/lib/features';
 import { moduleManifests } from '@/lib/moduleRegistry';
-import { visibleModules } from '@/lib/modules';
+import { isPharmacyLogin, visibleModules } from '@/lib/modules';
 import { ErrorBoundary } from '@/shell/ErrorBoundary';
 
 export const Route = createFileRoute('/_app/')({
@@ -61,7 +61,9 @@ function Dashboard() {
   // Quick actions and widgets come filtered by permission and by the feature switches.
   const modules = useMemo(() => visibleModules(user, moduleManifests, features), [user, features]);
 
-  const quickActions = modules.flatMap((m) => m.quickActions ?? []);
+  // By module, as the menu is; at a pharmacy login by name, as the hospital's pharmacy asked (Dec 2026).
+  const actions = modules.flatMap((m) => m.quickActions ?? []);
+  const quickActions = isPharmacyLogin(user) ? actions.sort((a, b) => a.label.localeCompare(b.label, 'en')) : actions;
   const widgets = modules.flatMap((m) => m.widgets ?? []).sort((a, b) => (a.order ?? 100) - (b.order ?? 100));
 
   const firstName = user?.displayName.replace(/^(Dr\.?|Mr\.?|Ms\.?|Mrs\.?)\s+/i, '').split(' ')[0] ?? '';

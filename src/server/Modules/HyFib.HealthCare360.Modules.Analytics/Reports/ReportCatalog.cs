@@ -117,6 +117,7 @@ internal sealed class ReportCatalog
         new SalesReturnRegisterReport(),
         new SalesCollectionReport(),
         new SalesByProductReport(),
+        new PharmacySalesReport(),
         new ScheduleHRegisterReport(),
         new SalesPatientWiseReport(),
         new DetailedSalesReport(),

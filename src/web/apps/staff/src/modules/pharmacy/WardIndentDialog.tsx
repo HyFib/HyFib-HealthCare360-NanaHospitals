@@ -27,6 +27,7 @@ import { useState } from 'react';
 import { api } from '@/lib/api';
 import { usePermission } from '@/lib/permissions';
 import { nursingQueries } from '@/modules/inpatient/nursingApi';
+import { ADMITTED_READERS } from '@/modules/inpatient/permissions';
 import type { ItemLookup } from '@/modules/inventory/api';
 import { formatQty, parseNumber } from '@/modules/inventory/format';
 import { ItemPicker, SearchPicker } from '@/modules/inventory/ItemPicker';
@@ -98,7 +99,7 @@ export function WardIndentDialog({
   const queryClient = useQueryClient();
   const canUseCatalog = usePermission(CATALOG_READERS);
   const isCounterStaff = usePermission(COUNTER_STAFF);
-  const canReadAdmissions = usePermission('inpatient.admissions.read');
+  const canReadAdmissions = usePermission(ADMITTED_READERS);
   const canReadChart = usePermission(['nursing.mar', 'nursing.chart']);
   const [admission, setAdmission] = useState<AdmissionOption | null>(null);
   const [wardName, setWardName] = useState('');
@@ -189,7 +190,7 @@ export function WardIndentDialog({
               {!canReadAdmissions ? (
                 <MessageBar intent="warning">
                   <MessageBarBody>
-                    Your account cannot look up admitted patients. Ask the administrator for access to admissions.
+                    Your account cannot look up admitted patients. Ask the administrator for it.
                   </MessageBarBody>
                 </MessageBar>
               ) : admission ? (

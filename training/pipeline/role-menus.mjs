@@ -5,8 +5,9 @@
 //
 //   node training/pipeline/role-menus.mjs [out.json]
 //
-// A link is shown when its permission is held (one of a list is enough) and its feature switch is on; this file counts
-// every switch on, as a new installation has them. Rule: src/web/apps/staff/src/lib/modules.ts, hasPermission.
+// A link is shown when its permission is held (one of a list is enough), its feature switch is on and it is for the
+// role's login (its audience); this file counts every switch on, as a new installation has them. Rule:
+// src/web/apps/staff/src/lib/modules.ts, isAvailable, which this file asks.
 
 import { createRequire } from 'node:module';
 import { readFileSync, writeFileSync, mkdirSync } from 'node:fs';
@@ -27,8 +28,10 @@ const vite = await createServer({
 });
 
 let manifests;
+let isAvailable;
 try {
   ({ moduleManifests: manifests } = await vite.ssrLoadModule('/src/lib/moduleRegistry.ts'));
+  ({ isAvailable } = await vite.ssrLoadModule('/src/lib/modules.ts'));
 } finally {
   await vite.close();
 }
@@ -36,8 +39,10 @@ try {
 const { roles, permissions } = JSON.parse(readFileSync(join(ROOT, 'docs/security/roles.json'), 'utf8'));
 const describe = new Map(permissions.map((p) => [p.name, p.description]));
 
+/** Every switch on, whatever a new installation starts with. */
+const EVERY_FEATURE = new Proxy({}, { get: () => true });
+
 const asList = (p) => (!p ? [] : typeof p === 'string' ? [p] : [...p]);
-const holds = (granted, needed) => needed.length === 0 || granted.has('*') || needed.some((p) => granted.has(p));
 
 const modules = manifests.map((m) => ({
   id: m.id,
@@ -48,13 +53,14 @@ const modules = manifests.map((m) => ({
     to: l.to,
     permission: asList(l.permission),
     ...(l.feature ? { feature: l.feature } : {}),
+    ...(l.audience ? { audience: l.audience } : {}),
   })),
 }));
 
 const roleMenus = roles.map((role) => {
-  const granted = new Set(role.defaultPermissions);
+  const user = { permissions: role.defaultPermissions };
   const menu = modules
-    .map((m) => ({ module: m.id, title: m.title, section: m.section, links: m.links.filter((l) => holds(granted, l.permission)) }))
+    .map((m) => ({ module: m.id, title: m.title, section: m.section, links: m.links.filter((l) => isAvailable(l, user, EVERY_FEATURE)) }))
     .filter((m) => m.links.length > 0);
   return {
     role: role.name,

@@ -153,6 +153,17 @@ public sealed class ReportShapingAndExportTests
         revenue.Style.NumberFormat.Format.ShouldContain("₹");
     }
 
+    [Fact]
+    public void Only_a_report_someone_signs_carries_a_line_for_the_signature()
+    {
+        ReportFilterDto[] inputs = [new("Period", "01 Sep 2026 – 15 Sep 2026")];
+
+        var signed = ReportPresenter.Signed(new ReportCatalog().Find("pharmacy-sales-report")!.Descriptor, inputs);
+        signed.Select(f => f.Label).ShouldBe(["Period", "Pharmacist sign"]);
+        signed[1].Value.ShouldStartWith("____");
+        ReportPresenter.Signed(new ReportCatalog().Find("sales-register")!.Descriptor, inputs).ShouldBe(inputs);
+    }
+
     private static ReportDocument Document() => new(
         "revenue-by-department",
         "20260901-20260915",

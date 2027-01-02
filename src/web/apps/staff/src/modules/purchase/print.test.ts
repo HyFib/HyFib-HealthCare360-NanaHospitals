@@ -105,6 +105,9 @@ const receipt: GoodsReceiptDetail = {
   version: 3,
   vendorInvoiceAmount: 672,
   approvalWaitingSince: null,
+  transportAmount: 0,
+  transportGstRate: 0,
+  transportGstAmount: 0,
 };
 
 const note = (closingNote: string): PrintTemplate => ({ ...DEFAULT_PRINT_TEMPLATE, closingNote });
@@ -131,5 +134,24 @@ describe('purchase prints', () => {
       types: { 'purchase.grn': note('Checked against the supplier invoice.') },
     });
     expect(own).toContain('<div class="closing-note">Checked against the supplier invoice.</div>');
+  });
+
+  it('prints the strip a goods receipt line came in beside its MRP', () => {
+    const letterhead: Letterhead = { name: 'Nana Hospitals', gstin: '27AAACN1234F1Z5' };
+    const line = { ...receipt.lines[0]!, unitsPerPack: 15, purchaseUnit: 'STRIP', baseUnit: 'TAB' };
+    expect(buildGoodsReceiptHtml({ ...receipt, lines: [line] }, letterhead)).toContain('STRIP of 15 TAB');
+  });
+
+  it('prints the transportation of a goods receipt under its GST, and leaves the line out when there is none', () => {
+    const letterhead: Letterhead = { name: 'Nana Hospitals', gstin: '27AAACN1234F1Z5' };
+    expect(buildGoodsReceiptHtml(receipt, letterhead)).not.toContain('Transportation');
+    const charged = buildGoodsReceiptHtml({ ...receipt, transportAmount: 150, netAmount: 822 }, letterhead);
+    expect(charged).toMatch(/SGST<\/td>.*Transportation<\/td>.*Total<\/td>/s);
+    expect(charged).not.toContain('GST on it');
+    const taxed = buildGoodsReceiptHtml(
+      { ...receipt, transportAmount: 150, transportGstRate: 18, transportGstAmount: 27, netAmount: 849 },
+      letterhead,
+    );
+    expect(taxed).toContain('18% GST on it, in the CGST and SGST above');
   });
 });

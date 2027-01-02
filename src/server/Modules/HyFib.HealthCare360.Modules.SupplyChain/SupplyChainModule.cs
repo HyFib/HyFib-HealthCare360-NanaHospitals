@@ -183,6 +183,7 @@ public sealed class SupplyChainModule : IModule
     {
         ItemEndpoints.Map(endpoints);
         ColdChainEndpoints.Map(endpoints);
+        ColdStoragePlaceEndpoints.Map(endpoints);
         StoreEndpoints.Map(endpoints);
         StoreLevelEndpoints.Map(endpoints);
         StockEndpoints.Map(endpoints);

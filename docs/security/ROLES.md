@@ -69,27 +69,27 @@ all-access); the table shows the defaults.
 
 ### The 32 built-in roles
 
-320 permissions are declared. 1938 of the API's endpoints ask for one or more of them; the column *Endpoints* counts those the role's default permissions open.
+321 permissions are declared. 1942 of the API's endpoints ask for one or more of them; the column *Endpoints* counts those the role's default permissions open.
 
 | Role | Responsibility | Default permissions | Endpoints | Two-step verification | Can be turned off |
 |---|---|---:|---:|---|---|
-| `SuperAdmin` | Full access to everything, including security settings | all (`*`) | 1938 | Required (role) | No, always in use |
-| `HospitalAdmin` | Hospital administration, masters, users and reports | 232 | 1422 | Required (role) | Yes |
+| `SuperAdmin` | Full access to everything, including security settings | all (`*`) | 1942 | Required (role) | No, always in use |
+| `HospitalAdmin` | Hospital administration, masters, users and reports | 232 | 1426 | Required (role) | Yes |
 | `Doctor` | Consultants and residents: EMR, orders, e-prescriptions | 91 | 552 | If the user sets it up | Yes |
-| `Nurse` | Nursing care, vitals, ward operations | 89 | 589 | If the user sets it up | Yes |
+| `Nurse` | Nursing care, vitals, ward operations | 89 | 590 | If the user sets it up | Yes |
 | `FrontOffice` | Registration, visits, queue and enquiries | 46 | 357 | If the user sets it up | Yes |
 | `Billing` | OP/IP billing and charge management | 30 | 262 | If the user sets it up | Yes |
 | `Cashier` | Payments, receipts and day-end closing | 22 | 207 | If the user sets it up | Yes |
 | `InsuranceDesk` | Insurance verification, pre-authorisation and claims | 23 | 234 | If the user sets it up | Yes |
-| `Pharmacist` | OP/IP pharmacy dispensing and pharmacy stock | 41 | 275 | If the user sets it up | Yes |
+| `Pharmacist` | OP/IP pharmacy dispensing and pharmacy stock | 40 | 261 | If the user sets it up | Yes |
 | `LabTechnician` | Sample collection, processing and result entry | 21 | 165 | If the user sets it up | Yes |
 | `Pathologist` | Laboratory result verification and sign-off | 21 | 175 | If the user sets it up | Yes |
 | `Radiographer` | Imaging acquisition and modality worklist | 16 | 135 | If the user sets it up | Yes |
 | `Radiologist` | Imaging reporting and sign-off | 20 | 151 | If the user sets it up | Yes |
 | `CardiologyTechnician` | ECG/Echo/TMT acquisition | 14 | 122 | If the user sets it up | Yes |
 | `Cardiologist` | Cardiology reporting and sign-off (give cardiologists the Doctor role as well) | 14 | 119 | If the user sets it up | Yes |
-| `StoreKeeper` | Stores, stock issues and receipts | 22 | 207 | If the user sets it up | Yes |
-| `PurchaseOfficer` | Purchase requisitions, orders and vendors | 15 | 175 | If the user sets it up | Yes |
+| `StoreKeeper` | Stores, stock issues and receipts | 22 | 211 | If the user sets it up | Yes |
+| `PurchaseOfficer` | Purchase requisitions, orders and vendors | 15 | 178 | If the user sets it up | Yes |
 | `MrdOfficer` | Medical records, coding and record requests | 40 | 311 | If the user sets it up | Yes |
 | `OtCoordinator` | Operation theatre scheduling and records | 23 | 162 | If the user sets it up | Yes |
 | `DialysisTechnician` | Dialysis sessions and machines | 16 | 130 | If the user sets it up | Yes |
@@ -102,7 +102,7 @@ all-access); the table shows the defaults.
 | `HrManager` | Employees, attendance, leave and payroll | 19 | 228 | Required (role) | Yes |
 | `CrmExecutive` | Leads, follow-ups, campaigns and feedback | 26 | 184 | Required (administers) | Yes |
 | `QualityManager` | Incidents, risk register and quality indicators | 40 | 311 | Required (administers) | Yes |
-| `Accountant` | Accounts hand-off, doctor fees and Tally | 33 | 283 | Required (role) | Yes |
+| `Accountant` | Accounts hand-off, doctor fees and Tally | 32 | 279 | Required (role) | Yes |
 | `MisAnalyst` | MIS reports and BI dashboards | 13 | 112 | If the user sets it up | Yes |
 | `Patient` | Patient portal user | 1 | 65 | If the user sets it up | No, always in use |
 
@@ -349,7 +349,7 @@ Each permission is listed with its name, by the area that declares it.
 </details>
 
 <details>
-<summary><strong>Pharmacist</strong>: OP/IP pharmacy dispensing and pharmacy stock (41 permissions)</summary>
+<summary><strong>Pharmacist</strong>: OP/IP pharmacy dispensing and pharmacy stock (40 permissions)</summary>
 
 | Area | May |
 |---|---|
@@ -360,7 +360,7 @@ Each permission is listed with its name, by the area that declares it.
 | E-Prescribing | Approve a drug interaction switched off or made less severe, or a maximum dose raised or switched off, that someone else asked for (pharmacy and therapeutics committee) (`clinical.drug_safety.approve`); Issue an authorised refill of a signed prescription (`clinical.prescriptions.refill`) |
 | EMR / Physician Desktop | See the patient's allergies and alerts (DNR, isolation, infection control…) on the patient banner (`clinical.flags.read`) |
 | HR | Employee self-service: own profile, attendance, leave and payslips (`hr.self`) |
-| In-patients | View admissions, discharges and census statistics (`inpatient.admissions.read`); View the live bed board: every ward's beds, their state and who is in them (`inpatient.bedboard.read`) |
+| In-patients | Look up the patients in the hospital to issue medicines to them, and see the discharges in progress (`inpatient.admitted.lookup`) |
 | Integrations | Print barcode/QR labels (UHID cards, wristbands, sample, pharmacy and asset tags) (`integrations.labels.print`) |
 | Inventory | Set up refrigerators and freezers, their allowed temperatures and their data loggers; decide the batches an excursion held: usable (a second person approves) or discard (`inventory.cold_chain.manage`); Record refrigerator and freezer temperatures and the action taken on an excursion (`inventory.cold_chain.record`); Approve a drug made less strictly handled (no longer controlled or high-alert, or a lower schedule) or an item taken off the cold chain (not your own) (`inventory.drug_class.approve`); Raise indents (stock requests) to a store (`inventory.indents.raise`); Approve a recalled batch, or a batch held after a cold-chain temperature excursion, released for use (not your own request) (`inventory.recall.release`); View stock, batches, the stock ledger and inventory reports (`inventory.stock.read`); Dispatch and receive stock transfers between stores (`inventory.transfers`) |
 | Masters | View facilities, departments, doctors and services (`masters.read`) |
@@ -746,13 +746,13 @@ Each permission is listed with its name, by the area that declares it.
 </details>
 
 <details>
-<summary><strong>Accountant</strong>: Accounts hand-off, doctor fees and Tally (33 permissions)</summary>
+<summary><strong>Accountant</strong>: Accounts hand-off, doctor fees and Tally (32 permissions)</summary>
 
 | Area | May |
 |---|---|
 | Ambulance | Approve the waiver of a completed trip's charge another asked for (`ambulance.waivers.approve`) |
 | Analytics | View revenue, collections, dues, discounts, refunds and doctor-fee reports (`analytics.finance.read`); View MIS reports: census, occupancy, diagnostics, pharmacy stock, quality and HR (`analytics.mis.read`) |
-| Billing | Check the receipts of in-patient advances someone else took, and send them to patients on WhatsApp or hold them back (`billing.advances.send`); Approve and perform the cancellation of finalized bills (`billing.bills.cancel`); View charges, bills, receipts, IP accounts and billing reports (`billing.charges.read`); Approve discounts above a user's limit, a stay moved to another kind of payer or billed on another plan than its payer's, a stay or an out-patient bill billed at a package, a visit's payer changed to another kind or a lower price, and discharges with dues; set discount limits (`billing.discounts.approve`); Keep the GST e-invoice register: the e-invoice JSON of B2B invoices, their IRNs (asked of the portal or recorded), IRN cancellations and e-way bills (`billing.einvoice`); Reconcile online, card and UPI payments with the gateway's and the acquirer's settlements: record missed receipts, send failed refunds again, resolve exceptions (`billing.gateway.reconcile`); Read the GST returns of the facility's GSTIN: GSTR-1 with its GSTN offline-tool JSON, and GSTR-3B (`billing.gst.returns`); Approve refunds (the pharmacy's invoice cancellations and returns paying money out or writing stock off included), credit notes, write-offs, reversals of money that did not move, and card and UPI settlement reports withdrawn as imported in error, someone else asked for (`billing.refunds.approve`); Open and close cashier shifts; day-end collection report (`billing.shifts`); Set the Tally ledger names the day book posts to (`billing.tally.configure`); Post and export the Tally day book, mark it imported and reconcile it with Tally (`billing.tally.export`) |
+| Billing | Approve and perform the cancellation of finalized bills (`billing.bills.cancel`); View charges, bills, receipts, IP accounts and billing reports (`billing.charges.read`); Approve discounts above a user's limit, a stay moved to another kind of payer or billed on another plan than its payer's, a stay or an out-patient bill billed at a package, a visit's payer changed to another kind or a lower price, and discharges with dues; set discount limits (`billing.discounts.approve`); Keep the GST e-invoice register: the e-invoice JSON of B2B invoices, their IRNs (asked of the portal or recorded), IRN cancellations and e-way bills (`billing.einvoice`); Reconcile online, card and UPI payments with the gateway's and the acquirer's settlements: record missed receipts, send failed refunds again, resolve exceptions (`billing.gateway.reconcile`); Read the GST returns of the facility's GSTIN: GSTR-1 with its GSTN offline-tool JSON, and GSTR-3B (`billing.gst.returns`); Approve refunds (the pharmacy's invoice cancellations and returns paying money out or writing stock off included), credit notes, write-offs, reversals of money that did not move, and card and UPI settlement reports withdrawn as imported in error, someone else asked for (`billing.refunds.approve`); Open and close cashier shifts; day-end collection report (`billing.shifts`); Set the Tally ledger names the day book posts to (`billing.tally.configure`); Post and export the Tally day book, mark it imported and reconcile it with Tally (`billing.tally.export`) |
 | Canteen | Approve a canteen bill's cancellation another asked for, never one's own sale (the money goes back) (`canteen.cancellations.approve`); View canteen sales reports (`canteen.reports.read`) |
 | Doctor fees | View accruals and statements; prepare, approve and pay doctor payouts (`doctorfees.payouts.manage`); Maintain doctor revenue-sharing rules (`doctorfees.rules.manage`) |
 | Documents | Download stored documents (`files.read`); Upload documents (`files.write`) |

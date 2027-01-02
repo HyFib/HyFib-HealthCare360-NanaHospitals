@@ -12,6 +12,7 @@ import type {
   ItemCategoryDto,
   ItemListItem,
   LedgerRow,
+  LedgerTotals,
   ReorderRow,
   ReservationRow,
   StockSummaryRow,
@@ -20,7 +21,7 @@ import type {
   ValuationReport,
 } from '@/modules/inventory/api';
 import { BATCHES, DASHBOARD, IP_PHARMACY, ITEMS, OP_PHARMACY } from '../accessibility/fixtures/pharmacy';
-import type { ColdChainExcursionDto, ColdStorageUnitDto } from '@/modules/inventory/coldChain';
+import type { ColdChainExcursionDto, ColdStoragePlaceDto, ColdStorageUnitDto } from '@/modules/inventory/coldChain';
 import { paged, type FakeAnswers, type FakeRequest } from '../fakeApi';
 import { RECORD_ID } from '../roleAccessIds';
 
@@ -229,11 +230,21 @@ const LEDGER: LedgerRow[] = [
   },
 ];
 
+const LEDGER_TOTALS: LedgerTotals = {
+  movements: 3,
+  items: 2,
+  quantityIn: 200,
+  quantityOut: 20,
+  valueIn: 240,
+  valueOut: 73,
+};
+
 const SUMMARY: InventorySummary = {
   stockValueAtCost: 4_86_220,
   stockValueAtMrp: 7_12_480,
   nearExpiryBatches: 1,
-  nearExpiryValue: 84,
+  nearExpiryValue: 52,
+  nearExpiryValueAtMrp: 84,
   expiredBatches: 1,
   expiredValue: 96,
   itemsBelowReorder: 1,
@@ -711,9 +722,41 @@ const COLD_EXCURSION: ColdChainExcursionDto = {
   ],
 };
 
+const COLD_PLACES: ColdStoragePlaceDto[] = [
+  {
+    storeId: OP_PHARMACY.id,
+    storeName: OP_PHARMACY.name,
+    itemId: '0192a000-0000-7000-8000-00000000cc41',
+    itemCode: 'INSG100',
+    itemName: 'Insulin glargine 100 IU/ml pen',
+    baseUnit: 'PEN',
+    onHand: 10,
+    unitId: COLD_UNIT.id,
+    unitName: COLD_UNIT.name,
+    unitInUse: true,
+    rack: 'Rack 2',
+    version: 1,
+  },
+  {
+    storeId: OP_PHARMACY.id,
+    storeName: OP_PHARMACY.name,
+    itemId: '0192a000-0000-7000-8000-00000000cc42',
+    itemCode: 'TTVAC',
+    itemName: 'Tetanus toxoid vaccine',
+    baseUnit: 'VIAL',
+    onHand: 4,
+    unitId: null,
+    unitName: null,
+    unitInUse: false,
+    rack: null,
+    version: null,
+  },
+];
+
 export const ANSWERS: FakeAnswers = {
   'GET /api/v1/inventory/cold-chain/units': [COLD_UNIT],
   'GET /api/v1/inventory/cold-chain/excursions': [COLD_EXCURSION],
+  'GET /api/v1/inventory/cold-chain/places': COLD_PLACES,
   'GET /api/v1/inventory/categories': CATEGORIES,
   'GET /api/v1/inventory/items': paged(ITEM_LIST),
   'GET /api/v1/inventory/stock': paged(STOCK),
@@ -726,6 +769,7 @@ export const ANSWERS: FakeAnswers = {
     return itemId ? RESERVATIONS.filter((r) => r.itemId === itemId) : RESERVATIONS;
   },
   'GET /api/v1/inventory/stock/ledger': paged(LEDGER),
+  'GET /api/v1/inventory/stock/ledger/totals': LEDGER_TOTALS,
   'GET /api/v1/inventory/reports/summary': SUMMARY,
   'GET /api/v1/inventory/reports/near-expiry': NEAR_EXPIRY,
   'GET /api/v1/inventory/reports/expired': EXPIRED,

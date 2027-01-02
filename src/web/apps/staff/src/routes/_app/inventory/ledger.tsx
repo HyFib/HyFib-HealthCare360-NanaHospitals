@@ -10,13 +10,13 @@ import {
   tokens,
   Tooltip,
 } from '@fluentui/react-components';
-import { DismissRegular } from '@fluentui/react-icons';
-import { formatDateTime, formatInr, todayIso, useSearchText } from '@hc360/core';
-import { DataTable, FilterBar, Page, PageHeader, Section } from '@hc360/ui';
-import { useQuery } from '@tanstack/react-query';
+import { ArrowDownloadRegular, DismissRegular } from '@fluentui/react-icons';
+import { formatDateTime, formatInr, saveFile, todayIso, useSearchText } from '@hc360/core';
+import { DataTable, FilterBar, Page, PageHeader, Section, useNotify } from '@hc360/ui';
+import { useMutation, useQuery } from '@tanstack/react-query';
 import { createFileRoute, useNavigate } from '@tanstack/react-router';
 import { usePermission } from '@/lib/permissions';
-import { inventoryQueries, type LedgerRow } from '@/modules/inventory/api';
+import { exportLedger, inventoryQueries, type LedgerRow, type LedgerTotals } from '@/modules/inventory/api';
 import { addDays, formatQty } from '@/modules/inventory/format';
 import { ItemPicker } from '@/modules/inventory/ItemPicker';
 import {
@@ -73,18 +73,22 @@ function LedgerPage() {
   const to = search.to ?? today;
   const storeNames = new Map(working.stores.map((s) => [s.id, s.name]));
 
-  const ledger = useQuery(
-    inventoryQueries.ledger({
-      storeId: search.storeId,
-      itemId: search.itemId,
-      from,
-      to,
-      movement: search.movement,
-      search: search.q,
-      page: search.page,
-      desc: search.newest,
-    }),
-  );
+  const notify = useNotify();
+  const filters = {
+    storeId: search.storeId,
+    itemId: search.itemId,
+    from,
+    to,
+    movement: search.movement,
+    search: search.q,
+  };
+  const ledger = useQuery(inventoryQueries.ledger({ ...filters, page: search.page, desc: search.newest }));
+  const totals = useQuery(inventoryQueries.ledgerTotals(filters));
+  const download = useMutation({
+    mutationFn: () => exportLedger(filters),
+    onSuccess: (file) => saveFile(file.blob, file.fileName ?? `stock-ledger-${from}-${to}.csv`),
+    onError: (error) => notify.error(error, 'Could not download the stock ledger'),
+  });
   const set = (patch: Partial<LedgerSearch>) =>
     void navigate({ search: (prev) => ({ ...prev, ...patch, page: undefined }) });
 
@@ -96,6 +100,15 @@ function LedgerPage() {
           search.itemName
             ? `Stock card of ${search.itemName}`
             : 'Every stock movement with the balance after it. Pick an item to read it as a stock card.'
+        }
+        actions={
+          <Button
+            icon={<ArrowDownloadRegular />}
+            disabled={download.isPending || !ledger.data?.totalCount}
+            onClick={() => download.mutate()}
+          >
+            Download for Excel
+          </Button>
         }
       />
       <Section flush>
@@ -163,6 +176,7 @@ function LedgerPage() {
               label="Newest first"
             />
           </FilterBar>
+          {totals.data && totals.data.movements > 0 && <LedgerTotal totals={totals.data} />}
         </div>
         <DataTable<LedgerRow>
           ariaLabel="Stock ledger"
@@ -269,5 +283,31 @@ function LedgerPage() {
         />
       </Section>
     </Page>
+  );
+}
+
+/** What came in and went out over the whole period and its filters, not only the page below. */
+function LedgerTotal({ totals }: { totals: LedgerTotals }) {
+  const movements = `${formatQty(totals.movements)} ${totals.movements === 1 ? 'movement' : 'movements'}`;
+  return (
+    <div role="group" aria-label="Total" style={{ display: 'flex', flexWrap: 'wrap', gap: '4px 24px', paddingTop: 8 }}>
+      <Text weight="semibold">
+        Total of {movements}
+        {totals.items > 1 && ` of ${formatQty(totals.items)} items`}
+      </Text>
+      {totals.items === 1 && (
+        <>
+          <Text>In {formatQty(totals.quantityIn)}</Text>
+          <Text>Out {formatQty(totals.quantityOut)}</Text>
+        </>
+      )}
+      <Text>Value in {formatInr(totals.valueIn)}</Text>
+      <Text>Value out {formatInr(totals.valueOut)}</Text>
+      <Caption1 style={{ color: tokens.colorNeutralForeground3 }}>
+        {totals.items === 1
+          ? 'Values at cost.'
+          : 'Values at cost. Pick one item for its total quantity: items are counted in different units.'}
+      </Caption1>
+    </div>
   );
 }

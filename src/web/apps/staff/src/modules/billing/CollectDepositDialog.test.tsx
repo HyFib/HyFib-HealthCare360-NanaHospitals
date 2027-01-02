@@ -70,7 +70,10 @@ describe('collecting an IP advance', () => {
         </Hc360ThemeProvider>
       </QueryClientProvider>,
     );
+    // Reception took advances for surgeries with it empty and missed the cost on the receipt (28 Dec 2026).
+    expect(await screen.findByText(/left empty, the receipt shows no surgery cost/)).toBeInTheDocument();
     await user.type(await screen.findByRole('textbox', { name: /^Estimated surgery cost/ }), '400000');
+    expect(screen.queryByText(/left empty, the receipt shows no surgery cost/)).not.toBeInTheDocument();
     const amount = await screen.findByRole('textbox', { name: /^Amount/ });
     await user.type(amount, '5000{Enter}');
 

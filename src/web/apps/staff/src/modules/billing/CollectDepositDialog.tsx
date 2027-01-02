@@ -285,6 +285,24 @@ export function CollectDepositDialog({
                     today={today}
                     disabled={collect.isPending}
                   />
+                  {/* Before the terminal and the link, which take the advance too: the receipt has to know it by then. */}
+                  <Field
+                    label="Estimated surgery cost (approx.)"
+                    hint={
+                      estimate.trim() === ''
+                        ? 'For a surgery, type it here: left empty, the receipt shows no surgery cost.'
+                        : 'Prints on the receipt with the advance paid so far and the balance.'
+                    }
+                    validationMessage={parsedEstimate.ok ? undefined : 'Type an amount in rupees'}
+                  >
+                    <Input
+                      value={estimate}
+                      onChange={(_, data) => setEstimate(data.value)}
+                      inputMode="decimal"
+                      contentBefore="₹"
+                      disabled={collect.isPending}
+                    />
+                  </Field>
                   <div className={styles.row}>
                     <Button
                       icon={<PaymentRegular />}
@@ -301,19 +319,6 @@ export function CollectDepositDialog({
                       Send payment link
                     </Button>
                   </div>
-                  <Field
-                    label="Estimated surgery cost (approx.)"
-                    hint="Optional. Prints on the receipt with the advance paid so far and the balance."
-                    validationMessage={parsedEstimate.ok ? undefined : 'Type an amount in rupees'}
-                  >
-                    <Input
-                      value={estimate}
-                      onChange={(_, data) => setEstimate(data.value)}
-                      inputMode="decimal"
-                      contentBefore="₹"
-                      disabled={collect.isPending}
-                    />
-                  </Field>
                   <Field label="Note on the receipt" hint="Optional">
                     <Textarea
                       value={notes}

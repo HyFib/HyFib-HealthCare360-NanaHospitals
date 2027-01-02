@@ -197,6 +197,7 @@ public static class TallyLedgerMaps
         VendorAdjustments = map.VendorAdjustments.Trim(),
         SundryCreditors = map.SundryCreditors.Trim(),
         Purchases = map.Purchases.Trim(),
+        Transportation = map.Transportation.Trim(),
         IncomeByDepartment = Clean(map.IncomeByDepartment, key => key.ToUpperInvariant()),
         ModeLedgers = Clean(map.ModeLedgers, key => key),
         Pharmacy = Counter(map.Pharmacy),
