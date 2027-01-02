@@ -37,6 +37,18 @@ public sealed class GoodsReceiptNote : AuditableEntity, IFacilityScoped
     /// </summary>
     public Guid? RateVarianceApprovalId { get; set; }
 
+    /// <summary>
+    /// The transportation the supplier charged on this invoice, before any GST on it: part of what the supplier is owed, with
+    /// no part in the cost of the stock.
+    /// </summary>
+    public decimal TransportAmount { get; set; }
+
+    /// <summary>
+    /// The rate of GST the supplier charged on the transportation; 0 when it charged none. The GST is in
+    /// <see cref="CgstAmount"/> and <see cref="SgstAmount"/> (or <see cref="IgstAmount"/>), as on the supplier's invoice.
+    /// </summary>
+    public decimal TransportGstRate { get; set; }
+
     public DateOnly ReceivedOn { get; set; }
     public bool IsInterState { get; set; }
     public string? Remarks { get; set; }
@@ -55,6 +67,9 @@ public sealed class GoodsReceiptNote : AuditableEntity, IFacilityScoped
     public decimal NetAmount { get; private set; }
     public List<GoodsReceiptLine> Lines { get; set; } = [];
 
+    /// <summary>The transportation with the GST the supplier charged on it.</summary>
+    public TaxBreakup TransportTax() => GstCalculator.OnExclusive(TransportAmount, TransportGstRate, IsInterState);
+
     public void Recalculate()
     {
         foreach (var line in Lines)
@@ -65,10 +80,11 @@ public sealed class GoodsReceiptNote : AuditableEntity, IFacilityScoped
         GrossAmount = Lines.Sum(l => l.GrossAmount);
         DiscountAmount = Lines.Sum(l => l.DiscountAmount);
         TaxableAmount = Lines.Sum(l => l.TaxableAmount);
-        CgstAmount = Lines.Sum(l => l.CgstAmount);
-        SgstAmount = Lines.Sum(l => l.SgstAmount);
-        IgstAmount = Lines.Sum(l => l.IgstAmount);
-        (NetAmount, RoundOff) = GstCalculator.RoundToRupee(TaxableAmount + CgstAmount + SgstAmount + IgstAmount);
+        var transport = TransportTax();
+        CgstAmount = Lines.Sum(l => l.CgstAmount) + transport.Cgst;
+        SgstAmount = Lines.Sum(l => l.SgstAmount) + transport.Sgst;
+        IgstAmount = Lines.Sum(l => l.IgstAmount) + transport.Igst;
+        (NetAmount, RoundOff) = GstCalculator.RoundToRupee(TaxableAmount + CgstAmount + SgstAmount + IgstAmount + TransportAmount);
     }
 
     public Result Validate()
@@ -161,7 +177,7 @@ public sealed class GoodsReceiptLine : Entity
     public decimal DiscountPercent { get; set; }
     public decimal GstRate { get; set; }
 
-    /// <summary>Snapshot of the item's conversion factor at receipt.</summary>
+    /// <summary>Base units in one purchase unit as received: the item's conversion factor then, or the pack size on this bill.</summary>
     public decimal UnitsPerPurchaseUnit { get; set; } = 1;
 
     /// <summary>Snapshot: batch and expiry are mandatory for this item type.</summary>

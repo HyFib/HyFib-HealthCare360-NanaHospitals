@@ -18,6 +18,7 @@ internal sealed class BridgeException(string code, string message) : Exception(m
 /// accepted only from the pinned server origin, so an external page shown in the view could not drive printers or
 /// read the device identity.
 /// </summary>
+/// <param name="enrol">Opens the window that enrols this computer; null on a kiosk, which does not offer it.</param>
 internal sealed class BridgeHost(
     CoreWebView2 webView,
     Uri serverOrigin,
@@ -27,7 +28,8 @@ internal sealed class BridgeHost(
     PrinterSetupStore printers,
     ScannerSetupStore scannerSetup,
     SerialScannerService scanner,
-    TrayNotifier tray)
+    TrayNotifier tray,
+    Action? enrol)
 {
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web)
     {
@@ -196,7 +198,18 @@ internal sealed class BridgeHost(
                     appVersion = DesktopSettings.AppVersion,
                     osVersion = Environment.OSVersion.VersionString,
                     kiosk = settings.Kiosk,
+                    // The staff app offers device.enrol by this: an HC360 Desktop from before it does not say.
+                    canEnrol = enrol is not null,
                 };
+
+            case "device.enrol":
+            {
+                // Opens HC360 Desktop's own window and nothing else. The person types the code there, so the page neither gives
+                // nor sees it, nor the enrolment. Opened after this call, not in it, as shell.openExternal's question is.
+                var open = enrol ?? throw new BridgeException("not_allowed", "A kiosk or queue display cannot be enrolled from here. Ask IT.");
+                System.Windows.Application.Current?.Dispatcher.BeginInvoke(open);
+                return null;
+            }
 
             case "network.status":
                 return network.Current;

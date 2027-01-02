@@ -68,11 +68,13 @@ public sealed record InventoryAnalysis(
     IReadOnlyList<AnalysisRow> Items);
 
 /// <summary>Store manager's dashboard (HMS-02): money in stock, expiry exposure and pending work.</summary>
+/// <param name="NearExpiryValue">Near-expiry stock at cost.</param>
 public sealed record InventorySummary(
     decimal StockValueAtCost,
     decimal StockValueAtMrp,
     int NearExpiryBatches,
     decimal NearExpiryValue,
+    decimal NearExpiryValueAtMrp,
     int ExpiredBatches,
     decimal ExpiredValue,
     int ItemsBelowReorder,

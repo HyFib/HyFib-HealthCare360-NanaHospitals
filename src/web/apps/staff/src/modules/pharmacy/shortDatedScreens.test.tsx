@@ -9,8 +9,8 @@ import { fakeServer, openScreen, paged, SCREEN_TESTS, SLOW, stubBrowserApis, typ
 import { ANSWERS as COUNTER_ANSWERS } from '@/test/roleAccess/pharmacy';
 import type { CounterSaleRequest, DispenseRequest, PharmacySaleCreated } from './api';
 
-// The counter does not sell a batch that expires within 90 days (PH-01, PH-02): it takes the longer-dated stock. Where the
-// store has none, the sale waits for the pharmacist's reason, and for a batch that lasts the course; both are sent.
+// The counter never sells a batch that expires within 90 days (PH-01, PH-02): it takes the longer-dated stock, and where the
+// store has none, the medicine can't be sold, with no reason asked for.
 
 vi.mock('@hc360/core', async (importOriginal) => ({
   ...(await importOriginal<typeof Core>()),
@@ -23,7 +23,6 @@ afterEach(() => {
   localStorage.clear();
 });
 
-const REASON = 'Nothing longer-dated until the next delivery';
 const SALE: PharmacySaleCreated = {
   id: '0192a000-0000-7000-8000-00000000f181',
   invoiceNumber: 'NHPS260000521',
@@ -67,7 +66,7 @@ describe('short-dated stock at the counter', SCREEN_TESTS, () => {
     // The batch list says why the short-dated one can't be picked.
     await user.click(screen.getByRole('button', { name: 'Choose the batch' }));
     expect(await screen.findByRole('menuitem', { name: new RegExp(SHORT.batchNumber) }, SLOW)).toHaveTextContent(
-      'Expires within 90 days: not sold while there is longer-dated stock',
+      'Expires within 90 days: not sold at the counter',
     );
     await user.keyboard('{Escape}');
 
@@ -81,36 +80,20 @@ describe('short-dated stock at the counter', SCREEN_TESTS, () => {
     expect(sent.lines[0]).not.toHaveProperty('shortExpiryReason');
   });
 
-  it('is sold to a walk-in customer only with the days it lasts and a reason, which are sent', async () => {
+  it('is not sold to a walk-in customer when nothing longer-dated is left', async () => {
     stubBrowserApis();
     const server = fakeServer({ ...answers([SHORT]), 'POST /api/v1/pharmacy/sales/counter': SALE });
-    const { user, complete } = await openSale();
+    const { complete } = await openSale();
 
-    const reason = await screen.findByRole('textbox', { name: /^Reason for selling Paracetamol.* short-dated/ }, SLOW);
-    const days = screen.getByRole('spinbutton', { name: /^Days Paracetamol.* will be taken/ });
+    const refusals = await screen.findAllByText(/Everything in stock expires within 90 days/, undefined, SLOW);
+    expect(refusals.length).toBeGreaterThan(0);
     expect(complete).toBeDisabled();
-    await user.type(reason, REASON);
-    expect(complete).toBeDisabled();
-
-    // More days than the batch has left: refused, though the reason is given.
-    await user.type(days, String(SHORT.daysToExpiry! + 1));
-    expect((await screen.findAllByText(/no batch lasts the 83-day course/)).length).toBeGreaterThan(0);
-    expect(complete).toBeDisabled();
-
-    await user.clear(days);
-    await user.type(days, '5');
-    await waitFor(() => expect(complete).toBeEnabled(), SLOW);
-    await user.click(complete);
-    await waitFor(
-      () => expect(server.requests.some((r) => r.path === '/api/v1/pharmacy/sales/counter')).toBe(true),
-      SLOW,
-    );
-    const sent = server.requests.find((r) => r.path === '/api/v1/pharmacy/sales/counter')!.body as CounterSaleRequest;
-    expect(sent.lines).toHaveLength(1);
-    expect(sent.lines[0]).toMatchObject({ batchId: SHORT.batchId, shortExpiryReason: REASON, courseDays: 5 });
+    expect(screen.queryByRole('textbox', { name: /short-dated/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole('spinbutton', { name: /will be taken/ })).not.toBeInTheDocument();
+    expect(server.requests.some((r) => r.path === '/api/v1/pharmacy/sales/counter')).toBe(false);
   });
 
-  it('is dispensed on a prescription only with a reason, for the prescription’s own course', async () => {
+  it('is left out of a prescription, which gives the other medicines', async () => {
     stubBrowserApis();
     const server = fakeServer({
       ...answers([SHORT]),
@@ -130,19 +113,18 @@ describe('short-dated stock at the counter', SCREEN_TESTS, () => {
         SLOW,
       ),
     );
-    const reason = await screen.findByRole('textbox', { name: /^Reason for selling Paracetamol.* short-dated/ }, SLOW);
+    expect(
+      await screen.findByText('What is in stock expires within 90 days: not sold at the counter', undefined, SLOW),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole('textbox', { name: /short-dated/ })).not.toBeInTheDocument();
     const dispense = screen.getByRole('button', { name: /^Dispense and bill/ });
-    expect(screen.getByText(/only if it lasts the 5-day course/)).toBeInTheDocument();
-    expect(screen.queryByRole('spinbutton', { name: /will be taken/ })).not.toBeInTheDocument();
-    expect(dispense).toBeDisabled();
-    await user.type(reason, REASON);
     await waitFor(() => expect(dispense).toBeEnabled(), SLOW);
     await user.click(dispense);
 
     expect(await screen.findByRole('dialog', { name: 'Dispensed' }, SLOW)).toBeInTheDocument();
     const sent = server.requests.find((r) => r.path.endsWith('/dispense'))!.body as DispenseRequest;
-    const lines = sent.lines.map((l) => [l.itemId === PARACETAMOL, l.shortExpiryReason ?? null]);
-    expect(lines.filter(([paracetamol]) => paracetamol)).toEqual([[true, REASON]]);
-    expect(lines.filter(([paracetamol]) => !paracetamol).every(([, r]) => r === null)).toBe(true);
+    expect(sent.lines.length).toBeGreaterThan(0);
+    expect(sent.lines.some((l) => l.itemId === PARACETAMOL)).toBe(false);
+    expect(sent.lines.every((l) => l.shortExpiryReason === undefined)).toBe(true);
   });
 });

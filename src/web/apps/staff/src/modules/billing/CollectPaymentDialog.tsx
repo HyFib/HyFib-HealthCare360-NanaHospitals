@@ -59,6 +59,7 @@ import {
   summariseSplit,
 } from './paymentRules';
 import { PosSaleDialog } from './PosSaleDialog';
+import { billPayMode } from './print';
 import { OpenShiftDialog } from './ShiftControls';
 import { ActionError, KeyHint } from './ui';
 
@@ -98,7 +99,7 @@ function usableAdvances(
 /**
  * Collects the balance of a finalized bill (OPB-05/06): patient advances first, then cash / card / UPI / cheque in any
  * split, a card terminal or a payment link. Shows the change to return, records one receipt and prints it on the
- * counter printer.
+ * counter printer. An OP bill the patient pays later is printed from here too, with the pay mode Hold.
  */
 export function CollectPaymentDialog({
   bill,
@@ -206,8 +207,9 @@ export function CollectPaymentDialog({
     collect.error.code === 'billing.shift_required';
 
   // What the cashier typed is not thrown away without asking (SRS UX-08); once collected there is nothing to lose.
+  const typed = cashTendered !== '' || notes.trim() !== '' || paymentLinesChanged(lines, 'Cash', bill.dueAmount);
   const guard = useUnsavedChanges({
-    dirty: !done && (cashTendered !== '' || notes.trim() !== '' || paymentLinesChanged(lines, 'Cash', bill.dueAmount)),
+    dirty: !done && typed,
     busy: collect.isPending,
     open,
     onClose,
@@ -385,6 +387,25 @@ export function CollectPaymentDialog({
                   <Button onClick={guard.requestClose} disabled={collect.isPending}>
                     Not now
                   </Button>
+                  {billPayMode(bill) === 'Hold' && (
+                    <Button
+                      icon={<PrintRegular />}
+                      // Nothing is saved by it: the bill is on hold while any of it is due, and prints so. An amount typed
+                      // is collected or cleared first, so it is never lost on the way.
+                      disabled={collect.isPending || typed}
+                      title={
+                        typed
+                          ? 'Collect what you typed, or clear it, first'
+                          : 'Take no payment now: the bill prints with the pay mode Hold'
+                      }
+                      onClick={() => {
+                        onClose();
+                        void printBill(bill, prefs.receiptFormat);
+                      }}
+                    >
+                      Hold and print bill
+                    </Button>
+                  )}
                   <Button
                     appearance="primary"
                     size="large"

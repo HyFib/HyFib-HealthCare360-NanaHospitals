@@ -99,7 +99,7 @@ function QueuePage() {
   return (
     <Page>
       <PageHeader
-        title="Dispensing queue"
+        title="Dispensing record"
         subtitle="E-prescriptions signed by doctors, oldest first. The list updates by itself; press F2 to open the next one."
         actions={
           <>

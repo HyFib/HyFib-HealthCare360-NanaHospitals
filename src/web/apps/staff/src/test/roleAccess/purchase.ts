@@ -359,6 +359,9 @@ const GRN: GoodsReceiptDetail = {
   version: 1,
   vendorInvoiceAmount: 2_310,
   approvalWaitingSince: null,
+  transportAmount: 0,
+  transportGstRate: 0,
+  transportGstAmount: 0,
 };
 
 const PAYMENTS: VendorPayment[] = [

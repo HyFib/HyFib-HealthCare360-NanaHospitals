@@ -86,8 +86,8 @@ named `…-unsigned-<commit>`: a pull request's, or one started by hand with *Ru
 trial workstation only. The guided installer refuses to install a live server from it, and HC360 Desktop installed from
 it never updates itself (section 5). The *Install test* workflow installs a bundle on a new Windows machine
 (`tests/deploy/Test-BundleInstall.ps1`): PostgreSQL from the bundle, the guided installer for a test server, HC360
-Desktop, the update to the next build from its zip and the way back from one that does not run, and the test server's
-removal.
+Desktop, the update to the next build from its zip, the way back from one that does not run, an update refused for the
+program folder's rights and put right as its message says, and the test server's removal.
 
 **The release signing environment.** Only a tag's push signs HC360 Desktop, in a job of its own (`sign` in
 `.github/workflows/release.yml`) that runs in the `release-signing` environment. The key, `HC360_RELEASE_SIGNING_KEY`,
@@ -411,6 +411,34 @@ package, and the server refuses to start as the Windows service if `ASPNETCORE_E
 Windows Application log. Remove that variable (from the service's environment and from System Properties › Environment
 Variables) and start the service again.
 
+### HC360's folders and File Explorer
+
+The data folder, `%ProgramData%\HyFib\HealthCare360`, holds the hospital's keys: only administrators, Windows and
+HC360's service may open it. **Open it in PowerShell started with *Run as administrator*, never in File Explorer.**
+There Windows says "You don't currently have permission to access this folder", and *Continue* gives your own account
+full control of the folder and of all that is in it, for good
+([Microsoft's description](https://learn.microsoft.com/troubleshoot/windows-server/windows-security/dont-have-permission-access-folder)).
+Any program you start can then change what is there without Windows asking, and the installer refuses the next upgrade
+for it. Press *Cancel*.
+
+The program folder, `%ProgramFiles%\HyFib\HealthCare360\Server`, holds the release's files, no secret and none of the
+hospital's data. Everyone who signs in to Windows on the server may read it, so File Explorer asks nothing there, and
+only administrators and Windows may change it. A server not upgraded since this rule came keeps it closed to users, as
+the data folder is, until its next upgrade.
+
+To see who may do what, in PowerShell as Administrator:
+
+```powershell
+icacls "$env:ProgramFiles\HyFib\HealthCare360\Server"
+icacls "$env:ProgramData\HyFib\HealthCare360"
+```
+
+*Pass:* `NT AUTHORITY\SYSTEM`, `BUILTIN\Administrators`, services (`NT SERVICE\…`) and, on the program folder,
+`BUILTIN\Users` with `(RX)`; nobody's own account. Take one listed on the program folder out with
+`icacls "$env:ProgramFiles\HyFib\HealthCare360\Server" /remove:g '<the account, as icacls shows it>'`: the next upgrade
+copies every program file anew. For one on the data folder, ask HyFib first: a program of that account may have changed
+the hospital's keys.
+
 ### Reading the server log
 
 The server writes its log to `%ProgramData%\HyFib\HealthCare360\logs\hc360-server-<date>.json`, one event per line as a
@@ -418,8 +446,9 @@ JSON object (SRS OBS-01), and keeps a year: the DPDP Rules 2025 ask for that fro
 days of CERT-In's Directions of 28 April 2022. Each line has the time (`@t`), the level (`@l`), the message (`@m`), the
 error (`@x`), the part of the server that wrote it (`SourceContext`) and the request's correlation id (`CorrelationId`),
 the "Reference" an error message in HC360 shows. Phone, Aadhaar and ABHA numbers, e-mail addresses and secrets
-are masked. Errors also go to Windows Event Viewer › Application (source *HyFib HealthCare360*). To list today's errors in
-PowerShell:
+are masked. Errors also go to Windows Event Viewer › Application (source *HyFib HealthCare360*). To list today's errors,
+in PowerShell started with *Run as administrator* (the log is in the data folder, see "HC360's folders and File
+Explorer" above):
 
 ```powershell
 Get-Content "$env:ProgramData\HyFib\HealthCare360\logs\hc360-server-$(Get-Date -Format yyyyMMdd).json" |
@@ -632,8 +661,10 @@ On the server open `https://localhost:7360/`. The browser warns once, because th
 
 1. Sign in as `admin` and choose a new password. Set up two-step verification. Administrators, accountants, HR
    managers and anyone with an administrative permission must use it.
-2. Check that `%ProgramData%\HyFib\HealthCare360\initial-admin-password.txt` is gone: HC360 deletes it once `admin`
-   has a new password. If it is still there, delete it.
+2. Check that the first password's file is gone: HC360 deletes it once `admin` has a new password. In PowerShell started
+   with *Run as administrator*, `Test-Path "$env:ProgramData\HyFib\HealthCare360\initial-admin-password.txt"` prints
+   `False`. If it prints `True`, delete the file there with `Remove-Item`, not in File Explorer (section 3, "HC360's
+   folders and File Explorer").
 3. **Enrol the first HC360 Desktop.** Administration works only in HC360 Desktop on a computer IT enrolled (SRS
    SEC-08); until one workstation is, this browser can open only Administration › Devices. There, **Enrol a device**
    (a workstation), install HC360 Desktop on IT's computer, or on this one, with the code (section 5), and sign in there
@@ -980,6 +1011,15 @@ On first start HC360 Desktop:
 - asks for the enrolment code;
 - names the computer (e.g. "OPD Reception 2").
 
+The code can be skipped there and given at any later time: right-click the HC360 icon beside the Windows clock, choose
+**Enrol this computer…**, type a code from Administration › Devices, then sign out of HC360 and sign in again. An
+administrator who finds no Users and Roles has the same under Administration in the menu. It is also the way back after a
+device was revoked, and after the account's settings came from another computer, whose device secret Windows cannot
+decrypt. While the server still accepts the enrolment, HC360 Desktop says so and asks before it takes another code (to
+change the device type, say): revoke the device it was afterwards, in Administration › Devices. A kiosk or queue display
+does not offer it, since anyone can walk up to one: an administrator sets `"kiosk": false` in
+`%ProgramData%\HyFib\HC360Desktop\policy.json`, restarts the computer, enrols it, then sets it back to `true`.
+
 Without `-ServerUrl` / `-CaFingerprint`, it finds the server on the hospital network and shows the fingerprint for staff
 to compare.
 
@@ -1002,7 +1042,7 @@ terminal, and all of them can work at once. Give each person (or at least each t
   which nobody unlocks, are left as they are.) Keep the idle lock on (`ui.idleLockMinutes`): it covers the person who
   walks away, and with 0 HC360 comes back open.
 - Administration needs an enrolled computer: only administrators' Windows accounts need enrolling. Everyone else can
-  skip the enrolment at the first start, unless IT listed their role in `Security:EnrolledDeviceRequiredRoles` (none by
+  skip the enrolment at the first start, and be enrolled later if that changes, unless IT listed their role in `Security:EnrolledDeviceRequiredRoles` (none by
   default).
 
 On an all-in-one machine (server and Desktop on one computer), setup also lists "This computer" when the server
@@ -1041,9 +1081,11 @@ another account owns is renamed `HC360Desktop.not-from-an-administrator-<time>` 
 again) and made anew, and a `policy.json` another account owns is renamed `policy.not-from-an-administrator-<time>.json`.
 The lab agent's installer does the same for `%ProgramData%\HyFib` and puts aside a configuration folder holding
 anything another account owns or may change (the PC is then enrolled again). The server's installer stops instead,
-naming what it found, for `%ProgramData%\HyFib` and its data and program folders: on a first installation, delete the
-folder it names or move it aside, never take it over; where HC360 runs already, ask HyFib, as the data folder holds the
-hospital's keys. A junction or a link at any of these folders, or in one, is never gone through. What a local
+naming what it found and why, for `%ProgramData%\HyFib` and its data and program folders: on a first installation,
+delete the folder it names or move it aside, never take it over; where HC360 runs already, ask HyFib, as the data folder
+holds the hospital's keys. Only an administrator's own right on the program folder, such as File Explorer's *Continue*
+leaves there (section 3, "HC360's folders and File Explorer"), needs no asking: the message gives the command that takes
+it out. A junction or a link at any of these folders, or in one, is never gone through. What a local
 administrator's own account owns (User Account Control off, or the built-in Administrator) in a folder an HC360 installer
 protected is taken as an earlier installation's, with a warning, and Administrators own it from then on; the installers
 make Administrators the owner of what they write themselves.
@@ -1084,7 +1126,8 @@ enrolled as kiosks or display boards never use it, and HC360 Desktop in kiosk mo
 - Receipt and token printers (80 mm), label printers, wristband printers and A4/A5 printers are ordinary Windows
   printers on each workstation. In HC360 Desktop, open **Printers on this computer** (user menu; **Printers on this
   terminal** at a terminal, see *Terminals* below) to choose the printer for each kind of print and print a test. HC360 then prints silently to that printer; a kind with no printer shows
-  the print dialog, never the Windows default. Changing the printers needs the "set up printers" permission
+  the print dialog, never the Windows default. A receipt sent to an A4 printer prints at its own size near the left edge, clear
+  of the strip the printer cannot print. Changing the printers needs the "set up printers" permission
   (`integrations.printers.setup`, Hospital Admin by default), and each change is in the audit trail.
 - For Zebra (ZPL) and TSC (TSPL) label and wristband printers, choose the language, resolution (203 or 300 dpi) and
   label or band size; the server then writes the printer commands so barcodes scan. Other label printers print
@@ -1602,10 +1645,18 @@ data stay, and the new version backs the database up before it changes it, as be
 `deployment-record\update-state.json`.
 
 *Check:* the sign-in page shows the new build, as `version 1.0.0 (build 84)`. Ask staff to close HC360 and open it again.
+On the server's computer HC360 Desktop was closed for everyone and does not open again by itself: ask terminal users to
+open it.
 
 It stops with nothing changed for an older build than the one that runs, too little free space, a warm standby
 (section 9) and one server of several (section 10): upgrade those by hand. The live server, one without demonstration data
 in its settings, takes only a signed release.
+
+It also stops, with HC360 running as before, when somebody's own account may change HC360's folders, as after File
+Explorer's *Continue* (section 3, "HC360's folders and File Explorer"). Do what the message says, then start *Update
+HealthCare360* again. Each try extracts the bundle, about 2.5 GB, into a folder of its own,
+`C:\HC360-Release\bundle-<time>`: delete a refused try's, but keep those of the build that runs and of the one before
+it, which "Going back" below needs.
 
 When the new build does not run, it puts the build before back and starts it, and says so. When that one does not run
 either, because the new build had changed the database, it puts the new one back in and says that **HC360 is not
@@ -1875,10 +1926,11 @@ each.
    & 'C:\Program Files\HyFib\HealthCare360\Server\HyFib.HealthCare360.Server.exe' backup verify --in '<file>'
    ```
 
-   It says `PreMigration backup ... taken <the time of the upgrade> ... by HC360 <the version upgraded to>`: the new
-   version takes it as it starts, just before it changes the database, so the backup names the new version while its
-   database is still the previous version's, which the previous version restores. An upgrade that changed no table made
-   no such backup, and the previous version starts on the database as it is: skip step 3.
+   It asks for the recovery key the Backups list names for that backup; for "Original key", add `--key original`
+   instead. It says `PreMigration backup ... taken <the time of the upgrade> ... by HC360 <the version upgraded to>`:
+   the new version takes it as it starts, just before it changes the database, so the backup names the new version
+   while its database is still the previous version's, which the previous version restores. An upgrade that changed no
+   table made no such backup, and the previous version starts on the database as it is: skip step 3.
 2. **Put the previous version back, stopped.** From the previous release's `deploy` folder, checked and unblocked as in
    section 1, run `.\Install-HC360Server.ps1 -NoStart`. It replaces the program files and keeps the configuration and
    data.
@@ -2041,6 +2093,11 @@ Rehearse these steps once, on a copy restored on a spare PC, before the first up
 
   It also checks every document the backup needs in the folder beside it, against the SHA-256 the backup lists. For a
   copy whose documents are in another folder, add `--blobs <folder>`.
+
+  It asks for the recovery key the Backups list names for that backup. For "Original key", add `--key original` on the
+  Server Node that made it, and nobody types a key. In a script, give the key in the `HC360_RECOVERY_KEY` environment
+  variable or on standard input: a script that keeps the command's output would keep the question too, so the command
+  asks nothing there, says so and stops (exit code 2).
 
 - To restore after a disk failure on new hardware:
   1. Install PostgreSQL and HC360 as above, with the old server's `-SecondaryBackupDir`: HC360 finds the copy of the
@@ -3514,6 +3571,9 @@ they keep the audit trail for a period (8 years at the least), after it exports 
 | The installer warns "The server did not reach the database with its Windows account" | It put everything back, and HC360 signs in with its password as before. The HC360 log in `logs\` and PostgreSQL's log (`log\` in its data folder) say why. Send both to HyFib support; until then HC360 works as it did |
 | "The database could not be reached to confirm the change" after Change password | HC360 kept the old password. If it cannot sign in to the database once the database is back, set a new password for its account as `postgres` (`\password hc360_app` in psql), write the connection string with it in plain text in `hc360.settings.json`, run `settings protect` and restart the `HC360Server` service |
 | `Install-HC360Server.ps1` stops at the start: "… hc360.settings.json is not valid JSON" | Nothing was changed, and HC360 keeps running. Correct the file where the message says (Windows PowerShell does not accept comments in it), then run the installer again |
+| *Update HealthCare360* or `Install-HC360Server.ps1` stops: "… item(s) in … are junctions or links, or belong to someone other than administrators …, or may be changed by them" | Nothing was changed, and HC360 keeps running. The message names the first item, and whose it is or who may change it. An administrator's own right on the program folder: run the command the message gives, then update again. Anything else, where HC360 runs already: ask HyFib first (section 3, "HC360's folders and File Explorer") |
+| File Explorer says "You don't currently have permission to access this folder" at one of HC360's folders | Press *Cancel*, and use PowerShell started with *Run as administrator*. *Continue* gives your own account full control of the folder for good, and the next upgrade is refused for it (section 3, "HC360's folders and File Explorer") |
+| `backup verify`, run by a script, stops with "This command asks for a secret", or in an earlier version waits without a word | It asks for the recovery key, and the script keeps the question with the output. Add `--key original` on the Server Node for a backup whose key is "Original key", or give the key in the `HC360_RECOVERY_KEY` environment variable (section 8) |
 | Service will not start: "The setting … cannot be opened on this machine" | The configuration was copied from another server, or the value was damaged. Write that setting's plain value in `hc360.settings.json` and run `settings protect` (see "Changing a protected setting") |
 | "PostgreSQL stopped without being shut down" (System health, or Event Viewer › Application) | The watchdog started it again (see "When PostgreSQL stops"). PostgreSQL's log, in `log\` in its data folder, says why it stopped: often a full disk, or antivirus software that ended or locked `postgres.exe`. Exclude the PostgreSQL data folder and programs from scanning |
 | "… the database watchdog could not start it again" (System health) | PostgreSQL's log says why it does not start. Once the cause is fixed, start the PostgreSQL service in Services; the watchdog keeps trying every quarter of an hour |

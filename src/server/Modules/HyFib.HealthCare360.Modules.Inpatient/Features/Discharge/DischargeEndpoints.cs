@@ -33,7 +33,7 @@ internal static class DischargeEndpoints
 
         app.MapGet("/api/v1/inpatient/discharges/pending", Pending)
             .WithTags("Discharge")
-            .RequirePermission(InpatientPermissions.AdmissionsRead);
+            .RequireAnyPermission(InpatientPermissions.AdmittedReaders);
     }
 
     /// <summary>

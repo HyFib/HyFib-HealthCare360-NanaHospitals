@@ -297,7 +297,10 @@ do, and how to report a problem. Requirement IDs refer to `docs/requirements/SRS
     default. Turned off, an administrator's password alone opens administration from any computer on the network.
 - Selected roles can also be limited to **enrolled devices** for signing in at all:
   - Each HC360 Desktop has a device secret, protected with Windows DPAPI. It gets it by enrolling with a code an
-    administrator makes, which is good for one device and for 30 minutes unless the administrator chose otherwise.
+    administrator makes, which is good for one device and for 30 minutes unless the administrator chose otherwise. The
+    code is typed at the first start, or later in the window "Enrol this computer" opens (not on a kiosk or queue
+    display). That window is HC360 Desktop's own: the staff app can ask for it (`device.enrol`), and neither gives it a
+    code nor sees the secret, and a browser has no such call.
   - Administrators can revoke a device at any time.
   - Only HC360 Desktop kinds count (workstation, kiosk, queue display, tablet). An HC360 lab agent is also an enrolled
     device, but its secret sits on an unattended lab PC (protected with machine DPAPI, in a folder only SYSTEM,
@@ -2369,19 +2372,20 @@ CI runs these checks on every pull request and on main. A pull request cannot me
     `package.json`. Held now:
     - body-parser at 2.4.0 under cdxgen 12.9.3 (GHSA-27r3-jxmh-p828; cdxgen's server mode, which the release does not
       run, is where it is used);
-    - tar at 8.1.2 under cdxgen 12.9.3, outside its major version: every 7.x has high advisories
+    - tar at 8.2.3 under cdxgen 12.9.3, outside its major version: every 7.x has high advisories
       (GHSA-25mm-r35j-6hgm, and from 3 December 2026 GHSA-mhqm-9wj8-w7r4, GHSA-7c32-79xj-j3jp and others), fixed
-      only in tar 8.0.2, and cdxgen 12.9.3 still pins 7.5.22. cdxgen calls only `x` (extract), which tar 8 keeps, and
-      reads the lockfile without installing anything, so it unpacks no tarball; CI's SBOM job checks each file it makes;
+      only in tar 8.0.2, and 8.2.0 and earlier have seven more (GHSA-9pfw-68pj-348w and others, 30 and 31 December
+      2026). cdxgen 12.9.3 still pins 7.5.22, and 12.9.5 pins 7.5.24. cdxgen calls only `x` (extract), which tar 8
+      keeps, and reads the lockfile without installing anything, so it unpacks no tarball; CI's SBOM job checks each
+      file it makes;
     - parse5 at 8.1.1 under cdxgen 12.9.3, outside its major version too: GHSA-wp8c-jm64-5g84 (22 December 2026) is in
       7.0.0 to 8.1.0 and has no 7.x fix, and cheerio, which cdxgen reads HTML with, asks for 7.3. cdxgen reads no HTML
       for a pnpm lockfile, and CI's SBOM job checks each file it makes;
     - domutils at 4.1.2 under cdxgen 12.9.3, outside its major version too: GHSA-42h4-gpjh-8xhf (seen 23 December 2026)
       is in 4.0.2 and earlier and has no 3.x fix, and cheerio asks for 3.x. As with parse5, cdxgen reads no HTML for a
       pnpm lockfile, and CI's SBOM job checks each file it makes;
-    - ws at 8.23.0 under wrangler 4.171.0 (GHSA-37g9-w4hg-h9qr, in 8.0.0 to 8.22.x). miniflare pinned 8.21.0, but the
-      one wrangler 4.171.0 brings, 5.20261201.0-beta, asks for 8.23.1 itself, so this hold is no longer needed: it keeps
-      ws one patch behind what miniflare asks for.
+    - ws at 8.23.4 under wrangler 4.173.1: 8.23.3 and earlier have GHSA-rx28-c24h-x234, GHSA-w7p6-25gg-jppr,
+      GHSA-8862-65x6-997w and GHSA-25qv-j4h4-x525 (30 and 31 December 2026), and miniflare's newest release pins 8.23.1.
   - Moderate and low ones wait for the tool's next update. On 12 December 2026 these were eight moderate advisories
     under cdxgen 12.9.3. Five are through glob 13.0.6 and minimatch 10 (four since 1 December, and
     GHSA-c6wh-w8c3-cv3g since 5 December):

@@ -90,7 +90,7 @@ function PharmacyDashboardPage() {
                 icon={<PillRegular />}
                 onClick={() => void navigate({ to: '/pharmacy/queue' })}
               >
-                Dispensing queue
+                Dispensing record
               </Button>
             )}
           </>
@@ -168,7 +168,7 @@ function PharmacyDashboardPage() {
             </Section>
             <Section
               title="Expiring soonest"
-              description="Pharmacy stock expiring in the next 90 days. The counter sells these only when nothing longer-dated is left. Send them to a ward that will use them in time, or return them to the vendor."
+              description="Pharmacy stock expiring in the next 90 days. The counter does not sell these. Send them to a ward that will use them in time, or return them to the vendor."
               actions={
                 <NearExpiryExport
                   storeId={storeId}

@@ -33,7 +33,7 @@ import { useMutation, useQuery } from '@tanstack/react-query';
 import { createFileRoute, useNavigate } from '@tanstack/react-router';
 import { useState, type ReactNode } from 'react';
 import { useFeatureOn } from '@/lib/features';
-import { usePermission } from '@/lib/permissions';
+import { usePermission, usePharmacyLogin } from '@/lib/permissions';
 import { PendingApprovals } from '@/modules/approvals/PendingApprovals';
 import { PatientBannerWithFlags } from '@/modules/emr/PatientBannerWithFlags';
 import { printUhidCard } from '@/lib/print';
@@ -56,6 +56,7 @@ import { AadhaarStatus, OpenAadhaarButton } from '@/modules/patients/PatientAadh
 import { PatientChangesWaiting } from '@/modules/patients/PatientChangesWaiting';
 import { PortalAccessPanel } from '@/modules/patients/PortalAccessPanel';
 import { GuardianConsentCard } from '@/modules/privacy/GuardianConsentCard';
+import { PatientPharmacyBills } from '@/modules/pharmacy/PatientPharmacyBills';
 import { PatientPrivacyCard } from '@/modules/privacy/PatientPrivacyCard';
 import { SensitiveCategoriesCard } from '@/modules/patients/SensitiveCategoriesCard';
 
@@ -113,6 +114,8 @@ function PatientProfilePage() {
   const canLinkAbdm = usePermission('abdm.export');
   const showAbdm = abdmOn && (canAskAbdm || canLinkAbdm);
   const canAdmit = usePermission('inpatient.admissions.admit');
+  // The reception's billing of the visit is not the pharmacy's work: its login sees the pharmacy's own bills instead.
+  const atPharmacy = usePharmacyLogin();
   // HospitalAdmin and the MRD officer merge a duplicate registration into the record that stays.
   const canMerge = usePermission('patients.merge');
   const [checkIn, setCheckIn] = useState(false);
@@ -252,8 +255,14 @@ function PatientProfilePage() {
       {canMerge && !p.mergedIntoPatientId && (
         <PendingApprovals subjectType="Patient" subjectId={p.id} kinds={['patients.merge']} />
       )}
-      <PatientJourneyCard patientId={p.id} />
-      <OutpatientStepsCard patientId={p.id} />
+      {atPharmacy ? (
+        <PatientPharmacyBills patientId={p.id} />
+      ) : (
+        <>
+          <PatientJourneyCard patientId={p.id} />
+          <OutpatientStepsCard patientId={p.id} />
+        </>
+      )}
 
       <Section flush>
         <div style={{ padding: '0 8px' }}>

@@ -134,21 +134,35 @@ export interface DocumentTotals {
   cgst: number;
   sgst: number;
   igst: number;
+  /** The transportation on a supplier's invoice, before any GST on it; undefined on a document that has none to show. */
+  transport?: number;
+  /** The rate of GST charged on the transportation, and the GST, which is in `cgst` and `sgst` (or `igst`); undefined or 0 without. */
+  transportGstRate?: number;
+  transportGst?: number;
   roundOff: number;
   /** Rounded to the rupee. */
   net: number;
 }
 
-/** Totals of a purchase order or goods receipt: GST per line, summed, net rounded to the rupee. */
-export function exclusiveTotals(lines: readonly PricedLine[]): DocumentTotals {
+/**
+ * Totals of a purchase order or goods receipt: GST per line, summed, with the transportation of a goods receipt and the GST
+ * on it, net rounded to the rupee.
+ */
+export function exclusiveTotals(
+  lines: readonly PricedLine[],
+  transport?: number,
+  transportTax?: TaxBreakup,
+): DocumentTotals {
   const add = (pick: (line: PricedLine) => number) => sum(lines.map((line) => dec(pick(line))));
   const taxable = add((l) => l.tax.taxable);
-  const cgst = add((l) => l.tax.cgst);
-  const sgst = add((l) => l.tax.sgst);
-  const igst = add((l) => l.tax.igst);
-  const unrounded = taxable + cgst + sgst + igst;
+  const cgst = add((l) => l.tax.cgst) + dec(transportTax?.cgst ?? 0);
+  const sgst = add((l) => l.tax.sgst) + dec(transportTax?.sgst ?? 0);
+  const igst = add((l) => l.tax.igst) + dec(transportTax?.igst ?? 0);
+  const unrounded = taxable + cgst + sgst + igst + dec(transport ?? 0);
   const rounded = roundTo(unrounded, 0);
   return {
+    ...(transport === undefined ? {} : { transport }),
+    ...(transportTax === undefined ? {} : { transportGst: transportTax.gst }),
     gross: toNumber(add((l) => l.gross)),
     discount: toNumber(add((l) => l.discount)),
     taxable: toNumber(taxable),

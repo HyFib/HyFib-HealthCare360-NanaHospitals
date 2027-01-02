@@ -35,6 +35,12 @@ internal sealed record HsnLine(string Hsn, string Uqc, decimal Rate, decimal Qua
 /// </summary>
 internal static class TaxBooks
 {
+    /// <summary>What stands for the HSN code of the transportation a supplier charged GST on: the receipt keeps no code for it.</summary>
+    public const string Transportation = "Transportation";
+
+    /// <summary>The unit quantity code of what has no quantity, as GST returns give a service.</summary>
+    private const string NoUnit = "NA";
+
     /// <summary>Outward supplies of the period by item, HSN and rate: invoice lines, less what credit notes took back (negative).</summary>
     public static async Task<List<TaxBucket>> OutwardAsync(ReportContext ctx, CancellationToken ct)
     {
@@ -73,7 +79,10 @@ internal static class TaxBooks
         return (sold, returned);
     }
 
-    /// <summary>Inward supplies of the period by item, HSN and rate: supplier invoice lines, less the lines of the debit notes (negative). Quantities are base units.</summary>
+    /// <summary>
+    /// Inward supplies of the period by item, HSN and rate: supplier invoice lines and the transportation the suppliers charged GST
+    /// on (no item, no quantity), less the lines of the debit notes (negative). Quantities are base units.
+    /// </summary>
     public static async Task<List<TaxBucket>> InwardAsync(ReportContext ctx, CancellationToken ct)
     {
         var bought = await ctx.ListAsync(
@@ -92,7 +101,13 @@ internal static class TaxBooks
             .GroupBy(x => new { x.ItemId, x.HsnCode, x.GstRate })
             .Select(g => new TaxBucket(g.Key.ItemId, g.Key.HsnCode, g.Key.GstRate, -g.Sum(x => x.Quantity), -g.Sum(x => x.TaxableAmount), -g.Sum(x => x.CgstAmount), -g.Sum(x => x.SgstAmount), -g.Sum(x => x.IgstAmount))),
             ct);
-        return [.. bought, .. returned];
+        var carried = await ctx.ListAsync(
+            PurchaseBooks.Invoices(ctx).Where(g => g.TransportGstRate > 0).Select(g => new { g.TransportAmount, g.TransportGstRate, g.IsInterState }), ct);
+        var transport = carried
+            .Select(g => (g.TransportGstRate, Tax: GstCalculator.OnExclusive(g.TransportAmount, g.TransportGstRate, g.IsInterState)))
+            .GroupBy(t => t.TransportGstRate)
+            .Select(g => new TaxBucket(Guid.Empty, Transportation, g.Key, 0m, g.Sum(t => t.Tax.Taxable), g.Sum(t => t.Tax.Cgst), g.Sum(t => t.Tax.Sgst), g.Sum(t => t.Tax.Igst)));
+        return [.. bought, .. transport, .. returned];
     }
 
     /// <summary>The buckets by HSN code, unit quantity code and rate (the HSN summary of a GST return).</summary>
@@ -103,7 +118,7 @@ internal static class TaxBooks
                 PurchaseBooks.Items(ctx).Where(i => ids.Contains(i.Id)).Select(i => new { i.Id, i.Uqc, i.BaseUnit }), ct))
             .ToDictionary(i => i.Id, i => GstUqc.Resolve(i.Uqc, i.BaseUnit));
         return buckets
-            .GroupBy(b => (Hsn: string.IsNullOrWhiteSpace(b.Hsn) ? "Not recorded" : b.Hsn, Uqc: items.GetValueOrDefault(b.ItemId, GstUqc.Default), b.Rate))
+            .GroupBy(b => (Hsn: string.IsNullOrWhiteSpace(b.Hsn) ? "Not recorded" : b.Hsn, Uqc: b.ItemId == Guid.Empty ? NoUnit : items.GetValueOrDefault(b.ItemId, GstUqc.Default), b.Rate))
             .Select(g => new HsnLine(g.Key.Hsn, g.Key.Uqc, g.Key.Rate, g.Sum(b => b.Quantity), g.Sum(b => b.Taxable), g.Sum(b => b.Cgst), g.Sum(b => b.Sgst), g.Sum(b => b.Igst)))
             .OrderBy(l => l.Hsn, StringComparer.Ordinal).ThenBy(l => l.Rate)
             .ToList();
@@ -249,6 +264,7 @@ internal sealed class PurchaseTaxReport : TaxRegisterReport
         ReportCategory.Tax,
         "GST paid on pharmacy purchases in the period, the input tax credit: each supplier invoice and debit note with its taxable value, CGST, SGST and IGST, or the same by GST rate or by HSN code with the unit quantity code.",
         "Supplier invoices received in the period less the debit notes of the purchases returned in it. HSN code is the item's; unit is the item's GST unit quantity code (set on the item, else from its issue unit); quantity is in base units. " +
+        "Transportation is included when the supplier charged GST on it (by HSN, on a row of its own); without GST it is not. " +
         "Value = taxable value + GST, before the invoice's rupee round-off. The tax on a debit note is taken back from the credit.",
         Audience.Pharmacy,
         [P.Period(), P.Facility(), P.Store(), P.Vendor(), ShowBy()],
@@ -263,7 +279,7 @@ internal sealed class PurchaseTaxReport : TaxRegisterReport
         var invoices = await ctx.ListAsync(
             from g in PurchaseBooks.Invoices(ctx)
             join v in PurchaseBooks.Vendors(ctx) on g.VendorId equals v.Id
-            select new { g.VendorInvoiceNumber, g.ReceivedOn, v.Gstin, g.TaxableAmount, g.CgstAmount, g.SgstAmount, g.IgstAmount },
+            select new { g.VendorInvoiceNumber, g.ReceivedOn, v.Gstin, Taxable = g.TaxableAmount + (g.TransportGstRate > 0 ? g.TransportAmount : 0m), g.CgstAmount, g.SgstAmount, g.IgstAmount },
             ct);
         var notes = await ctx.ListAsync(
             from n in PurchaseBooks.Returns(ctx)
@@ -272,7 +288,7 @@ internal sealed class PurchaseTaxReport : TaxRegisterReport
             ct);
         return
         [
-            .. invoices.Select(g => new TaxDocument(g.VendorInvoiceNumber, g.ReceivedOn, "Purchase invoice", g.Gstin, g.TaxableAmount, g.CgstAmount, g.SgstAmount, g.IgstAmount)),
+            .. invoices.Select(g => new TaxDocument(g.VendorInvoiceNumber, g.ReceivedOn, "Purchase invoice", g.Gstin, g.Taxable, g.CgstAmount, g.SgstAmount, g.IgstAmount)),
             .. notes.Select(n => new TaxDocument(n.Number, AnalyticsClock.LocalDate(n.PostedAt!.Value), "Debit note", n.Gstin, -n.TaxableAmount, -n.CgstAmount, -n.SgstAmount, -n.IgstAmount)),
         ];
     }

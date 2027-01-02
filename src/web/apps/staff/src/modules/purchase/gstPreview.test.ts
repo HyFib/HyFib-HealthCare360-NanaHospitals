@@ -4,6 +4,7 @@ import {
   grnLineProblem,
   grnUnitEconomics,
   isShortExpiry,
+  packText,
   previewLine,
   previewTotals,
   tracksExpiry,
@@ -33,6 +34,30 @@ describe('purchase GST preview', () => {
     expect(totals.igst).toBe(61.87);
     expect(totals.net).toBe(694);
     expect(totals.roundOff).toBe(-0.1);
+  });
+
+  it('adds the transportation after the GST and before the round-off', () => {
+    const lines = [{ quantity: 10, rate: 45.5, discountPercent: 5, gstRate: 12 }];
+    const totals = previewTotals(lines, false, 120.35);
+    expect(totals).toMatchObject({ taxable: 432.25, cgst: 25.94, sgst: 25.93, transport: 120.35, net: 604 });
+    expect(totals.roundOff).toBe(-0.47);
+    expect(previewTotals(lines, false)).not.toHaveProperty('transport');
+  });
+
+  it('adds the GST charged on the transportation to the CGST and SGST, or the IGST', () => {
+    const lines = [{ quantity: 10, rate: 45.5, discountPercent: 5, gstRate: 12 }];
+    expect(previewTotals(lines, false, 1000, 18)).toMatchObject({
+      taxable: 432.25,
+      cgst: 115.94,
+      sgst: 115.93,
+      igst: 0,
+      transport: 1000,
+      transportGst: 180,
+      net: 1664,
+      roundOff: -0.12,
+    });
+    expect(previewTotals(lines, true, 1000, 18)).toMatchObject({ cgst: 0, sgst: 0, igst: 231.87, net: 1664 });
+    expect(previewTotals(lines, false, 1000, 0)).toEqual(previewTotals(lines, false, 1000));
   });
 
   it('treats blank figures as zero while typing', () => {
@@ -85,6 +110,7 @@ describe('goods receipt line checks', () => {
     expect(grnLineProblem({ ...base, expiryDate: '2026-11-30', acceptShortExpiry: true }, '2026-09-26')).toBeNull();
     expect(grnLineProblem({ ...base, manufactureDate: '2028-05-01' }, '2026-09-26')).toMatch(/manufacturing date/);
     expect(grnLineProblem({ ...base, mrp: 0 }, '2026-09-26')).toBe('Enter the MRP printed on the pack.');
+    expect(grnLineProblem({ ...base, unitsPerPurchaseUnit: 0 }, '2026-09-26')).toMatch(/one strip or pack/);
     expect(grnLineProblem({ ...base, rate: 96 }, '2026-09-26')).toMatch(/above the MRP/);
     expect(
       grnLineProblem({ ...base, itemType: 'Linen', batchNumber: '', expiryDate: null, mrp: 0 }, '2026-09-26'),
@@ -98,5 +124,13 @@ describe('goods receipt line checks', () => {
     // 20 strips + 2 free strips of 10 tablets, taxable ₹1,200 → 220 tablets at ₹5.4545 each; MRP ₹95 a strip = ₹9.5 a tablet.
     expect(grnUnitEconomics(20, 2, 10, 1200, 95)).toEqual({ baseQuantity: 220, unitCost: 5.4545, unitMrp: 9.5 });
     expect(grnUnitEconomics(0, 0, 10, 0, 95).unitCost).toBe(0);
+    // The same bill in strips of 15: more tablets, each cheaper.
+    expect(grnUnitEconomics(20, 2, 15, 1200, 95)).toEqual({ baseQuantity: 330, unitCost: 3.6364, unitMrp: 6.3333 });
+  });
+
+  it('names the pack a line came in, and nothing when it is the unit itself', () => {
+    expect(packText({ unitsPerPack: 15, purchaseUnit: 'STRIP', baseUnit: 'TAB' })).toBe('STRIP of 15 TAB');
+    expect(packText({ unitsPerPack: 1, purchaseUnit: 'VIAL', baseUnit: 'VIAL' })).toBe('');
+    expect(packText({})).toBe('');
   });
 });

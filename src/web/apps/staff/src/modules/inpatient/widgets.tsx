@@ -2,6 +2,7 @@ import {
   Button,
   Caption1,
   makeStyles,
+  mergeClasses,
   ProgressBar,
   Skeleton,
   SkeletonItem,
@@ -35,8 +36,10 @@ const useStyles = makeStyles({
     gap: '2px 12px',
     padding: '8px 10px',
     borderRadius: tokens.borderRadiusMedium,
-    textDecoration: 'none',
     color: tokens.colorNeutralForeground1,
+  },
+  link: {
+    textDecoration: 'none',
     ':hover': { backgroundColor: tokens.colorSubtleBackgroundHover },
     ':focus-visible': { outline: `2px solid ${tokens.colorStrokeFocus2}` },
   },
@@ -137,9 +140,11 @@ export function WardOccupancyWidget() {
   );
 }
 
-/** Discharges waiting for billing clearance, longest wait first (nursing, billing and the insurance desk). */
+/** Discharges waiting for billing clearance, longest wait first (nursing, billing, the insurance desk and the pharmacy). */
 export function PendingDischargesWidget() {
   const styles = useStyles();
+  // The pharmacy sees who is leaving without the admission's screens (`inpatient.admitted.lookup`).
+  const canOpenAdmission = usePermission('inpatient.admissions.read');
   useInpatientRealtime();
   const pending = useQuery(inpatientQueries.pendingDischarges());
   const items = pending.data ?? [];
@@ -159,27 +164,45 @@ export function PendingDischargesWidget() {
         </Text>
       ) : (
         <div className={styles.rows} style={{ gap: 2 }}>
-          {items.slice(0, 6).map((item) => (
-            <Link
-              key={item.admissionId}
-              to="/inpatient/admissions/$admissionId"
-              params={{ admissionId: item.admissionId }}
-              className={styles.item}
-            >
-              <Text weight="semibold">{item.patientName}</Text>
-              <Caption1 className={item.waitingMinutes >= 180 ? styles.late : undefined}>
-                <ArrowExitRegular aria-hidden /> {formatDuration(item.waitingMinutes)}
-              </Caption1>
-              <Caption1 className={styles.muted}>
-                {[item.wardName, item.bedLabel].filter(Boolean).join(' · ')}
-                {item.consultantName ? ` · ${item.consultantName}` : ''}
-              </Caption1>
-              <ChevronRightRegular aria-hidden />
-            </Link>
-          ))}
+          {items.slice(0, 6).map((item) => {
+            const row = (
+              <>
+                <Text weight="semibold">{item.patientName}</Text>
+                <Caption1 className={item.waitingMinutes >= 180 ? styles.late : undefined}>
+                  <ArrowExitRegular aria-hidden /> {formatDuration(item.waitingMinutes)}
+                </Caption1>
+                <Caption1 className={styles.muted}>
+                  {[item.wardName, item.bedLabel].filter(Boolean).join(' · ')}
+                  {item.consultantName ? ` · ${item.consultantName}` : ''}
+                </Caption1>
+              </>
+            );
+            return canOpenAdmission ? (
+              <Link
+                key={item.admissionId}
+                to="/inpatient/admissions/$admissionId"
+                params={{ admissionId: item.admissionId }}
+                className={mergeClasses(styles.item, styles.link)}
+              >
+                {row}
+                <ChevronRightRegular aria-hidden />
+              </Link>
+            ) : (
+              <div key={item.admissionId} className={styles.item}>
+                {row}
+              </div>
+            );
+          })}
           {items.length > 6 && (
             <Caption1 className={styles.muted}>
-              And {items.length - 6} more on the <Link to="/inpatient">census page</Link>.
+              And {items.length - 6} more
+              {canOpenAdmission && (
+                <>
+                  {' '}
+                  on the <Link to="/inpatient">census page</Link>
+                </>
+              )}
+              .
             </Caption1>
           )}
         </div>

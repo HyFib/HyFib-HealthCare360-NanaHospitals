@@ -88,6 +88,36 @@ public sealed class PrintPlanTests
         PrintPlan.FitScale(827, 1169, 0, 0).ShouldBe(1);
     }
 
+    [Theory]
+    [InlineData(0.125)] // 3.2 mm, an inkjet
+    [InlineData(0.167)] // 4.2 mm, a laser printer
+    public void A_receipt_on_A4_starts_inside_what_the_printer_can_print(double unprintable)
+    {
+        var margin = PrintPlan.ReceiptMargin(PrintService.Margin("Receipt80"), unprintable, paperWidth: 8.27);
+
+        margin.ShouldBeGreaterThan(unprintable);
+        (margin + PrintPlan.ReceiptContentWidth).ShouldBeLessThan(8.27 - unprintable);
+    }
+
+    [Fact]
+    public void A_receipt_on_its_roll_stays_centred_and_whole()
+    {
+        // An 80 mm thermal printer prints 72 mm, 4 mm from each edge.
+        var roll = PrintService.PageSizes["Receipt80"].Width;
+        var margin = PrintPlan.ReceiptMargin(PrintService.Margin("Receipt80"), 0.157, roll);
+
+        margin.ShouldBe((roll - PrintPlan.ReceiptContentWidth) / 2, 0.0001);
+        (margin * 2 + PrintPlan.ReceiptContentWidth).ShouldBeLessThanOrEqualTo(roll + 0.0001);
+    }
+
+    [Theory]
+    [InlineData(0.0, 8.27)] // a printer that prints to the edge of its paper
+    [InlineData(0.157, 2.83)] // paper no wider than the receipt: there is no room for more
+    public void A_receipts_margin_is_never_less_than_its_usual_one(double unprintable, double paperWidth)
+    {
+        PrintPlan.ReceiptMargin(PrintService.Margin("Receipt80"), unprintable, paperWidth).ShouldBe(PrintService.Margin("Receipt80"));
+    }
+
     [Fact]
     public void Pages_are_rendered_at_the_print_resolution()
     {

@@ -8,24 +8,20 @@ public sealed record SellableBatch(Guid BatchId, string BatchNumber, DateOnly? E
 
 /// <summary>What one line of a sale at the counter takes of an item.</summary>
 /// <param name="BatchId">The batch scanned or picked; null leaves it to first expiry, first out.</param>
-/// <param name="CourseDays">The days the medicine will be taken: the prescription's, or those the pharmacist entered; null when not known.</param>
-/// <param name="Reason">The pharmacist's reason for selling it short-dated.</param>
+/// <param name="Reason">Why a sale entered from paper had sold it short-dated.</param>
 /// <param name="PaperShelfLifeDays">The shelf life a line entered from a paper sale is held to: its course, as it was before this rule.</param>
-public sealed record CounterStockLine(Guid Key, decimal Quantity, Guid? BatchId, int? CourseDays, string? Reason, int PaperShelfLifeDays = 0);
+public sealed record CounterStockLine(Guid Key, decimal Quantity, Guid? BatchId, string? Reason, int PaperShelfLifeDays = 0);
 
 /// <summary>
 /// Short-dated stock at the counter (PH-01, PH-02), pure and unit-tested. A batch that expires within
-/// <see cref="ShortDatedDays"/> days is not sold, on a prescription or to a walk-in customer. The one way round it is for a
-/// medicine of which the store has nothing longer-dated: the pharmacist sells a batch that lasts the course, with a reason.
+/// <see cref="ShortDatedDays"/> days is never sold, on a prescription or to a walk-in customer, also when the store has
+/// nothing longer-dated of the medicine. A sale entered from paper has already been handed over, so it needs only the reason.
 /// Issues to the wards and to camps keep rules of their own.
 /// </summary>
 public static class ShortDatedSales
 {
     /// <summary>A batch expiring this many days from now, or sooner, is short-dated: the days within which stock is marked near expiry.</summary>
     public const int ShortDatedDays = 90;
-
-    /// <summary>The longest course the pharmacist can enter, as for a prescription's line.</summary>
-    public const int MaxCourseDays = 365;
 
     /// <summary>The refusal of a short-dated batch at the counter.</summary>
     public const string RefusalCode = "pharmacy.short_dated";
@@ -48,51 +44,25 @@ public static class ShortDatedSales
         var longerDated = batches.Where(b => !IsShortDated(b.ExpiryDate, today)).OrderBy(b => b.ExpiryDate is null).ThenBy(b => b.ExpiryDate).ToList();
         SellableBatch? ShortNamed(CounterStockLine line) => shortDated.FirstOrDefault(b => b.BatchId == line.BatchId);
 
-        if (longerDated.Count > 0 || shortDated.Count == 0)
+        if (lines.Select(ShortNamed).FirstOrDefault(b => b is not null) is { } named)
         {
-            if (lines.Select(ShortNamed).FirstOrDefault(b => b is not null) is { } named)
-            {
-                return Refused($"{itemName}: batch {named.BatchNumber} expires on {DocumentFormat.Date(named.ExpiryDate)}, within {ShortDatedDays} days. Sell batch {longerDated[0].BatchNumber} instead.");
-            }
-
-            var left = longerDated.Sum(b => b.Available);
-            if (shortDated.Count > 0 && lines.Sum(l => l.Quantity) > left)
-            {
-                return Refused($"{itemName}: only {StockErrors.Format(left)} in stock expires after {ShortDatedDays} days. Sell that much: short-dated stock can be sold only when nothing longer-dated is left.");
-            }
-
-            return Days(lines, _ => ShortDatedDays + 1);
+            var instead = longerDated.Count > 0 ? $" Sell batch {longerDated[0].BatchNumber} instead." : " The counter does not sell it.";
+            return Refused($"{itemName}: batch {named.BatchNumber} expires on {DocumentFormat.Date(named.ExpiryDate)}, within {ShortDatedDays} days.{instead}");
         }
 
-        foreach (var line in lines)
+        if (longerDated.Count == 0 && shortDated.Count > 0 && lines.Any(l => l.BatchId is null))
         {
-            if (string.IsNullOrWhiteSpace(line.Reason))
-            {
-                var held = string.Join(", ", shortDated.Select(b => $"batch {b.BatchNumber}, expiring {DocumentFormat.Date(b.ExpiryDate)}"));
-                return Refused($"{itemName}: everything in stock expires within {ShortDatedDays} days ({held}). Give the reason to sell it short-dated.");
-            }
-
-            if (line.CourseDays is not > 0)
-            {
-                return Refused($"{itemName}: enter for how many days it will be taken, to check that the batch lasts.");
-            }
-
-            var lastTo = today.AddDays(line.CourseDays.Value);
-            if (ShortNamed(line) is { } batch && batch.ExpiryDate < lastTo)
-            {
-                return Refused($"{itemName}: batch {batch.BatchNumber} expires on {DocumentFormat.Date(batch.ExpiryDate)}, before the {Course(line)} course ends on {DocumentFormat.Date(lastTo)}.");
-            }
-
-            var lasting = shortDated.Where(b => b.ExpiryDate >= lastTo).Sum(b => b.Available);
-            if (line.BatchId is null && lasting < line.Quantity)
-            {
-                return Refused(lasting > 0
-                    ? $"{itemName}: only {StockErrors.Format(lasting)} in stock lasts the {Course(line)} course, to {DocumentFormat.Date(lastTo)}."
-                    : $"{itemName}: nothing in stock lasts the {Course(line)} course, to {DocumentFormat.Date(lastTo)}.");
-            }
+            var held = string.Join(", ", shortDated.Select(b => $"batch {b.BatchNumber}, expiring {DocumentFormat.Date(b.ExpiryDate)}"));
+            return Refused($"{itemName}: everything in stock expires within {ShortDatedDays} days ({held}). The counter does not sell it.");
         }
 
-        return Days(lines, l => l.CourseDays!.Value);
+        var left = longerDated.Sum(b => b.Available);
+        if (longerDated.Count > 0 && shortDated.Count > 0 && lines.Sum(l => l.Quantity) > left)
+        {
+            return Refused($"{itemName}: only {StockErrors.Format(left)} in stock expires after {ShortDatedDays} days. Sell that much: the counter does not sell short-dated stock.");
+        }
+
+        return Days(lines, _ => ShortDatedDays + 1);
     }
 
     /// <summary>
@@ -120,8 +90,6 @@ public static class ShortDatedSales
 
         return Days(lines, l => takesLonger.Contains(l.Key) ? Math.Max(toLongerDated, l.PaperShelfLifeDays) : l.PaperShelfLifeDays);
     }
-
-    private static string Course(CounterStockLine line) => $"{line.CourseDays}-day";
 
     private static Error Refused(string message) => Error.Rule(RefusalCode, message);
 

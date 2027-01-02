@@ -15,7 +15,7 @@ answers which request, what each takes and shows, and where its figures come fro
 |---|---|---|
 | `analytics.pharmacy.read` | Pharmacist, FrontOffice, HospitalAdmin | Every report below that does not list patients: the 20 of part 1 and the 31 of part 2 |
 | `analytics.mis.read` | MisAnalyst, HospitalAdmin, Accountant | The MIS, indent and stock reports of part 2 |
-| `analytics.pharmacy.patients.read` | Pharmacist, FrontOffice, HospitalAdmin | The two patient-level reports: Schedule H register and patient-wise sales |
+| `analytics.pharmacy.patients.read` | Pharmacist, FrontOffice, HospitalAdmin | The three patient-level reports: Pharmacy sales report, Schedule H register and patient-wise sales |
 | `analytics.finance.read` | Accountant (and others who already had it) | The purchase, sales, margin and tax reports, not the patient-level ones; of part 2 the money reports: the MIS reports (not the audit report) and the stock reports, but not the indent and transfer reports |
 
 The patient-level reports follow the framework's rule for reports that list patients: a restricted or VIP patient is
@@ -49,7 +49,7 @@ Receipt report lists receipts of every status.
 
 | Hospital's name | Report id | Inputs | Columns | Data |
 |---|---|---|---|---|
-| Purchase report | `purchase-register` | Period, Facility, Store, Supplier | GRN no., received on, supplier invoice no. and date, supplier and GSTIN, store, gross, discount, taxable, CGST, SGST, IGST, round off, invoice total | Posted goods receipts by the day received |
+| Purchase report | `purchase-register` | Period, Facility, Store, Supplier | GRN no., received on, supplier invoice no. and date, supplier and GSTIN, store, gross, discount, taxable, CGST, SGST, IGST (with the GST charged on transportation), transportation, round off, invoice total | Posted goods receipts by the day received |
 | Purchase return report | `purchase-return-register` | Period, Facility, Store, Supplier | Debit note no., date, supplier and GSTIN, store, against supplier invoice, reason, taxable, CGST, SGST, IGST, note total | Posted debit notes |
 | Consolidated Purchase List | `consolidated-purchase-list` | Period, Facility, Store, Supplier, Item, Manufacturer | Item, manufacturer, HSN, quantity, free quantity, average rate, taxable, GST, value, invoices | Goods receipt lines grouped by item |
 | Supplier Payment Report | `supplier-payments` | Period, Facility, Supplier | Payment no., paid on, supplier, mode, cheque or reference, invoices settled, amount, set against invoices, advance, status | Supplier payments and their allocations (RPT-24) |
@@ -65,6 +65,7 @@ Receipt report lists receipts of every status.
 | Sales return report | `sales-return-register` | Period, Facility, Store | Return no., date, against invoice, store, reason, taxable, CGST, SGST, IGST, round off, refund value, set against due, paid back, paid back by | Pharmacy sale returns |
 | Sales Collection report | `sales-collection` | Period, Facility, Store, Show by (day, cashier) | Date or cashier, cash, card, UPI, received, refunded, net collected, credit given | Payments and refunds of pharmacy invoices |
 | Sales report Product wise detailed | `sales-by-product` | Period, Facility, Store, Item, Manufacturer | Item, manufacturer, batch, expiry, quantity sold, returned, net quantity, discount, taxable, CGST, SGST, IGST, net value | Invoice lines grouped by item and batch |
+| PHARMACY SALES REPORT (asked for on 30 December 2026, in the form the hospital keeps on paper) | `pharmacy-sales-report` (patient-level) | Period, Facility, Store | S.No., bill no., bill date, doctor, patient, drug, quantity, batch, expiry, manufacturer, schedule (G, H, H1, X); the downloads carry a line for the pharmacist's signature | Invoice lines after returns, newest bill first; cancelled bills, lines returned in full and ward issues left out |
 | Schedule-H register | `schedule-h-register` (patient-level) | Period, Facility, Store | Date and time, invoice or issue no., source, UHID, patient name and address, prescriber, registration no. and address, prescription no. and date, drug, batch, expiry, quantity | Schedule H lines of the invoices and the ward issues, as the Pharmacy screen and CSV (below) |
 | Sales - Sales Return Patient Wise Report | `sales-patient-wise` (patient-level) | Period, Facility, Store | UHID, patient, invoices, sales, returns, returned, net | Invoices and returns by registered patient; counter customers are one row |
 | Detailed Sales Report | `detailed-sales` | Period, Facility, Store, Item, Manufacturer | Invoice no., date, store, item, manufacturer, HSN, batch, expiry, quantity, MRP, discount, taxable, CGST, SGST, IGST, net value, returned quantity and value | Invoice lines |

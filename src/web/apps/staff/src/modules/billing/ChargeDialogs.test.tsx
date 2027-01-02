@@ -208,6 +208,50 @@ describe('AddChargeButton', () => {
     });
   });
 
+  it('adds one service after another without closing, on the date picked for the first', async () => {
+    const user = userEvent.setup();
+    vi.mocked(billingApi.postCharge).mockResolvedValue(posted);
+    setUp(<AddChargeButton target={visitTarget} label="Add services" />);
+
+    await user.click(screen.getByRole('button', { name: 'Add services' }));
+    const dialog = await pickService(user, service());
+    const yesterday = todayIso(-1);
+    const date = within(dialog).getByLabelText('Service date');
+    await user.clear(date);
+    await user.type(date, yesterday);
+    await user.click(within(dialog).getByRole('button', { name: 'Add and pick another' }));
+
+    expect(await within(dialog).findByText(/^1 service added\./)).toBeInTheDocument();
+    const search = within(dialog).getByRole('combobox', { name: /service/i });
+    expect(search).toHaveValue('');
+    expect(search).toHaveFocus();
+    expect(within(dialog).getByRole('button', { name: 'Add and pick another' })).toBeDisabled();
+
+    await pickService(user, service());
+    await user.click(within(dialog).getByRole('button', { name: 'Add charge' }));
+
+    await waitFor(() => expect(billingApi.postCharge).toHaveBeenCalledTimes(2));
+    expect(vi.mocked(billingApi.postCharge).mock.calls.map(([charge]) => charge.serviceDate)).toEqual([
+      `${yesterday}T12:00:00+05:30`,
+      `${yesterday}T12:00:00+05:30`,
+    ]);
+    await waitFor(() => expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument());
+  });
+
+  it('closes without asking once the services picked are added', async () => {
+    const user = userEvent.setup();
+    vi.mocked(billingApi.postCharge).mockResolvedValue(posted);
+    setUp(<AddChargeButton target={visitTarget} />);
+
+    await user.click(screen.getByRole('button', { name: 'Add charge' }));
+    const dialog = await pickService(user, service());
+    await user.click(within(dialog).getByRole('button', { name: 'Add and pick another' }));
+    await user.click(await within(dialog).findByRole('button', { name: 'Close' }));
+
+    await waitFor(() => expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument());
+    expect(billingApi.postCharge).toHaveBeenCalledTimes(1);
+  });
+
   it('shows the server problem and keeps the dialog open', async () => {
     const user = userEvent.setup();
     const refusal = new ApiError({
@@ -362,7 +406,7 @@ describe('IpRunningBill charges', () => {
     const user = userEvent.setup();
     setUp(<IpRunningBill account={account} />);
 
-    expect(await screen.findByRole('button', { name: 'Add charge' })).toBeInTheDocument();
+    expect(await screen.findByRole('button', { name: 'Add services' })).toBeInTheDocument();
     await user.click(screen.getByRole('tab', { name: 'All services' }));
     expect(await screen.findByRole('button', { name: 'Cancel Service a' })).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Cancel Service b' })).not.toBeInTheDocument();
@@ -378,7 +422,7 @@ describe('IpRunningBill charges', () => {
 
     await user.click(await screen.findByRole('tab', { name: 'All services' }));
     expect(await screen.findByText('Service a')).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'Add charge' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Add services' })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /^Cancel / })).not.toBeInTheDocument();
   });
 
@@ -386,6 +430,6 @@ describe('IpRunningBill charges', () => {
     setUp(<IpRunningBill account={{ ...account, status: 'Closed' }} />);
 
     expect(await screen.findByRole('tab', { name: 'All services' })).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'Add charge' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Add services' })).not.toBeInTheDocument();
   });
 });

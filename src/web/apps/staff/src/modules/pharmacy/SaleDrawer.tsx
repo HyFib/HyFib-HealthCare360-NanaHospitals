@@ -103,9 +103,18 @@ function refundedByItem(returns: readonly SaleReturnDto[] | undefined): Map<stri
 /**
  * Invoice detail with reprint, collection of dues, returns and same-day cancellation. A cancellation, and a return that
  * pays money out or writes stock off, are asked for here and wait for someone who approves refunds; whoever sold the
- * invoice or took its payment does not ask (the server refuses them too).
+ * invoice or took its payment does not ask (the server refuses them too). With startReturn the return form opens with
+ * the invoice, for a reader who may take its return.
  */
-export function SaleDrawer({ saleId, onClose }: { saleId: string; onClose: () => void }) {
+export function SaleDrawer({
+  saleId,
+  startReturn = false,
+  onClose,
+}: {
+  saleId: string;
+  startReturn?: boolean;
+  onClose: () => void;
+}) {
   const styles = useStyles();
   const notify = useNotify();
   const letterhead = useLetterhead();
@@ -114,7 +123,7 @@ export function SaleDrawer({ saleId, onClose }: { saleId: string; onClose: () =>
   const canApproveRefunds = usePermission(REFUNDS_APPROVE);
   const sale = useQuery(pharmacyQueries.sale(saleId));
   const returns = useQuery(pharmacyQueries.saleReturns(saleId));
-  const [dialog, setDialog] = useState<'collect' | 'return' | 'cancel' | null>(null);
+  const [dialog, setDialog] = useState<'collect' | 'return' | 'cancel' | null>(startReturn ? 'return' : null);
 
   const s = sale.data;
   const returnable = s ? s.items.filter((i) => i.quantity - i.returnedQuantity > 0) : [];
@@ -125,6 +134,9 @@ export function SaleDrawer({ saleId, onClose }: { saleId: string; onClose: () =>
   const returnWaits = s?.pending?.some((p) => p.kind === 'pharmacy.sale_return') === true;
   const notYours =
     'You sold this invoice or took its payment: another pharmacist asks for its cancellation or takes its returns.';
+
+  const mayReturn =
+    canReturn && s !== undefined && s.status !== 'Cancelled' && returnable.length > 0 && !ownSale && !returnWaits;
 
   const reprint = () => {
     if (s) {
@@ -170,6 +182,19 @@ export function SaleDrawer({ saleId, onClose }: { saleId: string; onClose: () =>
                   <MessageBarTitle>Cancelled</MessageBarTitle>
                   {s.cancelReason}
                 </MessageBarBody>
+              </MessageBar>
+            )}
+            {canReturn && ownSale && s.status !== 'Cancelled' && returnable.length > 0 && (
+              <MessageBar intent="info">
+                <MessageBarBody>
+                  You sold this invoice or took its payment, so its return is taken by another pharmacist, signed in
+                  with their own login.
+                </MessageBarBody>
+              </MessageBar>
+            )}
+            {startReturn && canReturn && s.status !== 'Cancelled' && returnable.length === 0 && (
+              <MessageBar intent="info">
+                <MessageBarBody>Everything on this invoice has already been returned.</MessageBarBody>
               </MessageBar>
             )}
             <DetailGrid>
@@ -426,7 +451,9 @@ export function SaleDrawer({ saleId, onClose }: { saleId: string; onClose: () =>
       </DrawerFooter>
 
       {s && dialog === 'collect' && <CollectDialog sale={s} onClose={() => setDialog(null)} />}
-      {s && dialog === 'return' && <ReturnDialog sale={s} returns={returns.data} onClose={() => setDialog(null)} />}
+      {s && dialog === 'return' && mayReturn && !returns.isLoading && (
+        <ReturnDialog sale={s} returns={returns.data} onClose={() => setDialog(null)} />
+      )}
       {s && dialog === 'cancel' && <CancelSale sale={s} onClose={() => setDialog(null)} />}
     </OverlayDrawer>
   );

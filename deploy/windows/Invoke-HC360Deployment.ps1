@@ -54,7 +54,8 @@
                      up before it changes it), and waits until HC360 answers and says it is the new build. When it
                      does not, puts the program files of before back and starts them.
       verify         The checks after an installation, above.
-      desktop        Updates HC360 Desktop where it is installed on this computer. It closes it for whoever has it open.
+      desktop        Updates HC360 Desktop where it is installed on this computer. It closes it for whoever has it open,
+                     terminal users included, and says so: each opens it again.
       updater        Puts HC360-Setup in Program Files as "Update HealthCare360" in the Start menu, for the next update.
       handover       Says which build runs now.
 
@@ -1454,7 +1455,7 @@ function Invoke-UpdateDesktopStep {
     if ($run -and $run.PSObject.Properties.Name -contains 'HC360Desktop') { $keep['StartWithWindows'] = $true }
     & (Join-Path $folder 'Install-HC360Desktop.ps1') @keep | Out-Host
     $now = Get-ProgramBuild $exe
-    return (New-StepResult 'done' "HC360 Desktop on this computer is $(if ($now) { $now.Text } else { 'updated' }), with its settings as they were.")
+    return (New-StepResult 'done' "HC360 Desktop on this computer is $(if ($now) { $now.Text } else { 'updated' }), with its settings as they were. The update closed it for everyone who had it open here, terminal users included: ask them to open it again.")
 }
 
 # HC360-Setup, in Program Files, where only administrators may change it: the next update starts from there, and finds the
