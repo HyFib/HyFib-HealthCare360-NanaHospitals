@@ -70,6 +70,9 @@ public partial class MainWindow : Window
     private DateTime _nextSearch;
     private bool _searching;
 
+    // "Enrol this computer" is being seen to: a second ask, from the icon's menu or the staff app, opens no second window.
+    private bool _enrolling;
+
     // Set on the connection's thread when a pinned check is offered a certificate that is not from the hospital CA;
     // cleared when a retry reaches the server and is offered the hospital's certificate. While set, the staff app is
     // not loaded.
@@ -134,7 +137,7 @@ public partial class MainWindow : Window
         core.ProcessFailed += OnProcessFailed;
         core.DocumentTitleChanged += (_, _) => Title = string.IsNullOrWhiteSpace(core.DocumentTitle) ? "HealthCare360" : core.DocumentTitle;
 
-        _tray = new TrayNotifier(() => Activate([]));
+        _tray = new TrayNotifier(() => Activate([]), EnrolAction);
         if (_notice is not null)
         {
             _tray.Show("HC360 Desktop", _notice);
@@ -226,7 +229,7 @@ public partial class MainWindow : Window
         var tray = _tray ?? throw new InvalidOperationException("The tray icon is created before any view.");
         var printing = new PrintService(core.Environment, owner);
         return new BridgeHost(
-            core, _server, _settings, _network, printing, PrinterSetupStore.ForThisComputer(), ScannerSetupStore.ForThisComputer(), _scanner, tray);
+            core, _server, _settings, _network, printing, PrinterSetupStore.ForThisComputer(), ScannerSetupStore.ForThisComputer(), _scanner, tray, EnrolAction);
     }
 
     private bool Locked => Volatile.Read(ref _rejected) is not null;
@@ -640,21 +643,104 @@ public partial class MainWindow : Window
 
     private void OnChangeServerClick(object sender, RoutedEventArgs e) => ((App)Application.Current).Reconfigure(this);
 
-    /// <summary>Reports this workstation's WiFi to the server each minute so IT can spot weak coverage (DED-06).</summary>
-    private async Task HeartbeatLoopAsync(CancellationToken cancellationToken)
+    // Not on a kiosk or TV board: anyone can walk up to one, nobody administers from it, and a window left open would cover it.
+    private Action? EnrolAction => _settings.Kiosk ? null : Enrol;
+
+    /// <summary>
+    /// "Enrol this computer" (SRS DED-05), at any time after setup: for a Windows account that skipped it at the first start,
+    /// whose enrolment was revoked, or whose secret Windows can no longer decrypt. It asks for the one-time code setup asks for
+    /// (<see cref="EnrolWindow"/>). The staff app stays as it is, so no work is lost: the server fixes a session's device at
+    /// sign-in, so the person signs in again to use it, as the last message says.
+    /// </summary>
+    private async void Enrol()
     {
-        using var timer = new PeriodicTimer(TimeSpan.FromMinutes(1));
-        do
+        if (_enrolling || _settings.Kiosk || _lifetime.IsCancellationRequested)
         {
+            return;
+        }
+
+        _enrolling = true;
+        try
+        {
+            var closing = _lifetime.Token;
+            Activate([]);
+            _settings.TakeSavedEnrolment();
+            HeartbeatOutcome? server = null;
             if (_settings.DeviceId is { } deviceId && _settings.DeviceSecret is { } secret)
             {
                 var status = _network.Current;
-                var outcome = await _client.HeartbeatAsync(deviceId, secret, status.Ssid, status.SignalQuality, cancellationToken);
-                if (outcome == HeartbeatOutcome.Revoked)
+                server = await _client.HeartbeatAsync(deviceId, secret, status.Ssid, status.SignalQuality, closing);
+                if (closing.IsCancellationRequested)
                 {
-                    Log.Warning("This device's enrolment was revoked by an administrator");
-                    _tray?.Show("HC360 Desktop", "This computer's enrolment was revoked. Ask IT to enrol it again.");
                     return;
+                }
+            }
+
+            switch (DeviceEnrolment.Next(_settings.IsEnrolled, server))
+            {
+                case EnrolmentStep.ServerUnreachable:
+                    Tell("The server could not be reached, so this computer cannot be enrolled now. Check the network connection and try again.", MessageBoxImage.Warning);
+                    return;
+                case EnrolmentStep.AlreadyEnrolled when !EnrolAgain():
+                    return;
+            }
+
+            if (new EnrolWindow(_settings, _client) { Owner = this }.ShowDialog() == true)
+            {
+                Tell(
+                    $"This computer is enrolled as '{_settings.DeviceName}'.\n\nSave your work, sign out of HC360 and sign in again: HC360 uses the enrolment from your next sign-in.",
+                    MessageBoxImage.Information);
+            }
+        }
+        finally
+        {
+            _enrolling = false;
+        }
+    }
+
+    /// <summary>
+    /// The server accepts this computer's enrolment, so a code is seldom what is missing: says what else may be, and takes a new
+    /// one only after a yes. It is the way out for the one computer of a hospital enrolled as a kiosk by mistake, which no other
+    /// could revoke.
+    /// </summary>
+    private bool EnrolAgain() =>
+        MessageBox.Show(
+            this,
+            $"This computer is already enrolled as '{_settings.DeviceName}', for the Windows account {Environment.UserName}.\n\n"
+            + "If users and roles do not open, sign out of HC360 and sign in again first. They open only on a device of type Workstation or Tablet.\n\n"
+            + "Enrol it again with a new code? The device it is now stays in Administration › Devices until an administrator revokes it there.",
+            "HC360 Desktop",
+            MessageBoxButton.YesNo,
+            MessageBoxImage.Question,
+            MessageBoxResult.No) == MessageBoxResult.Yes;
+
+    private void Tell(string message, MessageBoxImage image) =>
+        MessageBox.Show(this, message, "HC360 Desktop", MessageBoxButton.OK, image);
+
+    /// <summary>Reports this workstation's WiFi to the server each minute so IT can spot weak coverage (DED-06).</summary>
+    private async Task HeartbeatLoopAsync(CancellationToken cancellationToken)
+    {
+        // The enrolment the server refused: not reported again, while one made since is.
+        Guid? revoked = null;
+        using var timer = new PeriodicTimer(TimeSpan.FromMinutes(1));
+        do
+        {
+            if (_settings.DeviceId is { } deviceId && deviceId != revoked && _settings.DeviceSecret is { } secret)
+            {
+                var status = _network.Current;
+                var outcome = await _client.HeartbeatAsync(deviceId, secret, status.Ssid, status.SignalQuality, cancellationToken);
+                if (outcome == HeartbeatOutcome.Revoked && deviceId == _settings.DeviceId)
+                {
+                    revoked = deviceId;
+                    Log.Warning("This device's enrolment was revoked by an administrator");
+                    if (EnrolAction is { } enrol)
+                    {
+                        _tray?.Show("HC360 Desktop", "This computer's enrolment was revoked. With a new code from IT, click here to enrol it again.", enrol);
+                    }
+                    else
+                    {
+                        _tray?.Show("HC360 Desktop", "This computer's enrolment was revoked. Ask IT to enrol it again.");
+                    }
                 }
             }
         }

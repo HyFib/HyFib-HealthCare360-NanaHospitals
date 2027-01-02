@@ -29,6 +29,11 @@ export interface DeviceInfo {
   appVersion: string;
   osVersion: string;
   kiosk: boolean;
+  /**
+   * `enrolDevice` opens the window that enrols this computer. False on a kiosk or queue display; an HC360 Desktop from
+   * before it does not say.
+   */
+  canEnrol?: boolean;
 }
 
 export interface NetworkStatus {
@@ -291,6 +296,12 @@ export function onBridgeEvent<T>(name: string, listener: (payload: T) => void): 
 export const bridge = {
   isDesktop,
   deviceInfo: () => invoke<DeviceInfo>('device.info'),
+  /**
+   * Opens HC360 Desktop's window that enrols this computer with a one-time code, where `deviceInfo` says `canEnrol`. The
+   * code is typed there, never in the page, and the call answers once the window is asked for, not when it closes: the
+   * enrolment counts from the person's next sign-in, as the window tells them.
+   */
+  enrolDevice: () => invoke<void>('device.enrol'),
   networkStatus: () => invoke<NetworkStatus>('network.status'),
   listPrinters: () => invoke<PrinterInfo[]>('printer.list'),
   /** This computer's printers for each kind of print. An HC360 Desktop older than this answers `method_not_found`. */
